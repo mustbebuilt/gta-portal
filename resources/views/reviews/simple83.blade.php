@@ -1,7 +1,7 @@
 @extends('layout')
 @section('title','Apprentice Progress Review')
 @section('content')
-<link rel="stylesheet" href="{{ asset('assets/reviews121.css') }}?v=121">
+<link rel="stylesheet" href="{{ asset('assets/reviews121.css') }}?v=121-review-layout-1">
 @php
 $f=$review->fields??[];
 $editable=$review->state!=='Ready for signatures';
@@ -11,7 +11,12 @@ $contribution=old('fields.attendance',$f['attendance']??'');
 $targets=$editable ? $actions->map(fn($a)=>['title'=>$a->title,'owner'=>$a->owner,'status'=>$a->currentStatus(),'due_date'=>$a->deadline()?->toDateString(),'completion_date'=>$a->completion_date?->toDateString(),'relevance'=>$a->relevance])->all() : ($snapshot['action_plan']??[]);
 $ctx = $snapshot['employer_context'] ?? \App\Support\ReviewProgress121::employerContext($apprentice);
 @endphp
-<header class="page-heading"><div><p class="eyebrow">{{$apprentice->first_name}} {{$apprentice->last_name}} · {{$apprentice->reference}}</p><h1>Apprentice Progress Review</h1><p>{{$review->state??'Draft'}}@if($review->exists) · Version {{$review->version}}@endif · {{$signedConfirmed?'Checked signed evidence retained':'Not a completed review'}}</p></div><a class="button" href="{{route('reviews.index')}}">Back to reviews</a></header>
+<div class="r121-review">
+<a class="r121-back" href="{{ route('reviews.index') }}">← Progress Reviews</a>
+<header class="r121-heading">
+    <h1>{{ $apprentice->first_name }} {{ $apprentice->last_name }}</h1>
+    <p class="muted">{{ $apprentice->programmeLabel() ?? 'Programme not recorded' }}@if($apprentice->groupLabel()) · {{ $apprentice->groupLabel() }}@endif · {{ $apprentice->reference }}</p>
+</header>
 <dl class="r121-context-bar" aria-label="Employer and mentor roles">
     <div><dt>Employer</dt><dd>{{ $ctx['employer_name'] }}</dd></div>
     <div><dt>Workplace mentor / employer rep</dt><dd>{{ $f['employerRep'] ?? $ctx['workplace_mentor'] }}</dd></div>
@@ -19,21 +24,35 @@ $ctx = $snapshot['employer_context'] ?? \App\Support\ReviewProgress121::employer
     <div><dt>Tutor</dt><dd>{{ $f['tutor'] ?? $ctx['tutor'] }}</dd></div>
 </dl>
 @include('learning.errors')
-@if($signing)
-    <section class="panel" aria-label="Next review action">
-        <h2>Participant signatures</h2>
+<section class="panel r121-next" aria-label="Next review action">
+    <div class="r121-next-head">
+        <h2>{{ $signing ? 'Participant signatures' : ($editable ? 'Record the review and agree any next actions' : 'Review ready for signatures') }}</h2>
+        <span class="badge">{{ $review->state ?? 'Draft' }}</span>
+    </div>
+    @if($signing)
         <a class="button primary" href="{{ $signing['url'] }}">{{ $signing['label'] }}</a>
-    </section>
-@elseif(\App\Support\ReviewAppointments::staff(auth()->user(), $apprentice))
-    <p>
-        @if($appointment)
-            <a href="{{ route('review-appointments.show', $appointment) }}">{{ $appointment->state === 'Published' ? 'Booked review' : 'Continue booking draft' }} · {{ $appointment->starts_at->timezone(config('app.timezone'))->format('d M Y H:i') }}</a>
-        @else
-            <a href="{{ route('review-appointments.form', $apprentice) }}">Arrange review meeting</a>
-        @endif
-    </p>
-@endif
-@if($preparation && !$preparation['ready'])<details class="panel" open><summary>{{count($preparation['pending'])}} saved items to finish</summary><ul>@foreach(collect($preparation['pending'])->groupBy('section') as $section=>$items)<li><a href="#{{$section}}">{{$labels[$section]}}</a>: {{implode('; ',$items->pluck('label')->all())}}</li>@endforeach</ul><p>Typed changes are checked when saved.</p></details>@endif
+    @elseif($editable)
+        <p>Save a draft or continue to sign-off when the meeting has taken place.</p>
+        <p><a href="#review-2">Go to review meeting</a></p>
+    @endif
+    @if(\App\Support\ReviewAppointments::staff(auth()->user(), $apprentice))
+        <p>
+            @if($appointment)
+                <a href="{{ route('review-appointments.show', $appointment) }}">{{ $appointment->state === 'Published' ? 'Booked review' : 'Continue booking draft' }} · {{ $appointment->starts_at->timezone(config('app.timezone'))->format('d M Y H:i') }}</a>
+            @else
+                <a href="{{ route('review-appointments.form', $apprentice) }}">Arrange review meeting</a>
+            @endif
+        </p>
+    @endif
+    @if($review->exists)<p class="muted">Version {{ $review->version }} · {{ $signedConfirmed ? 'Checked signed evidence retained' : 'Not a completed review' }}</p>@endif
+</section>
+<div id="review-1">
+    @include('reviews.pack121-summary')
+</div>
+<section class="panel" aria-label="Monthly tutor check-ins">
+    @include('reviews.monthly-development')
+</section>
+@if($preparation && !$preparation['ready'])<details class="panel"><summary>{{count($preparation['pending'])}} saved items to finish</summary><ul>@foreach(collect($preparation['pending'])->groupBy('section') as $section=>$items)<li><a href="#{{$section}}">{{$labels[$section]}}</a>: {{implode('; ',$items->pluck('label')->all())}}</li>@endforeach</ul><p>Typed changes are checked when saved.</p></details>@endif
 <nav class="section-nav" aria-label="Review sections">@foreach($labels as $id=>$label)<a href="#{{$id}}">{{$label}}</a>@endforeach</nav>
 @php($workContext = \App\Support\Workday83::returnParameters(request()))
 <form method="post" action="{{ $review->exists ? route('reviews.update', [$apprentice, $review, ...$workContext]) : route('reviews.store', [$apprentice, ...$workContext]) }}">@csrf
@@ -43,19 +62,25 @@ $ctx = $snapshot['employer_context'] ?? \App\Support\ReviewProgress121::employer
 @if(!$review->exists)<input type="hidden" name="use_recorded_facts" value="1">@endif
 @if($editable)<input type="hidden" name="review_facts_hash" value="{{ $factsHash }}">@endif
 <input type="hidden" name="prepare_plan_hash" value="{{$snapshot['delivery_plan']['hash']??''}}">
-<fieldset @disabled(!$editable)>
-<section class="panel" id="review-1"><h2>1. Progress</h2>
+<fieldset class="r121-review-fields" @disabled(!$editable)>
+<section class="panel"><h2>Review period and supporting figures</h2>
 @if($editable)
     <p>Current portal records. Review period: {{ $periodPreview['trainingFrom'] ?? 'Start date needed' }} to {{ $periodPreview['reviewDate'] ?? 'Meeting date needed' }}. Save changes to the dates to update this period.</p>
     @if(\App\Support\LearningAccess::training(auth()->user(), $apprentice))
         <p><a href="{{ route('attendance.apprentice', $apprentice) }}" target="_blank" rel="noopener">Open attendance and OTJ records (new tab)</a></p>
     @endif
 @endif
-@include('reviews.pack121-summary')
 @if(isset($snapshot['review_summary']))@include('reviews.progress-comparison',['summary'=>$snapshot['review_summary']])@endif
 @include('reviews.programme-dates')
 @if(($snapshot['review_summary']['attendance']??null)!==null)<p>Review-period attendance: {{$snapshot['review_summary']['attendance']['attended']}} attended · {{$snapshot['review_summary']['attendance']['missed']}} missed · {{$snapshot['review_summary']['attendance']['unmarked']}} unmarked.</p>@endif
-@if(!($snapshot['delivery_plan']??null))<p class="warn">A current approved training plan is needed before preparing signatures.</p>@if($editable && \App\Support\LearningAccess::manager(auth()->user()))<p><a href="{{route('delivery.show',$apprentice)}}">Open individual delivery plan</a></p>@endif@elseif(($snapshot['delivery_plan']['hash']??null)!==(\App\Support\DeliveryPlan::approved($apprentice)['hash']??null))<p class="warn">{{$editable?'The linked plan changed. Save and check the refreshed draft before preparing signatures.':'This frozen review retains its original plan. Use the correction workflow if needed.'}}</p>@endif
+@if(!($snapshot['delivery_plan'] ?? null))
+    <p class="warn">A current approved training plan is needed before preparing signatures.</p>
+    @if($editable && \App\Support\LearningAccess::manager(auth()->user()))
+        <p><a href="{{ route('delivery.show', $apprentice) }}">Open individual delivery plan</a></p>
+    @endif
+@elseif(($snapshot['delivery_plan']['hash'] ?? null) !== (\App\Support\DeliveryPlan::approved($apprentice)['hash'] ?? null))
+    <p class="warn">{{ $editable ? 'The linked plan changed. Save and check the refreshed draft before preparing signatures.' : 'This frozen review retains its original plan. Use the correction workflow if needed.' }}</p>
+@endif
 <details @if(!$review->exists || !filled($f['reviewDate']??null) || $errors->any()) open @endif><summary>Meeting details · {{$f['reviewDate']??'Date not recorded'}}</summary><div class="form-grid">
 @foreach(['reviewDate'=>'Actual meeting date','trainingFrom'=>'Training period from'] as $key=>$label)<label>{{$label}}<input type="date" name="fields[{{$key}}]" max="{{today()->toDateString()}}" value="{{old('fields.'.$key,$f[$key]??$automatedDefaults[$key]??'')}}"></label>@endforeach
 @foreach(['tutor'=>'Tutor','mentor'=>'Learning & Progress Mentor','employerRep'=>'Employer representative'] as $key=>$label)<label>{{$label}}<input name="fields[{{$key}}]" value="{{old('fields.'.$key,$f[$key]??$automatedDefaults[$key]??'')}}" maxlength="20000"></label>@endforeach
@@ -64,7 +89,6 @@ $ctx = $snapshot['employer_context'] ?? \App\Support\ReviewProgress121::employer
 <p>Saving keeps a copy of these figures with the review.</p>
 @include('reviews.formal-ksb-summary')
 @forelse($snapshot['delivered']??[] as $row)<p>{{$row['date']}} · {{$row['name']}} · {{$row['subjects']??'Subjects not recorded'}}</p>@empty<p>No attended-session learning recorded in this period.</p>@endforelse
-@include('reviews.monthly-development')
 <h3>Planned next-period learning</h3><p>Partial bookings only; check the agreed plan.</p>
 @foreach($snapshot['planned']??[] as $row)<p>{{$row['date']}} · {{$row['name']}} · {{$row['subjects']}}</p>@endforeach
 @foreach($snapshot['delivery_plan']['next_period_blocks']??[] as $block)<p>Block {{$block['number']}} · {{$block['start']}} to {{$block['end']}} · {{$block['hours']}} planned hours</p>@endforeach
@@ -73,7 +97,7 @@ $ctx = $snapshot['employer_context'] ?? \App\Support\ReviewProgress121::employer
 @foreach($snapshot['qualifications']??[] as $q)<p>{{$q['title']}} · {{$q['status']}} · Result {{$q['result']??'Not recorded'}}</p>@endforeach
 @if($snapshot['delivery_plan']??null)<p>Plan: {{$snapshot['delivery_plan']['source_ref']}} · {{$snapshot['delivery_plan']['hash']}}</p>@endif
 </details></section>
-<section class="panel" id="review-2"><h2>2. Discussion</h2>
+<section class="panel" id="review-2"><h2>Review meeting</h2>
 <details @if(!$review->exists || $errors->hasAny(['fields.learning', 'fields.progressDiscussion'])) open @endif>
 <summary>Recorded facts for the draft</summary>
 <p>Check the suggested facts and record your discussion below. When you save a new draft, blank factual notes are filled from the saved records for the selected review period where available.</p>
@@ -93,7 +117,7 @@ $ctx = $snapshot['employer_context'] ?? \App\Support\ReviewProgress121::employer
 @include('reviews.safety')
 <p>Keep private support and incident details in their restricted records.</p>
 </section>
-<section class="panel" id="review-3"><span id="review-5"></span><h2>3. Targets</h2>
+<section class="panel" id="review-3"><span id="review-5"></span><h2>SMART targets</h2>
 @if($editable)<p>Open targets carry forward from the Action Plan. Review their owners and dates before agreeing any changes.</p>@endif
 @forelse(collect($targets)->where('status','!=','Completed') as $target)<article class="work-row"><div><h3>{{$target['title']}}</h3>@if(($target['relevance']??null)===\App\Models\SmartAction::OTJ_CATCHUP)<span class="badge">OTJ catch-up</span>@endif<p>{{$target['owner']}} · Due {{$target['due_date']??'Not set'}} · {{$target['status']}}</p></div></article>@empty<p>No unfinished targets recorded.</p>@endforelse
 @if($editable && \App\Support\LearningAccess::training(auth()->user(), $apprentice))
@@ -148,4 +172,5 @@ $ctx = $snapshot['employer_context'] ?? \App\Support\ReviewProgress121::employer
 <details><summary>Correct this frozen source</summary><form method="post" action="{{route('reviews.reopen',[$apprentice,$review])}}">@csrf<input type="hidden" name="version" value="{{$review->version}}">@if($hasSignedSource)<p>Withdraw current signed-copy evidence before reopening. The retained evidence and history remain.</p>@endif<label>Reason<textarea name="reason" required></textarea></label><button @disabled($hasSignedSource)>Reopen as draft</button></form></details></section>@endif
 <details><summary>How signing works</summary><p>Ready for signatures freezes the checked source. An independent staff check follows participant signing.</p></details>
 <script src="{{asset('assets/simple-review83.js')}}" defer></script>
+</div>
 @endsection

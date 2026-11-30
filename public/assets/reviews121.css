@@ -209,3 +209,143 @@
         grid-template-columns: 1fr 1fr;
     }
 }
+
+.r121-review .r121-back {
+    display: inline-block;
+    margin-bottom: 8px;
+}
+
+.r121-heading h1 {
+    margin: 0;
+    font-size: clamp(1.75rem, 4vw, 2.65rem);
+    line-height: 1.1;
+}
+
+.r121-heading p {
+    margin: 6px 0 10px;
+}
+
+.r121-review .r121-context-bar {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr));
+    padding: 0;
+    border: 0;
+    background: transparent;
+}
+
+.r121-review .r121-context-bar dd {
+    color: inherit;
+    overflow-wrap: anywhere;
+}
+
+.r121-review .r121-next {
+    background: #f1edf8;
+    border-color: #d4c8ea;
+    color: #241e36;
+}
+
+.r121-next a,
+.r121-next .muted {
+    color: #4d397a;
+}
+
+html[data-theme="dark"] .r121-review .r121-next {
+    color: var(--text);
+    background: var(--panel);
+    border-color: #78669e;
+}
+
+html[data-theme="dark"] .r121-next a,
+html[data-theme="dark"] .r121-next .muted {
+    color: #d5c3ff;
+}
+
+.r121-next-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px 12px;
+}
+
+.r121-next h2,
+.r121-review h2 {
+    margin-top: 0;
+}
+
+.r121-review-fields {
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.r121-review .r121-meters {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 125px), 1fr));
+    gap: 8px;
+    margin: 9px 0 0;
+}
+
+.r121-review .r121-meter-card {
+    display: grid;
+    place-items: center;
+    align-content: start;
+    gap: 5px;
+    min-width: 0;
+    padding: 8px;
+    text-align: center;
+    overflow-wrap: anywhere;
+}
+
+.r121-review .r121-journey-stops {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+.r121-review .r121-stop {
+    text-align: center;
+    overflow-wrap: anywhere;
+}
+
+.r121-training .r121-section {
+    padding: 0;
+    border: 0;
+    background: none;
+}
+
+.r121-review .r121-training .table-scroll table {
+    width: 100%;
+    min-width: 0;
+    table-layout: fixed;
+}
+
+.r121-training th,
+.r121-training td {
+    overflow-wrap: anywhere;
+    vertical-align: top;
+}
+
+.r121-training th:first-child {
+    width: 9rem;
+}
+
+.r121-training .r121-pill {
+    white-space: normal;
+}
+
+.r121-catch-up {
+    display: block;
+}
+
+@media (max-width: 720px) {
+    .r121-review .r121-meters {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .r121-review .r121-journey-stops {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .r121-training th:first-child {
+        width: 7rem;
+    }
+}

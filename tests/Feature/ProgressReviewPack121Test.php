@@ -217,6 +217,15 @@ class ProgressReviewPack121Test extends TestCase
         $response = $this->actingAs($tutor)->get(route('reviews.create', $apprentice));
 
         $response->assertOk()
+            ->assertSeeInOrder([
+                'Next review action',
+                'Progress at a glance',
+                'Apprenticeship journey',
+                'Training since the last review and what’s next',
+                'Monthly tutor check-ins',
+                'id="review-2"',
+                'id="review-3"',
+            ], false)
             // Employer & mentor header distinction
             ->assertSee('Precision Fabrication Ltd')
             ->assertSee('Workplace mentor / employer rep')

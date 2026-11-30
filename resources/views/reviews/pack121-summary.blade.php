@@ -6,26 +6,29 @@
 @endphp
 
 @if(!empty($meters))
-<div class="r121-meters" aria-label="Progress at a glance">
+<section class="panel" aria-labelledby="r121-progress-title">
+<h2 id="r121-progress-title">Progress at a glance</h2>
+<div class="r121-meters">
     @foreach($meters as $meter)
         @php($pct = $meter['percent'] !== null ? max(0, min(100, (float) $meter['percent'])) : 0)
         <article class="r121-meter-card">
+            <p class="r121-meter-label">{{ $meter['label'] }}</p>
             <div class="r121-ring r121-ring--{{ $meter['tone'] }}" style="--r121-pct: {{ $pct }};" role="img" aria-label="{{ $meter['label'] }}: {{ $meter['value_label'] }} ({{ $meter['status'] }})">
                 <span class="r121-ring__val">{{ $meter['value_label'] }}</span>
             </div>
             <div class="r121-meter-meta">
-                <p class="r121-meter-label">{{ $meter['label'] }}</p>
                 <span class="r121-meter-status r121-meter-status--{{ $meter['tone'] }}">{{ $meter['status'] }}</span>
                 <p class="r121-meter-detail">{{ $meter['detail'] }}</p>
             </div>
         </article>
     @endforeach
 </div>
+</section>
 @endif
 
 @if(is_array($journey))
-<div class="r121-section" aria-label="Apprenticeship journey">
-    <h3>Apprenticeship journey</h3>
+<section class="panel r121-section" aria-labelledby="r121-journey-title">
+    <h2 id="r121-journey-title">Apprenticeship journey</h2>
     <p>{{ $journey['position'] }} · {{ $journey['completed_blocks'] }} / 10 blocks approved · {{ $journey['approved_tasks'] }} tasks approved, {{ $journey['remaining_tasks'] }} remaining.</p>
     <p class="muted">Gateway: {{ $journey['gateway_status'] }} · EPA / achievement: {{ $journey['epa_status'] }}. Safeguarding and private support records are excluded.</p>
     @if(!empty($journey['stops']))
@@ -41,9 +44,12 @@
             @endforeach
         </ol>
     @endif
-</div>
+</section>
 @endif
 
+@if(is_array($delivered121) || is_array($upcoming121))
+<section class="panel r121-training" aria-labelledby="r121-training-title">
+    <h2 id="r121-training-title">Training since the last review and what’s next</h2>
 @if(is_array($delivered121))
 <div class="r121-section" aria-label="Training since the last review">
     <h3>Training since the last review</h3>
@@ -55,29 +61,23 @@
             <table>
                 <thead>
                     <tr>
-                        <th scope="col">Date</th>
-                        <th scope="col">Session</th>
-                        <th scope="col">Scheme of Work / topic</th>
-                        <th scope="col">Delivery</th>
-                        <th scope="col">Attendance</th>
+                        <th scope="col">Date and attendance</th>
+                        <th scope="col">Training and catch-up</th>
                     </tr>
                 </thead>
                 <tbody>
                     @foreach($delivered121['sessions'] as $row)
                         <tr>
-                            <td>{{ $row['date'] }}</td>
-                            <td>{{ $row['name'] }}</td>
-                            <td>
-                                {{ $row['topic_label'] }}
-                                @if(filled($row['reason'] ?? null))
-                                    <br><span class="muted">Note: {{ $row['reason'] }}</span>
-                                @endif
-                            </td>
-                            <td>{{ $row['outcome_label'] ?? 'Recorded' }}</td>
-                            <td>
+                            <th scope="row">
+                                {{ $row['date'] }}<br>
                                 <span class="r121-pill r121-pill--{{ $row['attendance_state'] }}">{{ $row['attendance_label'] }}</span>
-                                @if($row['catch_up_needed'])
-                                    <span class="r121-pill r121-pill--catchup">Catch-up needed</span>
+                            </th>
+                            <td>
+                                @if($row['catch_up_needed'])<strong class="r121-catch-up">Catch-up needed</strong>@endif
+                                {{ $row['topic_label'] }}
+                                <br><span class="muted">{{ $row['name'] }} · {{ $row['outcome_label'] ?? 'Recorded' }}</span>
+                                @if(filled($row['reason'] ?? null))
+                                    <br><span class="muted">{{ $row['reason'] }}</span>
                                 @endif
                             </td>
                         </tr>
@@ -121,16 +121,14 @@
                 <thead>
                     <tr>
                         <th scope="col">Block / Week</th>
-                        <th scope="col">Planned topic</th>
-                        <th scope="col">Scheduled date</th>
+                        <th scope="col">Expected training and date</th>
                     </tr>
                 </thead>
                 <tbody>
                     @foreach($upcoming121['weeks'] as $week)
                         <tr>
-                            <td>Block {{ $week['block'] }} · Week {{ $week['week'] }}</td>
-                            <td>{{ $week['subject'] }}</td>
-                            <td>
+                            <th scope="row">Block {{ $week['block'] }} · Week {{ $week['week'] }}</th>
+                            <td>{{ $week['subject'] }} ·
                                 @if(filled($week['confirmed_date'] ?? null))
                                     {{ $week['confirmed_date'] }}
                                 @else
@@ -146,4 +144,6 @@
         <p class="muted">No Scheme of Work catalogue weeks linked for this programme yet.</p>
     @endif
 </div>
+@endif
+</section>
 @endif
