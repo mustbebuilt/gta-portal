@@ -111,3 +111,77 @@
         }
     }
 })();
+
+(() => {
+    const bank = document.querySelector('[data-register-news]');
+    if (!bank) return;
+    const button = bank.querySelector('[data-news-toggle]');
+    const panel = bank.querySelector('[data-news-panel]');
+    const results = bank.querySelector('[data-news-results]');
+    const next = bank.querySelector('[data-news-next]');
+    const notes = bank.closest('fieldset').querySelector('textarea[name="training[themes]"]');
+    const requests = {
+        apprenticeship: ['Apprenticeship and workplace', 'How could this affect apprentices or employers? What would a fair response look like?'],
+        wider: ['Wider news', 'Whose views or experiences are included? How could people discuss them respectfully?'],
+    };
+    let stories;
+    let loading = false;
+    let position = 0;
+    const element = (tag, text) => Object.assign(document.createElement(tag), {textContent: text});
+    function display() {
+        results.replaceChildren();
+        for (const [category, [heading, question]] of Object.entries(requests)) {
+            const options = stories[category] || [];
+            const article = options[position % options.length];
+            const card = document.createElement('section');
+            card.className = 'register120-ed-card';
+            card.append(element('h3', heading));
+            if (!article) {
+                card.append(element('p', 'No recent matching article found. Try the discussion prompts below.'));
+            } else {
+                const link = element('a', article.title);
+                link.href = article.url;
+                link.target = '_blank';
+                link.rel = 'noopener noreferrer';
+                const add = element('button', 'Add as discussed');
+                add.type = 'button';
+                const line = article.title + ' · ' + article.source + ' · ' + article.date + ' · ' + article.url;
+                add.disabled = notes.value.split('\n').includes(line);
+                if (add.disabled) add.textContent = 'Added to register';
+                add.addEventListener('click', () => {
+                    if (!notes.value.split('\n').includes(line)) notes.value = [notes.value.trim(), line].filter(Boolean).join('\n');
+                    notes.closest('details').open = true;
+                    add.disabled = true;
+                    add.textContent = 'Added to register';
+                });
+                card.append(link, element('p', article.source + ' · ' + article.region + ' · ' + article.date),
+                    element('p', question), add);
+            }
+            results.append(card);
+        }
+        next.hidden = !Object.keys(requests).some(category => (stories[category] || []).length > 1);
+    }
+
+    button.hidden = false;
+    button.addEventListener('click', async () => {
+        const opening = panel.hidden;
+        panel.hidden = !opening;
+        button.setAttribute('aria-expanded', String(opening));
+        button.textContent = opening ? 'Hide suggested news stories' : 'Suggest two news stories';
+        if (!opening || stories || loading) return;
+
+        loading = true;
+        results.textContent = 'Looking for recent news stories…';
+        try {
+            const response = await fetch(bank.dataset.registerNews, {headers: {Accept: 'application/json'}});
+            if (!response.ok) throw new Error('News suggestions unavailable');
+            stories = await response.json();
+            display();
+        } catch {
+            results.textContent = 'News stories are unavailable right now. You can still choose a topic or use the discussion prompts.';
+        } finally {
+            loading = false;
+        }
+    });
+    next.addEventListener('click', () => { position++; display(); });
+})();

@@ -46,3 +46,50 @@
 }
 .register120-ed-card h3 { font-size: .95rem; margin: 0 0 4px; }
 .register120-ed-card p { margin: 4px 0; font-size: .875rem; }
+
+.register120-topic-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 12px;
+}
+
+.register120-topic-area {
+    min-inline-size: 0;
+    margin: 0;
+    padding: 10px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    overflow-wrap: anywhere;
+}
+
+.register120-topic-area select {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+}
+
+.register120-topic-area ul {
+    margin: 8px 0;
+    padding-left: 18px;
+}
+
+.register120-topic-area [data-training-custom] {
+    margin-top: 8px;
+}
+
+.register120-attendance .register120-person {
+    margin: 0;
+    padding: 12px 0;
+    border-top: 1px solid var(--line);
+}
+
+.register120-person h3 {
+    margin: 0 0 4px;
+}
+
+@media (max-width: 640px) {
+    .register120-topic-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}

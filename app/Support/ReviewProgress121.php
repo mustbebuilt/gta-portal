@@ -322,7 +322,7 @@ final class ReviewProgress121
                     }
                     $area = $item['area'] ?? '';
                     if ($area === 'functional_skills') {
-                        if (str_contains(strtolower($label), 'english')) {
+                        if (! str_starts_with($label, 'Maths — ') && str_contains(strtolower($label), 'english')) {
                             $english[$label] = true;
                         } else {
                             $maths[$label] = true;

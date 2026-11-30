@@ -10,7 +10,9 @@ use App\Models\TrainingSession;
 use App\Models\TutorGroup;
 use App\Models\User;
 use App\Support\SchemeOfWork120;
+use App\Support\RegisterTopicChoices;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 class RegisterArea3Pack120Test extends TestCase
@@ -43,7 +45,32 @@ class RegisterArea3Pack120Test extends TestCase
             ->assertSee('Scheme of work block and week')
             ->assertSee('Planned progress: On track')
             ->assertSee('Mark unmarked as Attended')
-            ->assertSee('Suggest two discussion prompts');
+            ->assertSee('Suggest two discussion prompts')
+            ->assertSee('Suggest two news stories')
+            ->assertSee('Measurement and units')
+            ->assertSee('Reading technical information')
+            ->assertSee('Inclusive language')
+            ->assertSeeInOrder(['1. Delivery', '2. Attendance', '3. Review and submit']);
+
+        $pubDate = now()->subDay()->toRfc2822String();
+        $feed = '<rss><channel>'
+            .'<item><title>Vehicle apprentices join training project</title><link>https://www.bbc.co.uk/news/articles/test-1</link><pubDate>'.$pubDate.'</pubDate></item>'
+            .'<item><title>Local library opens to more readers</title><link>https://www.bbc.co.uk/news/articles/test-2</link><pubDate>'.$pubDate.'</pubDate></item>'
+            .'<item><title>Invalid external link</title><link>https://unrelated.example/news/story</link><pubDate>'.$pubDate.'</pubDate></item>'
+            .'</channel></rss>';
+        Http::fake([
+            'https://feeds.bbci.co.uk/news/england/south_yorkshire/rss.xml' => Http::response($feed),
+            '*' => Http::response('', 503),
+        ]);
+        $this->getJson(route('attendance.news-suggestions', $session))
+            ->assertOk()
+            ->assertJsonCount(1, 'apprenticeship')
+            ->assertJsonCount(1, 'wider')
+            ->assertJsonPath('apprenticeship.0.region', 'Doncaster and Sheffield')
+            ->assertJsonPath('wider.0.title', 'Local library opens to more readers');
+        $this->actingAs(User::factory()->create(['role' => 'tutor']))
+            ->getJson(route('attendance.news-suggestions', $session))->assertForbidden();
+
     }
 
     public function test_scheme_of_work_delivery_saves_versioned_reference_and_advances_suggestion(): void
@@ -79,14 +106,31 @@ class RegisterArea3Pack120Test extends TestCase
             ])
             ->assertSessionHasErrors('training.sow_reason');
 
+        $choices = RegisterTopicChoices::options($catalogue['weeks']);
+        $topic = collect($choices)->first(fn ($option) => $option['picker'] === 'maths'
+            && in_array($week1['id'], $option['weeks'], true));
+        $standardTheme = collect($choices)->firstWhere('displayLabel', 'Inclusive language');
+        $this->assertNotNull($topic);
+        $this->assertNotNull($standardTheme);
+        $this->post(route('attendance.save', $session1), [
+            'version' => $session1->version,
+            'weekly_confirmed' => '1',
+            'marks' => [$a->id => ['code' => 'A']],
+            'training' => ['subjects' => ['register-maths:unrecognised']],
+        ])->assertSessionHasErrors('training.subjects');
+
         // Full delivery saves cleanly and advances suggested next week to week 2.
         $this->actingAs($tutor)
             ->post(route('attendance.save', $session1), [
                 'version' => $session1->version,
                 'weekly_confirmed' => '1',
                 'delivered_learning' => 'Block 1 workshop delivery',
-                'marks' => [$a->id => ['code' => 'O', 'arrival' => '09:00', 'departure' => '16:00', 'otj_confirmed' => '1']],
-                'training' => ['sow_week' => $week1['id'], 'sow_outcome' => 'full'],
+                'marks' => [$a->id => ['code' => 'O', 'arrival' => '09:00', 'departure' => '16:00', 'otj_confirmed' => '1', 'minutes' => 360, 'adjustment' => 'Excluded functional skills']],
+                'training' => [
+                    'sow_week' => $week1['id'], 'sow_outcome' => 'full',
+                    'subjects' => [$topic['subjectId'], $standardTheme['subjectId']],
+                    'english' => 'Read and summarise service instructions',
+                ],
             ])
             ->assertSessionHasNoErrors()
             ->assertRedirect();
@@ -94,6 +138,10 @@ class RegisterArea3Pack120Test extends TestCase
         $saved = RegisterTrainingRecord::findOrFail($session1->id);
         $this->assertSame($week1['id'], $saved->details['scheme_of_work']['week_id']);
         $this->assertSame('full', $saved->details['scheme_of_work']['outcome']);
+
+        $this->assertSame(['functional_skills', 'themes', 'functional_skills'], array_column($saved->details['items'], 'area'));
+        $this->assertSame([$topic['label'], 'Inclusive language', 'English — Read and summarise service instructions'], array_column($saved->details['items'], 'label'));
+        $this->get(route('attendance.show', $session1->fresh()))->assertOk()->assertSee('Read and summarise service instructions');
 
         $next = SchemeOfWork120::suggestedNext($catalogue, $group->id);
         $this->assertSame($week2['id'], $next['id']);

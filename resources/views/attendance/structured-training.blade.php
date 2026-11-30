@@ -1,5 +1,6 @@
-<section class="panel">
-    <h2>What did the group learn?</h2>
+<section class="panel register120-delivery" aria-labelledby="register-delivery-title">
+    <h2 id="register-delivery-title">1. Delivery</h2>
+    <p class="muted">What did the group learn?</p>
     @if(!empty($sowCatalogue['weeks']))
         @php
             $savedSow = $structuredTraining['scheme_of_work'] ?? null;
@@ -18,7 +19,7 @@
             <select id="sow-week" name="training[sow_week]" data-suggested="{{ $sowSuggested['id'] ?? '' }}">
                 <option value="">Not linked to a scheme of work week</option>
                 @foreach($sowCatalogue['weeks'] as $week)
-                    <option value="{{ $week['id'] }}" @selected($selectedSowWeek === $week['id'])>{{ $week['label'] }}</option>
+                    <option value="{{ $week['id'] }}" data-week-subject="{{ $week['subject'] }}" @selected($selectedSowWeek === $week['id'])>{{ $week['label'] }}</option>
                 @endforeach
                 <option value="outside" @selected($selectedSowWeek === 'outside')>Outside the scheme of work (record reason below)</option>
             </select>
@@ -46,25 +47,39 @@
     @endif
     @php
         $selected = old('training') !== null ? (array) old('training.subjects', []) : array_column($structuredTraining['items'] ?? $deliveryDraft, 'subjectId');
-        $byArea = collect($trainingOptions)->groupBy('area');
+        $choices = \App\Support\RegisterTopicChoices::class;
+        $pickers = $choices::LABELS;
+        $byPicker = collect($trainingOptions)->groupBy(fn ($topic) => $topic['picker'] ?? $choices::picker($topic));
+        $customByPicker = collect($structuredTraining['items'] ?? [])
+            ->filter(fn ($topic) => str_starts_with($topic['subjectId'], 'custom:'))
+            ->groupBy(fn ($topic) => $choices::customPicker($topic));
+        if ($customByPicker->has('functional_skills') || filled(old('training.functional_skills'))) {
+            $pickers['functional_skills'] = 'Other recorded English and maths';
+        }
     @endphp
-    <div class="form-grid">
-        @foreach(\App\Support\RegisterTraining::AREAS as $area => $label)
-            @php($custom = old("training.{$area}", collect($structuredTraining['items'] ?? [])->where('area', $area)->filter(fn ($item) => str_starts_with($item['subjectId'], 'custom:'))->pluck('label')->implode("\n")))
-            <fieldset data-training-area>
+    <p class="muted">Choose the block and week to see linked suggestions. Select the topics the group actually covered.</p>
+    <div class="register120-topic-grid">
+        @foreach($pickers as $area => $label)
+            @php
+                $prefix = in_array($area, ['maths', 'english'], true) ? $label.' — ' : '';
+                $custom = old("training.{$area}", $customByPicker->get($area, collect())->pluck('label')
+                    ->map(fn ($title) => $prefix ? str($title)->after($prefix)->toString() : $title)->implode("\n"));
+            @endphp
+            <fieldset data-training-area data-picker-area="{{ $area }}" class="register120-topic-area">
                 <legend>{{ $label }}</legend>
                 <label data-topic-picker hidden>
-                    {{ $label }} subject
-                    <select aria-label="{{ $label }} subject"><option value="">Choose a subject</option></select>
+                    {{ $label }} topic
+                    <select aria-label="{{ $label }} topic"><option value="">Choose a subject</option></select>
                 </label>
                 <ul data-topic-list aria-label="{{ $label }} selected subjects" hidden></ul>
-                @if($byArea->get($area, collect())->isNotEmpty())
+                @if($byPicker->get($area, collect())->isNotEmpty())
                     <details data-topic-fallback>
                         <summary>{{ $area === 'vocational' ? 'Topics from approved plans and schemes of work' : 'Choose subjects' }}</summary>
-                        @foreach($byArea[$area] as $subject)
+                        @foreach($byPicker[$area] as $subject)
                             <label class="check"><input type="checkbox" name="training[subjects][]" value="{{ $subject['subjectId'] }}"
-                                data-register-topic data-topic-area="{{ $area }}" data-topic-label="{{ $subject['label'] }}"
-                                @checked(in_array($subject['subjectId'], $selected, true))> {{ $subject['label'] }}</label>
+                                data-register-topic data-topic-area="{{ $subject['area'] }}" data-topic-label="{{ $subject['displayLabel'] ?? $subject['label'] }}"
+                                data-topic-weeks="{{ implode(' ', $subject['weeks'] ?? []) }}"
+                                @checked(in_array($subject['subjectId'], $selected, true))> {{ $subject['displayLabel'] ?? $subject['label'] }}</label>
                         @endforeach
                     </details>
                 @endif
@@ -78,6 +93,15 @@
                         <textarea name="training[{{ $area }}]" rows="2">{{ $custom }}</textarea>
                     </label>
                 </details>
+                @if($area === 'themes')
+                    <div class="register120-ed-tools" data-register-news="{{ route('attendance.news-suggestions', $session) }}">
+                        <button type="button" data-news-toggle hidden aria-expanded="false" aria-controls="register-news-panel">Suggest two news stories</button>
+                        <div id="register-news-panel" data-news-panel hidden>
+                            <div class="register120-ed-cards" data-news-results aria-live="polite"></div>
+                            <button type="button" data-news-next hidden>Show other stories</button>
+                        </div>
+                    </div>
+                @endif
                 @if($area === 'themes' && !empty($edPrompts))
                     <div class="register120-ed-tools">
                         <button type="button" data-ed-suggest-toggle aria-expanded="false" aria-controls="register120-ed-panel" hidden>Suggest two discussion prompts</button>
@@ -98,4 +122,4 @@
         <p class="muted">Check that the note reflects eligible learning delivered in paid time. Exclude English and maths, breaks and other ineligible activity.</p>
     </details>
 </section>
-<script src="{{ asset('assets/register-training.js') }}?v=110" defer></script>
+<script src="{{ asset('assets/register-training.js') }}?v=120-topic-options-1" defer></script>

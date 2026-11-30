@@ -22,8 +22,11 @@ final class RegisterTraining
             }
             $items[] = ['subjectId'=>$id, 'label'=>$option['label'], 'area'=>$option['area'], 'coverage'=>'delivered'];
         }
-        foreach (self::AREAS as $area => $label) {
-            foreach (array_unique(array_filter(array_map('trim', preg_split('/\R/u', $submitted[$area] ?? '')))) as $title) {
+        foreach ([...array_keys(self::AREAS), 'maths', 'english'] as $field) {
+            $functional = in_array($field, ['maths', 'english'], true);
+            $area = $functional ? 'functional_skills' : $field;
+            foreach (array_unique(array_filter(array_map('trim', preg_split('/\R/u', $submitted[$field] ?? '')))) as $title) {
+                $title = $functional ? RegisterTopicChoices::LABELS[$field].' — '.$title : $title;
                 $items[] = ['subjectId'=>'custom:'.hash('sha256',$area.'|'.$title),
                     'label'=>$title,'area'=>$area,'coverage'=>'delivered'];
             }

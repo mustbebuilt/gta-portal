@@ -1,0 +1,160 @@
+{
+    "standard": {
+        "maths": [
+            "Measurement and units",
+            "Percentages",
+            "Ratios and proportions",
+            "Fractions and decimals",
+            "Unit conversions",
+            "Reading tables and graphs",
+            "Estimating and rounding",
+            "Checking tolerances",
+            "Time and scheduling",
+            "Cost calculations"
+        ],
+        "english": [
+            "Reading technical information",
+            "Writing a job report",
+            "Speaking and listening",
+            "Purpose and audience",
+            "Fact or opinion",
+            "Finding details in instructions",
+            "Using technical vocabulary",
+            "Writing clear instructions",
+            "Summarising findings",
+            "Explaining a decision"
+        ],
+        "themes": [
+            "Inclusive language",
+            "Respect in the workplace",
+            "Recognising discrimination",
+            "Challenge stereotypes",
+            "Accessible communication",
+            "Reasonable adjustments",
+            "Fair access to learning opportunities",
+            "Responding to inappropriate behaviour",
+            "Respecting different backgrounds",
+            "British Values in practice",
+            "Recognising and challenging extremist narratives",
+            "Online safety and harmful content",
+            "Knowing how to raise a Prevent concern"
+        ]
+    },
+    "linked": [
+        {
+            "pattern": "brak|hydraulic brake",
+            "areas": {
+                "maths": [
+                    "Measure brake pad and disc thickness",
+                    "Convert millimetres and centimetres",
+                    "Compare readings with wear limits",
+                    "Calculate remaining material above the service limit"
+                ],
+                "english": [
+                    "Find wear limits in service information",
+                    "Record brake inspection findings",
+                    "Explain a brake advisory in plain English",
+                    "Summarise the condition of each braking component"
+                ],
+                "themes": [
+                    "Give everyone a turn using measuring tools",
+                    "Explain inspection results in an accessible way",
+                    "Agree fair roles for paired inspections",
+                    "Challenge assumptions about who can carry out brake work"
+                ]
+            }
+        },
+        {
+            "pattern": "workshop safety|safety inspection and workshop preparation|foundation skills",
+            "areas": {
+                "maths": [
+                    "Calculate a workshop product dilution ratio",
+                    "Compare quantities against storage limits",
+                    "Read a safety data table",
+                    "Estimate the time needed for safety checks"
+                ],
+                "english": [
+                    "Follow workshop safety instructions",
+                    "Identify key warnings in a risk assessment",
+                    "Write a short incident report",
+                    "Give a clear safety briefing"
+                ],
+                "themes": [
+                    "Make safety briefings accessible",
+                    "Choose protective equipment that fits different people",
+                    "Check that everyone can raise a safety concern",
+                    "Challenge exclusionary workshop language"
+                ]
+            }
+        },
+        {
+            "pattern": "steer|suspension|alignment|geometry",
+            "areas": {
+                "maths": [
+                    "Compare ride heights in millimetres",
+                    "Interpret alignment angles in degrees",
+                    "Calculate the difference between left and right readings",
+                    "Compare measured play with a tolerance"
+                ],
+                "english": [
+                    "Read an alignment report",
+                    "Use steering and suspension vocabulary",
+                    "Write a suspension inspection report",
+                    "Explain a handling fault in plain English"
+                ],
+                "themes": [
+                    "Give everyone practice with alignment equipment",
+                    "Make a diagnostic demonstration accessible",
+                    "Share practical and recording roles fairly",
+                    "Avoid assumptions about customers’ technical understanding"
+                ]
+            }
+        },
+        {
+            "pattern": "heavy vehicle and trailer safety inspection|pre.?use inspection|operator.?s licence|vehicle and trailer",
+            "areas": {
+                "maths": [
+                    "Compare measured axle loads with limits",
+                    "Read tyre tread measurements",
+                    "Calculate vehicle height clearance",
+                    "Compare inspection readings with tolerances"
+                ],
+                "english": [
+                    "Follow a heavy vehicle inspection checklist",
+                    "Write a clear defect report",
+                    "Explain a defect to a driver",
+                    "Summarise findings for handover"
+                ],
+                "themes": [
+                    "Share inspection roles fairly",
+                    "Make the checklist accessible to everyone",
+                    "Challenge stereotypes about heavy vehicle work",
+                    "Communicate respectfully during driver handover"
+                ]
+            }
+        },
+        {
+            "pattern": "brake.*test|braking efficiency|air pressure build",
+            "areas": {
+                "maths": [
+                    "Read brake test results from a table",
+                    "Compare braking force across an axle",
+                    "Calculate braking efficiency as a percentage",
+                    "Compare test results with pass limits"
+                ],
+                "english": [
+                    "Follow the brake test procedure",
+                    "Record test results and conclusions",
+                    "Explain a test failure in plain English",
+                    "Summarise actions for the workshop team"
+                ],
+                "themes": [
+                    "Share brake tester roles fairly",
+                    "Make the test demonstration accessible",
+                    "Give feedback respectfully during paired work",
+                    "Check that instructions are understood by everyone"
+                ]
+            }
+        }
+    ]
+}

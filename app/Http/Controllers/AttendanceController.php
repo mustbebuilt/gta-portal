@@ -270,7 +270,7 @@ class AttendanceController extends Controller
             'nextScope83' => Workday83::registerScope($r->query()),
             'nextRegister83' => Workday83::nextRegister($r->user(), $session->id, Workday83::registerScope($r->query())),
             'structuredTraining' => $training,
-            'trainingOptions' => SessionPlanning::deliveryOptions($session, $members, $training),
+            'trainingOptions' => \App\Support\RegisterTopicChoices::options($sowCatalogue['weeks']) + SessionPlanning::deliveryOptions($session, $members, $training),
             'deliveryDraft' => $deliveryDraft,
             'plannedOtherSubject' => !$training && $session->marks->isEmpty() && $session->delivered_learning === null
                 ? collect($session->history ?? [])->firstWhere('event', 'session_planned_subjects')['other_subject'] ?? null : null,
@@ -286,6 +286,13 @@ class AttendanceController extends Controller
         ]);
     }
 
+    public function newsSuggestions(Request $r, TrainingSession $session): \Illuminate\Http\JsonResponse
+    {
+        abort_unless($this->sessionAllowed($r, $session), 403);
+
+        return response()->json(\App\Support\RegisterNews::suggestions());
+    }
+
     public function save(Request $r, TrainingSession $session): RedirectResponse
     {
         abort_unless($this->sessionAllowed($r, $session), 403);
@@ -293,7 +300,7 @@ class AttendanceController extends Controller
         $data = $r->validate(['version' => ['required', 'integer'], 'correction_reason' => ['nullable', 'string', 'max:2000'], 'delivered_learning' => ['nullable', 'string', 'max:10000'], 'marks' => ['required', 'array'], 'marks.*.code' => ['nullable', Rule::in(array_keys(Math::CODES))], 'marks.*.arrival' => ['nullable', 'date_format:H:i'], 'marks.*.departure' => ['nullable', 'date_format:H:i'], 'marks.*.otj_confirmed' => ['nullable', 'boolean'], 'marks.*.minutes' => ['nullable', 'integer', 'min:0'], 'marks.*.comment' => ['nullable', 'string', 'max:2000'], 'marks.*.adjustment' => ['nullable', 'string', 'max:2000'], 'monthly_dev' => ['nullable', 'array']]);
         $r->validate(array_fill_keys(['training_subjects', 'training_coverage', 'training_confirmed', 'training_custom', 'training_custom_coverage', 'training_note', 'training_exceptions'], ['prohibited']));
         $training = $r->validate([
-            'training' => ['sometimes', 'array:vocational,functional_skills,themes,exceptions,subjects,topic_exceptions,topic_exceptions_present,sow_week,sow_outcome,sow_reason'],
+            'training' => ['sometimes', 'array:vocational,functional_skills,maths,english,themes,exceptions,subjects,topic_exceptions,topic_exceptions_present,sow_week,sow_outcome,sow_reason'],
             'training.subjects' => ['nullable', 'array', 'list', 'max:300'],
             'training.subjects.*' => ['required', 'string', 'max:120'],
             'training.topic_exceptions_present' => ['nullable', 'boolean'],
@@ -302,6 +309,8 @@ class AttendanceController extends Controller
             'training.topic_exceptions.*.*' => ['nullable', 'in:missed,partial'],
             'training.vocational' => ['nullable', 'string', 'max:3000'],
             'training.functional_skills' => ['nullable', 'string', 'max:3000'],
+            'training.maths' => ['nullable', 'string', 'max:3000'],
+            'training.english' => ['nullable', 'string', 'max:3000'],
             'training.themes' => ['nullable', 'string', 'max:3000'],
             'training.exceptions' => ['nullable', 'array'],
             'training.exceptions.*' => ['array:vocational,functional_skills,themes'],
@@ -354,8 +363,8 @@ class AttendanceController extends Controller
                 $selections = array_flip($training['subjects'] ?? []);
                 $training['topic_exceptions'] = array_map(fn ($topics) => array_intersect_key($topics, $selections), $prior);
             }
+            $sowCatalogue = $training !== null ? \App\Support\SchemeOfWork120::catalogue($s->group, $apprentices) : null;
             if ($training !== null && filled($training['sow_week'] ?? null)) {
-                $sowCatalogue = \App\Support\SchemeOfWork120::catalogue($s->group, $apprentices);
                 $sowSuggested = \App\Support\SchemeOfWork120::suggestedNext($sowCatalogue, $s->tutor_group_id, $s->id);
                 $sowWeekId = (string) $training['sow_week'];
                 $sowOutcome = (string) ($training['sow_outcome'] ?? 'full');
@@ -382,7 +391,7 @@ class AttendanceController extends Controller
                 $training['scheme_of_work'] = $trainingRecord->details['scheme_of_work'];
             }
             $details = $training === null ? $trainingRecord?->details : RegisterTraining::details($training, $ids, empty($training['subjects']) ? []
-                : SessionPlanning::deliveryOptions($s, $apprentices, $trainingRecord?->details ?? []));
+                : \App\Support\RegisterTopicChoices::options($sowCatalogue['weeks']) + SessionPlanning::deliveryOptions($s, $apprentices, $trainingRecord?->details ?? []));
             $trainingChanged = $details !== null && ($trainingRecord
                 ? $trainingRecord->details !== $details : ((bool) $details['items'] || ! empty($details['scheme_of_work'])));
             if ($trainingChanged && $s->regular_week === null) {

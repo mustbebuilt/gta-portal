@@ -485,6 +485,7 @@ Route::middleware(['auth', ActiveAccount::class, RequireSecondFactor::class, Req
     Route::post('/register-groups/{group}/open', [WeeklyRegisterController::class, 'open'])->name('attendance.weekly.open');
     Route::post('/register-groups/{group}/close', [WeeklyRegisterController::class, 'close'])->name('attendance.weekly.close');
     Route::get('/sessions/{session}', [AttendanceController::class, 'show'])->name('attendance.show');
+    Route::get('/sessions/{session}/news-suggestions', [AttendanceController::class, 'newsSuggestions'])->middleware('throttle:12,1')->name('attendance.news-suggestions');
     Route::post('/sessions/{session}', [AttendanceController::class, 'save'])->name('attendance.save');
     Route::post('/sessions/{session}/cancel', [AttendanceController::class, 'cancel'])->name('attendance.cancel');
     Route::get('/apprentices/{apprentice}/otj-ledger', [OtjLedgerController::class, 'show'])->name('otj.show');

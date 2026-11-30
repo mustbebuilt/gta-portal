@@ -262,8 +262,8 @@ class AttendanceWorkflowTest extends TestCase
         $member->forceFill(['programme_id' => $programme->id])->save();
         $url = route('attendance.show', $session);
         $this->actingAs($tutor)->get($url)->assertOk()
-            ->assertSee('Vocational training subject')->assertSee('English and maths subject')
-            ->assertSee('Equality, diversity, British Values and Prevent subject')
+            ->assertSee('Vocational training topic')->assertSee('Maths topic')->assertSee('English topic')
+            ->assertSee('Equality, Diversity and Prevent topic')
             ->assertSee('Vehicle safety inspection')->assertSee('Number and calculations')
             ->assertSee('Safeguarding and Prevent')->assertSee('British Values')->assertSee('Custom');
         $data = $this->mark($member->id, ['otj_confirmed' => 0]);

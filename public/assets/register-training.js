@@ -11,16 +11,25 @@ if (plannedTraining && vocationalTraining) {
 }
 
 const topicControls = [...document.querySelectorAll('[data-register-topic]')];
+const sowWeek = document.querySelector('#sow-week');
+const sowOutcome = document.querySelector('#sow-outcome');
 const deliveryDraft = document.querySelector('[data-delivery-draft]');
 if (deliveryDraft) {
     let edited = false;
+    const original = deliveryDraft.value;
+    const refreshNote = () => {
+        if (edited) return;
+        const linkedSubject = sowWeek?.selectedOptions[0]?.dataset.weekSubject;
+        const topics = topicControls.filter(topic => topic.checked && topic.dataset.topicArea === 'vocational')
+            .map(topic => topic.dataset.topicLabel);
+        if (linkedSubject && sowOutcome?.value === 'full') topics.unshift(linkedSubject);
+        deliveryDraft.value = [...new Set(topics)].join('\n') || (linkedSubject ? '' : original);
+    };
     deliveryDraft.addEventListener('input', () => { edited = true; });
-    topicControls.forEach(input => input.addEventListener('change', () => {
-        if (!edited) {
-            deliveryDraft.value = topicControls.filter(topic => topic.checked && topic.dataset.topicArea === 'vocational')
-                .map(topic => topic.dataset.topicLabel).join('\n');
-        }
-    }));
+    sowWeek?.addEventListener('change', refreshNote);
+    sowOutcome?.addEventListener('change', refreshNote);
+    topicControls.forEach(input => input.addEventListener('change', refreshNote));
+    refreshNote();
 }
 
 const topicExceptions = [...document.querySelectorAll('[data-topic-exceptions]')];
@@ -68,10 +77,16 @@ document.querySelectorAll('[data-training-area]').forEach(area => {
     function render() {
         select.replaceChildren(new Option('Choose a subject', ''));
         list.replaceChildren();
+        const linked = document.createElement('optgroup');
+        linked.label = 'Linked to selected training';
+        const standard = document.createElement('optgroup');
+        standard.label = 'Standard topics';
         for (const control of controls) {
             const label = control.dataset.topicLabel;
             if (!control.checked) {
-                select.add(new Option(label, control.value));
+                const weeks = (control.dataset.topicWeeks || '').split(' ').filter(Boolean);
+                if (!weeks.length) standard.append(new Option(label, control.value));
+                else if (weeks.includes(sowWeek?.value)) linked.append(new Option(label, control.value));
                 continue;
             }
             const item = document.createElement('li');
@@ -87,6 +102,8 @@ document.querySelectorAll('[data-training-area]').forEach(area => {
             item.append(label + ' ', remove);
             list.append(item);
         }
+        if (linked.children.length) select.append(linked);
+        if (standard.children.length) select.append(standard);
         select.add(new Option('Custom or partial delivery…', 'custom'));
         list.hidden = list.childElementCount === 0;
     }
@@ -104,6 +121,7 @@ document.querySelectorAll('[data-training-area]').forEach(area => {
             chosen.dispatchEvent(new Event('change', {bubbles: true}));
         }
     });
+    sowWeek?.addEventListener('change', render);
     controls.forEach(control => control.addEventListener('change', render));
     if (fallback) fallback.hidden = true;
     picker.hidden = false;
