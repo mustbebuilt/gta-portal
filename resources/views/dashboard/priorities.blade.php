@@ -5,7 +5,7 @@
     @foreach(\App\Support\Workday83::STATUSES as $value => $label)
         <a class="button" href="{{ route('dashboard.index', [...\Illuminate\Support\Arr::except($workScope, ['priority', 'priority_page']), ...($value === 'all' ? [] : ['priority'=>$value])]) }}#training-priorities"
             @if($priorityFilter === $value) aria-current="true" @endif>
-            {{ $value === 'all' ? 'All' : $label }} <strong>{{ $workCounts[$value] }}</strong>
+            {{ $value === 'all' ? 'All' : $label }}&nbsp;<strong>{{ $workCounts[$value] }}</strong>
         </a>
     @endforeach
 </nav>

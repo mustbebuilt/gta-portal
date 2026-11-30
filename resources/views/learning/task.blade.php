@@ -4,6 +4,9 @@
 @php($practicalBrief = \App\Support\TaskPresentation::practicalBrief($task))
 <link rel="stylesheet" href="{{ asset('assets/task-sheet.css') }}?v=2">
 <div class="task-sheet">
+@php($isKnowledge = $task->template['kind'] === 'knowledge')
+@php($isEditing = !$isKnowledge && $task->editable() && ($reflection ? ($reflectionLearner && $reflection['end_open']) : $learner))
+@php($showLearnerFeedback = $reflectionLearner && in_array($task->status, ['Approved', 'Referred'], true))
 @php($markingFocus = $queue !== null && $tutor && $task->status === 'Awaiting marking')
 <header class="page-heading task-sheet-heading"><div><p class="eyebrow">{{ $apprentice->first_name }} {{ $apprentice->last_name }} · Block {{ $task->block }}</p><h1>{{ $task->title }}</h1><p>{{ $task->theme }}</p><span class="status {{ $task->status==='Approved'?'achieved':($task->markingOverdue()?'red':'neutral') }}">{{ $task->markingOverdue()?'Overdue marking':$task->status }}</span></div><div class="toolbar">
     @unless(\App\Support\Workday83::returnParameters(request()))
@@ -27,7 +30,9 @@
     </details>
 </div></header>
 @include('learning.errors')
-@if($markingFocus)
+@if($showLearnerFeedback)
+    @include('learning.apprentice-feedback')
+@elseif($markingFocus)
     <nav class="toolbar" aria-label="Review this submission">
         <a href="#task-work">Submitted work</a>
         <a href="#task-decision">Record decision</a>
@@ -69,8 +74,6 @@
     @php($fields = array_values(array_diff_key(array_column($fields, null, 'name'), array_column($startFields, null, 'name'))))
     @include('learning.reflection-start')
 @endif
-@php($isKnowledge = $task->template['kind'] === 'knowledge')
-@php($isEditing = !$isKnowledge && $task->editable() && ($reflection ? ($reflectionLearner && $reflection['end_open']) : $learner))
 <section class="panel task-sheet-record" id="task-work">
     <h2>{{ $reflection ? 'Task 5B · After training' : ($task->status === 'Awaiting marking' ? 'Submitted apprentice work' : match ($task->template['kind']) { 'practical' => 'Practical record', 'knowledge' => 'Knowledge assessment', 'jobcard' => 'Workplace job card', default => 'Apprentice work' }) }}</h2>
     @if($isKnowledge)
@@ -82,10 +85,6 @@
             <p>Opens as soon as Tasks 1–4 in this block are approved. This block has no scheduled end date.</p>
         @endif
     @elseif($isEditing)
-        @if($reflection && $task->status === 'Referred')
-            <h3>Tutor feedback</h3>
-            <p class="recorded-answer">{{ data_get(collect($task->submissions)->last(), 'decision.feedback') }}</p>
-        @endif
         @if($reflection)<p>Summarise what you can do now. Keep the capability summary suitable for sharing at your progress review. You can submit even if you missed Task 5A.</p>@endif
         <form method="post" enctype="multipart/form-data" action="{{ route('tasks.save', $task) }}">
             @csrf
@@ -144,6 +143,9 @@
                 <p>No evidence uploaded.</p>
             @endforelse
         </div>
+    @endif
+    @if($markingFocus)
+        <p><a class="button primary" href="#task-decision">Go to marking decision</a></p>
     @endif
 </section>
 @if($tutor && ($task->status === 'Awaiting marking' || ($isKnowledge && $task->editable())))

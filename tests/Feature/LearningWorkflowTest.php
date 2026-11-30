@@ -172,6 +172,9 @@ class LearningWorkflowTest extends TestCase
         $this->assertSame('Approved', $t->fresh()->status);
         $this->assertEquals(18, $t->fresh()->submissions[0]['decision']['source_fields']['marks_achieved']);
         $this->get('/tasks/'.$t->id)->assertOk()->assertSee('Block 1 Knowledge Assessment');
+        $this->actingAs($l)->get('/tasks/'.$t->id)->assertOk()
+            ->assertSeeInOrder(['Paper assessment passed', '18 of 20', '90%', 'Back to your training tasks'])
+            ->assertDontSee('Submit to tutor');
     }
 
     public function test_jobcard_approval_requires_mentor_verification(): void

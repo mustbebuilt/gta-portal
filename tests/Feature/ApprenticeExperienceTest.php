@@ -42,6 +42,19 @@ class ApprenticeExperienceTest extends TestCase {
   $this->actingAs($learner)->get(route('tasks.show', $reflection))->assertOk()->assertSee('Submit to tutor');
  }
 
+ public function test_next_step_prioritises_returned_work_that_the_apprentice_can_edit(): void
+ {
+  [$learner, , $apprentice] = $this->fixture();
+  LearningTask::factory()->create(['apprentice_id' => $apprentice->id, 'reference' => 'b1-t2', 'due_date' => today()->subDay()]);
+  $returned = LearningTask::factory()->create([
+   'apprentice_id' => $apprentice->id, 'reference' => 'b1-t4', 'status' => 'Referred', 'due_date' => today()->addWeek(),
+  ]);
+  $next = ApprenticeExperience::home($apprentice)['next'];
+  $this->assertSame('Make your task changes', $next['label']);
+  $this->assertSame(route('tasks.show', $returned), $next['url']);
+  $this->actingAs($learner)->get('/my-next-step')->assertOk()->assertSee('Make your task changes');
+ }
+
  public function test_profile_missing_or_duplicate_blocks_home_and_mutation():void {
   $u=User::factory()->create(['role'=>'apprentice']);$this->actingAs($u)->get('/my-next-step')->assertStatus(409)->assertSee('Your profile needs linking');$this->post('/my-help-and-achievements',$this->data())->assertStatus(409);
   Apprentice::factory()->create(['user_id'=>$u->id]);DB::statement('DROP INDEX apprentices_user_id_unique');Apprentice::factory()->create(['user_id'=>$u->id]);$this->get('/my-next-step')->assertStatus(409);$this->post('/my-help-and-achievements',$this->data())->assertStatus(409);$this->assertDatabaseCount('apprentice_experience_entries',0);

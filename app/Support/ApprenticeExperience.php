@@ -54,7 +54,7 @@ class ApprenticeExperience
         $candidates = $tasks->filter(fn ($task) => $task->editable()
             && !in_array($task->template['kind'] ?? 'source-pending', ['source-pending', 'knowledge'], true));
         $release = BlockRelease::states($candidates);
-        return $candidates->sortBy(fn ($task) => [$task->due_date?->toDateString() ?? '9999-12-31', $task->block, $task->reference])
+        return $candidates->sortBy(fn ($task) => [$task->status === 'Referred' ? 0 : 1, $task->due_date?->toDateString() ?? '9999-12-31', $task->block, $task->reference])
             ->first(fn ($task) => self::taskCanBeContinued($task, $release[$task->id]['open']));
     }
 

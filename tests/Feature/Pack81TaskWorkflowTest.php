@@ -88,7 +88,13 @@ class Pack81TaskWorkflowTest extends TestCase
         $this->post($route, [...$submission,'version'=>3,'intent'=>'draft','activities_present'=>1])
             ->assertSessionHasErrors('intent');
 
-        $this->actingAs($tutor)->get($route)->assertOk()->assertSee('first.pdf')->assertSee('Save and open next');
+        $this->actingAs($tutor)->get($route)->assertOk()->assertSee('first.pdf')->assertSee('Save and open next')
+            ->assertSee('Feedback for the apprentice')
+            ->assertDontSee('name="answers[b1_t4_feedback]"', false)
+            ->assertDontSee('name="answers[b1_t4_evidence_ref]"', false)
+            ->assertDontSee('name="answers[b1_t4_assessor_mentor_notes]"', false)
+            ->assertDontSee('name="answers[b1_t4_assessor_mentor_name]"', false)
+            ->assertDontSee('name="answers[b1_t4_assessor_mentor_date]"', false);
         $decision = ['version'=>3,'decision'=>'Referred','decision_date'=>today()->toDateString(),'confirmed'=>1];
         $this->post(route('tasks.decide',$task), $decision)->assertSessionHasErrors('feedback');
         $this->get(route('tasks.show', $task))->assertOk()->assertSee('Feedback template')->assertSee('Correct a specific point');
@@ -103,7 +109,9 @@ class Pack81TaskWorkflowTest extends TestCase
         $this->get($followup)->assertOk()->assertSee('Supply the missing measured value.')->assertSee('Correct and resubmit');
         $this->assertDatabaseCount('smart_actions', 0);
         $this->assertSame('incomplete-work', $task->fresh()->submissions[0]['decision']['referral_reason_code']);
-        $this->actingAs($learner)->get($route)->assertOk()->assertSee('Supply the missing measured value.');
+        $this->actingAs($learner)->get($route)->assertOk()
+            ->assertSeeInOrder(['Changes requested', 'Supply the missing measured value.', 'Make your changes'])
+            ->assertSee('href="#task-work"', false);
         $this->post($route, [...$submission,'version'=>4,'activities_present'=>1,'activities'=>['another-task-activity']])
             ->assertSessionHasErrors('activities');
         $this->post($route, [...$submission,'version'=>4,'activities_present'=>1])->assertSessionHasNoErrors();
@@ -112,9 +120,32 @@ class Pack81TaskWorkflowTest extends TestCase
         $this->assertSame($first['evidence'], $attempts[0]['evidence']);
         $this->assertSame([], $attempts[1]['answers']['_activities']);
         $this->assertSame('Referred', $attempts[0]['decision']['status']);
-        $this->actingAs($tutor)->post(route('tasks.decide',$task), [...$decision,'version'=>5,'decision'=>'Approved'])
-            ->assertSessionHasNoErrors();
+        $this->actingAs($tutor)->post(route('tasks.decide',$task), [
+            ...$decision, 'version' => 5, 'decision' => 'Approved', 'feedback' => 'Your measurements now match the inspection record.',
+            'answers' => ['b1_t4_feedback' => 'Old duplicate field', 'b1_t4_evidence_ref' => 'Old optional reference'],
+        ])->assertSessionHasNoErrors();
+        $this->assertSame([], $task->fresh()->submissions[1]['decision']['source_fields']);
         $this->get(route('tasks.recorded.pdf', $task))->assertOk()->assertHeader('Content-Type','application/pdf');
+        $this->actingAs($learner)->get($route)->assertOk()
+            ->assertSeeInOrder(['Task approved', 'Your measurements now match the inspection record.', 'Back to your training tasks'])
+            ->assertDontSee('Make your changes')
+            ->assertSee(route('learning.index', $person), false);
+    }
+
+    public function test_existing_practical_feedback_in_the_old_assessment_field_is_still_visible(): void
+    {
+        [$person, $learner] = $this->fixture();
+        $task = $this->task($person, 'b1-t4');
+        $task->forceFill(['status' => 'Approved', 'submissions' => [[
+            'version' => 1, 'decision' => [
+                'status' => 'Approved',
+                'source_fields' => ['b1_t4_feedback' => 'Historic feedback', 'b1_t4_evidence_ref' => 'Historic reference'],
+            ],
+        ]]])->save();
+
+        $this->actingAs($learner)->get(route('tasks.show', $task))->assertOk()
+            ->assertSeeInOrder(['Task approved', 'Historic feedback', 'Back to your training tasks'])
+            ->assertSee('Historic reference');
     }
 
     public function test_failed_submit_rolls_back_every_file_in_the_batch(): void

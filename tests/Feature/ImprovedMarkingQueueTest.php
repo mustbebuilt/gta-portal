@@ -19,6 +19,22 @@ class ImprovedMarkingQueueTest extends TestCase
         $u=$this->actor();$today=$this->pending($u,now()->subDays(7),'Exact deadline');$this->pending($u,now()->subDays(7)->subSecond(),'Already overdue');$this->pending($u,null,'Missing date');$this->pending($u,now()->addDay(),'Future submission');$this->pending($u,today()->addDay()->subDays(7),'Tomorrow deadline');
         $r=$this->actingAs($u)->get('/marking?view=today')->assertOk()->assertSee('Exact deadline')->assertDontSee('Already overdue')->assertDontSee('PRIVATE ANSWER NOT FOR QUEUE');$this->assertSame(1,$r->viewData('tasks')->total());$this->assertSame(['awaiting'=>5,'overdue'=>1,'due_today'=>1,'date_checks'=>2,'owner_checks'=>0],$r->viewData('counts'));$this->assertTrue($r->viewData('tasks')->first()->is($today));$this->assertDatabaseCount('marking_reminders',0);
     }
+    public function test_marking_colours_show_distinct_deadline_groups(): void
+    {
+        $tutor = $this->actor();
+        $this->pending($tutor, now()->subDay());
+        $this->pending($tutor, now()->subDays(7));
+        $this->pending($tutor, now()->subDays(8));
+        $this->pending($tutor);
+        $this->actingAs($tutor)->get('/marking')->assertOk()
+            ->assertSee('<span class="status green"><strong>1</strong>&nbsp;awaiting marking</span>', false)
+            ->assertSee('<span class="status red"><strong>1</strong>&nbsp;overdue</span>', false)
+            ->assertSee('<span class="status amber"><strong>1</strong>&nbsp;due today</span>', false)
+            ->assertSee('<span class="status amber"><strong>1</strong>&nbsp;date checks</span>', false)
+            ->assertSee('<p class="status green">Awaiting marking</p>', false)
+            ->assertSee('<p class="status red">Overdue marking</p>', false);
+    }
+
     public function test_manager_tutor_and_search_filters_scope_summary_and_rows_together(): void
     {
         $one=$this->actor();$two=$this->actor();$a=$this->pending($one,now()->subDays(8),'Selected tutor task');$b=$this->pending($two,now()->subDays(8),'Other tutor task');$r=$this->actingAs($this->actor('admin'))->get('/marking?view=all&tutor='.$one->id.'&search='.$a->apprentice->reference)->assertOk()->assertSee('Selected tutor task')->assertDontSee('Other tutor task');$this->assertSame(1,$r->viewData('counts')['awaiting']);$this->assertSame(1,$r->viewData('tasks')->total());$this->get('/marking?tutor='.$one->id.'&search='.$b->apprentice->reference)->assertOk()->assertViewHas('counts',fn($c)=>$c['awaiting']===0);$this->assertDatabaseCount('marking_reminders',0);

@@ -1,5 +1,8 @@
 <section class="panel" id="task-decision">
     <h2>{{ $isKnowledge ? 'Record paper test result' : 'GTA tutor decision' }}</h2>
+    @unless($isKnowledge)
+        <p>Approve the whole task, or return it with the specific changes the apprentice needs to make.</p>
+    @endunless
     <form method="post" data-marking-decision action="{{ route('tasks.decide', ['task'=>$task, ...\App\Support\Workday83::returnParameters(request())]) }}">
         @csrf
         <input type="hidden" name="version" value="{{ $task->version }}">
@@ -14,7 +17,7 @@
                 <div class="full"><label for="test-evidence-reference">Paper evidence reference (optional)</label><input id="test-evidence-reference" name="test_evidence_reference" value="{{ old('test_evidence_reference') }}" maxlength="2000"></div>
             </div>
         @else
-            @include('learning.fields', ['fields'=>collect($task->template['fields'])->whereIn('role',['trainer','observer']),'values'=>[],'readonly'=>false])
+            @include('learning.fields', ['fields'=>\App\Support\TaskPresentation::decisionFields($task),'values'=>[],'readonly'=>false])
         @endif
         <div class="form-grid">
             <div><label for="decision">{{ $isKnowledge ? 'Outcome' : 'Whole-task decision' }}</label>
@@ -27,9 +30,13 @@
             <div><label for="decision-date">Assessment date</label><input id="decision-date" name="decision_date" type="date" value="{{ old('decision_date', $isKnowledge ? null : today()->toDateString()) }}" required max="{{ today()->toDateString() }}"></div>
             @include('shared.reported-choice', ['choiceLabel'=>'Reason for returning work (if referred)','choiceName'=>'referral_reason_code','choices'=>\App\Support\ReportedChoices::MARKING_REFERRAL,'choiceValue'=>old('referral_reason_code'),'choiceWhenReferred'=>true])
             <div class="full">
-                @include('shared.staff-template-picker', ['pickerLabel'=>'Feedback template','family'=>'marking_feedback','fieldNames'=>['feedback'],'focusToken'=>\App\Support\MarkingFeedback::DETAIL])
+                <label for="feedback">Feedback for the apprentice (required when returning work)</label>
+                <textarea id="feedback" name="feedback" rows="4">{{ old('feedback') }}</textarea>
+                <details>
+                    <summary>Use a feedback template</summary>
+                    @include('shared.staff-template-picker', ['pickerLabel'=>'Feedback template','family'=>'marking_feedback','fieldNames'=>['feedback'],'focusToken'=>\App\Support\MarkingFeedback::DETAIL])
+                </details>
             </div>
-            <div class="full"><label for="feedback">Feedback (required when returning work)</label><textarea id="feedback" name="feedback" rows="4">{{ old('feedback') }}</textarea></div>
         </div>
         <label class="check"><input name="confirmed" value="1" type="checkbox" @checked(old('confirmed')) required> I confirm this decision as {{ auth()->user()->name }}.</label>
         <div class="form-actions">

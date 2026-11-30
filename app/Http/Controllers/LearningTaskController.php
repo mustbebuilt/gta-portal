@@ -393,7 +393,7 @@ class LearningTaskController extends Controller
                 && ($decisionData['decision'] !== 'Referred' || ! $t->due_date)) {
                 throw ValidationException::withMessages(['after_save' => 'To set a follow-up target, return the work and make sure the task has a deadline.']);
             }
-            $evidence = $this->answers($r, $t, ['trainer', 'observer']);
+            $evidence = $this->answers($r, $t, ['trainer', 'observer'], array_column(TaskPresentation::decisionFields($t), 'name'));
             if ($knowledge) {
                 $r->validate(['test_title' => ['required', 'string'], 'marks_available' => ['required', 'numeric', 'gt:0'], 'marks_achieved' => ['required', 'numeric', 'min:0', 'lte:marks_available'], 'test_evidence_reference' => ['nullable', 'string', 'max:2000']]);
                 $evidence = [...$evidence, ...$r->only('test_title', 'marks_available', 'marks_achieved', 'test_evidence_reference')];

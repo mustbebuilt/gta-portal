@@ -94,6 +94,42 @@ final class TaskPresentation
         return ($presentation['useExistingStructuredChecks'] ?? false) ? [] : ($presentation['checklist'] ?? []);
     }
 
+    public static function decisionFields(LearningTask $task): array
+    {
+        $removed = ($task->template['kind'] ?? null) === 'practical' ? [
+            'assessor_mentor_notes', 'assessor_notes', 'observation_notes',
+            'assessor_mentor_name', 'assessor_name', 'assessor_mentor_date', 'assessor_date', 'date',
+            'evidence_ref', 'evidence_reference', 'assessment_ref', 'feedback', 'assessor_feedback',
+        ] : [];
+
+        return array_values(array_filter($task->template['fields'] ?? [], fn (array $field) =>
+            in_array($field['role'], ['trainer', 'observer'], true) && ! in_array($field['key'], $removed, true)));
+    }
+
+    public static function decisionFeedback(LearningTask $task, ?array $decision): ?string
+    {
+        $feedback = $decision['feedback'] ?? null;
+        if (is_string($feedback) && filled($feedback)) {
+            return $feedback;
+        }
+
+        if (($task->template['kind'] ?? null) === 'practical') {
+            foreach ($task->template['fields'] as $field) {
+                if (! in_array($field['role'], ['trainer', 'observer'], true)
+                    || ! in_array($field['key'], ['feedback', 'assessor_feedback'], true)) {
+                    continue;
+                }
+
+                $value = $decision['source_fields'][$field['name']] ?? null;
+                if (is_string($value) && filled($value)) {
+                    return $value;
+                }
+            }
+        }
+
+        return null;
+    }
+
     public static function apprenticeFields(LearningTask $task, ?array $presentation): array
     {
         $fields = array_values(array_filter($task->template['fields'], fn ($field) => $field['role'] === 'apprentice'));

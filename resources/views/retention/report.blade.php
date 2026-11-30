@@ -20,7 +20,7 @@
     <div class="priority-summary">
         @foreach(['achievers' => 'Achievers', 'early-leavers' => 'Early leavers', 'withdrawals' => 'Withdrawals', 'active' => 'Confirmed active', 'checks' => 'Records to check'] as $key => $label)
             <a class="button" href="{{ route('retention.report', array_replace(request()->except('page','export'), ['outcome' => $key])) }}#retention-source-records">
-                <strong>{{ $headlines[$key] }}</strong> {{ $label }}
+                <strong>{{ $headlines[$key] }}</strong>&nbsp;{{ $label }}
             </a>
         @endforeach
     </div>
