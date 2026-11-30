@@ -47,11 +47,18 @@
         <div class="work-list">
             @foreach($items as $task)
                 @php($release = $releaseStates[$task->id])
+                @php($isReflection = \App\Support\BlockReflection::applies($task))
                 <article class="work-row">
                     <div>
                         <h3><a href="{{ route('tasks.show', $task) }}">{{ $task->title }}</a></h3>
+                        @if($isReflection)
+                            <p>
+                                <a href="{{ route('tasks.show', $task) }}#reflection-start">5A · Before training</a>
+                                · <a href="{{ route('tasks.show', $task) }}#task-work">5B · After training</a>
+                            </p>
+                        @endif
                         <p class="muted">{{ $task->due_date ? 'Due '.$task->due_date->format('j M Y') : 'Due date not set' }}</p>
-                        @if(!$release['open'])<p>{{ $release['label'] }}</p>@endif
+                        @if(!$isReflection && !$release['open'])<p>{{ $release['label'] }}</p>@endif
                     </div>
                     <span class="status {{ $task->status === 'Approved' ? 'achieved' : ($task->markingOverdue() ? 'red' : 'neutral') }}">
                         {{ $task->markingOverdue() ? 'Overdue marking' : (['Referred' => 'Returned for changes'][$task->status] ?? $task->status) }}

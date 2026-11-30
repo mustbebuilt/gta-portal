@@ -6,6 +6,7 @@ use App\Models\Apprentice;
 use App\Models\LearningBlockControl;
 use App\Models\LearningTask;
 use App\Models\TaskEvidence;
+use App\Support\BlockReflection;
 use App\Support\BlockRelease;
 use App\Support\CurriculumSources;
 use App\Support\LearningAccess as Access;
@@ -153,9 +154,45 @@ class LearningTaskController extends Controller
             $evidence = $evidence->filter(fn ($file) => $file->sha256 === ($snapshot->get($file->id)['sha256'] ?? null));
         }
 
-        return view('learning.task', ['release' => $release, 'queue' => $queue, 'presentation' => $presentation,
-            'currentAnswers' => $awaiting ? ($attempt['answers'] ?? $task->answers ?? []) : ($task->answers ?? []),
+        $currentAnswers = $awaiting ? ($attempt['answers'] ?? $task->answers ?? []) : ($task->answers ?? []);
+        $isLearner = Access::learner($r->user(), $task->apprentice);
+        $reflection = BlockReflection::applies($task) ? BlockReflection::window($task, $currentAnswers) : null;
+
+        return view('learning.task', ['reflection' => $reflection, 'reflectionLearner' => $isLearner, 'release' => $release, 'queue' => $queue, 'presentation' => $presentation,
+            'currentAnswers' => $currentAnswers,
             'currentEvidence' => $evidence, 'planning' => collect(TaskCatalogue::savedKey($task) === 'autocare' ? json_decode(file_get_contents(resource_path('data/training-plan-reference.json')), true, 512, JSON_THROW_ON_ERROR)['curriculumAmendment']['block9Planning']['activities'] : [])->where('taskId', $task->reference), 'task' => $task, 'apprentice' => $task->apprentice, 'tutor' => ($release['open'] || $task->status === 'Awaiting marking') && (Access::tutor($r->user(), $task->apprentice) || Access::manager($r->user())), 'learner' => $release['open'] && Access::learner($r->user(), $task->apprentice)]);
+    }
+
+    public function saveReflectionStart(Request $r, LearningTask $task): RedirectResponse
+    {
+        abort_unless(Access::learner($r->user(), $task->apprentice), 403);
+        abort_unless(BlockReflection::applies($task), 404);
+        $r->validate(['version' => ['required', 'integer']]);
+
+        DB::transaction(function () use ($r, $task): void {
+            $t = LearningTask::whereKey($task->id)->lockForUpdate()->firstOrFail();
+            abort_unless(Access::learner($r->user(), $t->apprentice), 403);
+            abort_unless(BlockReflection::applies($t), 404);
+            $stored = $t->answers ?? [];
+            // The same baseline must survive retries, referrals and later submissions.
+            if (isset($stored[BlockReflection::BASELINE]) || ! $t->editable() || $t->submissions) {
+                throw ValidationException::withMessages(['reflection' => 'The starting assessment is locked.']);
+            }
+            $this->version($r, $t);
+            $fields = BlockReflection::startFields($t->template['fields']);
+            $answers = $this->answers($r, $t, ['apprentice'], array_column($fields, 'name'));
+            foreach ($fields as $field) {
+                if (BlockReflection::isStartScore($field) && ! filled($answers[$field['name']] ?? null)) {
+                    throw ValidationException::withMessages(['reflection' => 'Choose a starting score for each skill before saving.']);
+                }
+            }
+            $t->answers = [...$stored, ...$answers, BlockReflection::BASELINE => ['saved_at' => now()->toIso8601String()]];
+            $t->version++;
+            $t->save();
+            $this->audit($r, $t->apprentice_id, $t->id, 'reflection_start_saved');
+        });
+
+        return back()->with('status', 'Starting assessment saved.');
     }
 
     public function save(Request $r, LearningTask $task): RedirectResponse
@@ -169,11 +206,17 @@ class LearningTaskController extends Controller
             DB::transaction(function () use ($r, $task, $files, &$entries): void {
                 $t = LearningTask::whereKey($task->id)->lockForUpdate()->firstOrFail();
                 abort_unless(Access::learner($r->user(), $t->apprentice), 403);
-                BlockRelease::check($t);
+                $reflection = BlockReflection::applies($t);
+                $this->checkApprenticeTaskRelease($t, $reflection, 'intent');
                 if (! $t->editable() || $t->template['kind'] === 'knowledge') {
                     throw ValidationException::withMessages(['intent' => 'This task cannot be edited or submitted in its current state.']);
                 }
                 $answers = $this->answers($r, $t, ['apprentice']);
+                if ($reflection) {
+                    $startNames = [BlockReflection::BASELINE, ...array_column(BlockReflection::startFields($t->template['fields']), 'name')];
+                    $answers = [...array_diff_key($answers, array_flip($startNames)),
+                        ...array_intersect_key($t->answers ?? [], array_flip($startNames))];
+                }
                 $this->recordActivities($r, $t, $answers);
                 $missing = $this->newEvidenceFiles($r, $t, $files);
                 // A retry of the immediately preceding draft/upload must not create a second version.
@@ -198,12 +241,12 @@ class LearningTaskController extends Controller
                     }
                     if ($t->template['kind'] === 'impact') {
                         foreach ($t->template['fields'] as $f) {
-                            if ($f['type'] === 'score' && ! filled($answers[$f['name']] ?? null)) {
+                            if ($f['type'] === 'score' && ! ($reflection && BlockReflection::isStartScore($f)) && ! filled($answers[$f['name']] ?? null)) {
                                 if (! isset($t->template['unassessedReasonField'])) {
-                                    throw ValidationException::withMessages(['answers' => 'Complete all START and END scores, or save a draft.']);
+                                    throw ValidationException::withMessages(['answers' => 'Complete all required scores, or save a draft.']);
                                 }
                                 if (! filled($answers[$t->template['unassessedReasonField']] ?? null)) {
-                                    throw ValidationException::withMessages(['answers' => 'Explain each unassessed START or END score in the practice/support field, or save a draft.']);
+                                    throw ValidationException::withMessages(['answers' => 'Explain each unassessed required score in the practice/support field, or save a draft.']);
                                 }
                             }
                         }
@@ -421,6 +464,17 @@ class LearningTaskController extends Controller
         return back()->with('status', 'Task deadline checked. Any date change was saved with its history; no other deadlines changed.');
     }
 
+    private function checkApprenticeTaskRelease(LearningTask $task, bool $reflection, string $field): void
+    {
+        if (! $reflection) {
+            BlockRelease::check($task);
+        } elseif (! BlockReflection::endIsOpen($task, BlockReflection::dates($task)['end'])) {
+            throw ValidationException::withMessages([
+                $field => 'Task 5B opens when this block ends or when Tasks 1–4 are approved, whichever comes first.',
+            ]);
+        }
+    }
+
     public function upload(Request $r, LearningTask $task): RedirectResponse
     {
         abort_unless(Access::learner($r->user(), $task->apprentice), 403);
@@ -433,7 +487,7 @@ class LearningTaskController extends Controller
             DB::transaction(function () use ($r, $task, &$entry): void {
                 $t = LearningTask::whereKey($task->id)->lockForUpdate()->firstOrFail();
                 $this->version($r, $t);
-                BlockRelease::check($t);
+                $this->checkApprenticeTaskRelease($t, BlockReflection::applies($t), 'file');
                 if (($t->template['kind'] ?? 'source-pending') === 'source-pending') {
                     throw ValidationException::withMessages(['file' => 'This task needs its programme source before evidence can be uploaded.']);
                 }
@@ -492,11 +546,11 @@ class LearningTaskController extends Controller
         }
     }
 
-    private function answers(Request $r, LearningTask $t, array $roles): array
+    private function answers(Request $r, LearningTask $t, array $roles, ?array $only = null): array
     {
         $rules = [];
         foreach ($t->template['fields'] as $f) {
-            if (! in_array($f['role'], $roles, true) || in_array($f['type'], ['notice', 'decision'], true)) {
+            if (! in_array($f['role'], $roles, true) || in_array($f['type'], ['notice', 'decision'], true) || ($only !== null && ! in_array($f['name'], $only, true))) {
                 continue;
             }
             $rule = match ($f['type']) {

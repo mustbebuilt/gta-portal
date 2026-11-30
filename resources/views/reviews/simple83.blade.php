@@ -49,6 +49,15 @@ $ctx = $snapshot['employer_context'] ?? \App\Support\ReviewProgress121::employer
 <div id="review-1">
     @include('reviews.pack121-summary')
 </div>
+@if($snapshot['block_reflections'] ?? [])
+    <section class="panel">
+        <h2>What the apprentice can do now</h2>
+        @foreach($snapshot['block_reflections'] as $reflection)
+            <p><strong>Block {{ $reflection['block'] }} · {{ $reflection['title'] }}</strong> <span class="badge">{{ $reflection['status'] }}</span></p>
+            <p>{{ $reflection['capability'] }}</p>
+        @endforeach
+    </section>
+@endif
 <section class="panel" aria-label="Monthly tutor check-ins">
     @include('reviews.monthly-development')
 </section>

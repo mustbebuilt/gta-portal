@@ -47,6 +47,12 @@ class ProgrammeTaskIntegrationTest extends TestCase
         return LearningTask::where('apprentice_id', $a->id)->where('reference', $key.'-b'.$block.'-t'.$number)->firstOrFail();
     }
 
+    private function approveBlockTasks(LearningTask $task): void
+    {
+        LearningTask::where('apprentice_id', $task->apprentice_id)->where('block', $task->block)
+            ->whereKeyNot($task->id)->update(['status' => 'Approved']);
+    }
+
     private function answers(LearningTask $t): array
     {
         $f = collect($t->template['fields'])->first(fn ($f) => $f['role'] === 'apprentice' && $f['key'] === 'apprentice_name');
@@ -121,6 +127,7 @@ class ProgrammeTaskIntegrationTest extends TestCase
     {
         [$a, $l] = $this->allocate($key);
         $t = $this->task($a, $key, 1, 5);
+        $this->approveBlockTasks($t);
         $answers = $this->answers($t);
         $this->actingAs($l)->post('/tasks/'.$t->id, ['version' => 1, 'intent' => 'draft', 'answers' => $answers])->assertSessionHasNoErrors();
         $this->post('/tasks/'.$t->id, ['version' => 2, 'intent' => 'submit', 'own_work' => 1, 'answers' => $answers])->assertSessionHasErrors('answers');
@@ -140,6 +147,103 @@ class ProgrammeTaskIntegrationTest extends TestCase
             }
         }
         $this->assertSame('Awaiting marking', $t->fresh()->status);
+    }
+
+    public function test_reflection_start_is_timestamped_and_kept_with_one_marked_end_attempt(): void
+    {
+        [$a, $learner, $tutor] = $this->allocate('paint');
+        $task = $this->task($a, 'paint', 1, 5);
+        $this->travelTo(\Carbon\Carbon::parse('2026-11-20 08:00', config('app.timezone')));
+        (new \App\Models\IndividualDeliveryPlan)->forceFill([
+            'apprentice_id' => $a->id, 'active' => true, 'draft' => [], 'history' => [],
+            'approved' => ['identity' => \App\Support\DeliveryPlan::identity($a),
+                'blocks' => [['number' => 1, 'start' => '2026-11-20', 'end' => '2026-11-27']]],
+        ])->save();
+        $url = route('tasks.show', $task);
+        $start = route('tasks.reflection-start', $task);
+        $scores = collect($task->template['fields'])->filter([\App\Support\BlockReflection::class, 'isStartScore'])->mapWithKeys(fn ($field) => [$field['name'] => 3])->all();
+        $endScores = collect($task->template['fields'])->where('type', 'score')
+            ->reject([\App\Support\BlockReflection::class, 'isStartScore'])->mapWithKeys(fn ($field) => [$field['name'] => 7])->all();
+        $answers = [...$this->answers($task), ...$endScores, 'end_new_capability' => 'I can prepare and inspect a repaired panel.'];
+
+        $this->actingAs($tutor)->post($start, ['version' => 1, 'answers' => $scores])->assertForbidden();
+        $this->actingAs($learner)->get(route('learning.index', $a))->assertOk()->assertSee('#reflection-start');
+        $response = $this->get($url)->assertOk()->assertSee('Save starting assessment')->assertSee('Opens after 27 Nov 2026')
+            ->assertSeeInOrder(['What you’ll learn in this block', 'use tools and support vehicles correctly', 'What can you already do?'])
+            ->assertSee('What’s one thing you want to get better at in this block?');
+        if ($directory = getenv('GTA_QA_EXPORT_DIR')) {
+            file_put_contents($directory.'/task-5a.html', $response->getContent());
+        }
+        $this->post($url, ['version' => 1, 'intent' => 'submit', 'own_work' => 1, 'answers' => $answers])->assertSessionHasErrors('intent');
+        $this->from($url)->post($start, ['version' => 1, 'answers' => []])->assertSessionHasErrors('reflection');
+        $stamp = now()->toIso8601String();
+        $this->from($url)->post($start, ['version' => 1, 'answers' => [...$scores, 'end_new_capability' => 'Injected']])->assertRedirect($url)->assertSessionHasNoErrors();
+        $this->assertSame('Draft', $task->fresh()->status);
+        $this->assertSame($stamp, $task->fresh()->answers['_reflection_start']['saved_at']);
+        $this->assertArrayNotHasKey('end_new_capability', $task->fresh()->answers);
+        $this->post($start, ['version' => 2, 'answers' => $scores])->assertSessionHasErrors('reflection');
+
+        $group = \App\Models\TutorGroup::factory()->create(['programme_id' => $a->programme_id, 'tutor_id' => $tutor->id]);
+        $session = \App\Models\TrainingSession::create([
+            'name' => 'Block 1 workshop', 'tutor_group_id' => $group->id, 'created_by' => $tutor->id,
+            'planned_learning' => 'Paint workshop', 'session_date' => '2026-11-20', 'start_time' => '09:00', 'end_time' => '16:00', 'breaks' => [], 'members' => [$a->id],
+        ]);
+        $this->actingAs($tutor)->get(route('attendance.show', $session))->assertOk()->assertSee('Saved before this session');
+        (new \App\Models\RegisterTrainingRecord)->forceFill([
+            'training_session_id' => $session->id, 'recorded_by' => $tutor->id, 'register_version' => 1, 'version' => 1,
+            'history' => [], 'details' => ['items' => [], 'scheme_of_work' => ['catalogue' => 'paint', 'block' => 1, 'week' => 1, 'outcome' => 'partial']],
+        ])->save();
+        $this->travelTo(\Carbon\Carbon::parse('2026-11-27 23:59', config('app.timezone')));
+        $this->actingAs($learner)->get($url)->assertOk()->assertDontSee('Submit to tutor');
+        $this->travelTo(\Carbon\Carbon::parse('2026-11-28 00:00', config('app.timezone')));
+        $this->get($url)->assertOk()->assertSee('Recorded before the first linked teaching session');
+        $late = \App\Support\BlockReflection::window($task, ['_reflection_start' => ['saved_at' => now()->toIso8601String()]]);
+        $this->assertSame('Recorded after training started', $late['label']);
+        $after = $this->actingAs($learner)->get($url)->assertOk()->assertSee('Submit to tutor');
+        if ($directory = getenv('GTA_QA_EXPORT_DIR')) {
+            file_put_contents($directory.'/task-5b.html', $after->getContent());
+        }
+        $this->post($url, ['version' => 2, 'intent' => 'submit', 'own_work' => 1,
+            'answers' => [...$answers, ...array_fill_keys(array_keys($scores), 10), '_reflection_start' => ['saved_at' => '2000-01-01']],
+        ])->assertSessionHasNoErrors();
+        $submitted = $task->fresh();
+        $this->assertCount(1, $submitted->submissions);
+        $this->assertSame($stamp, $submitted->submissions[0]['answers']['_reflection_start']['saved_at']);
+        $this->assertEquals(3, $submitted->submissions[0]['answers'][array_key_first($scores)]);
+        $this->assertSame('Awaiting marking', \App\Support\BlockReflection::summary(collect([$submitted]), '2026-11-20', '2026-11-28')[0]['status']);
+        $this->actingAs($tutor)->post($url.'/decision', ['version' => 3, 'decision' => 'Approved', 'decision_date' => '2026-11-28', 'confirmed' => 1])->assertSessionHasNoErrors();
+        $reflection = \App\Support\BlockReflection::summary(collect([$task->fresh()]), '2026-11-20', '2026-11-28')[0];
+        $this->assertSame($answers['end_new_capability'], $reflection['capability']);
+        $this->assertSame('Approved', $reflection['status']);
+        $this->assertSame([], \App\Support\BlockReflection::summary(collect([$task->fresh()]), '2026-11-20', '2026-11-27'));
+    }
+
+    public function test_apprentice_can_submit_end_reflection_without_inventing_start_scores(): void
+    {
+        [$a, $learner] = $this->allocate('heavy-vehicle');
+        $task = $this->task($a, 'heavy-vehicle', 1, 5);
+        $fields = collect($task->template['fields'])->where('type', 'score');
+        $answers = [...$this->answers($task), ...$fields->mapWithKeys(fn ($field) => [$field['name'] => 6])->all()];
+        $url = route('tasks.show', $task);
+        $submit = ['version' => 1, 'intent' => 'submit', 'own_work' => 1, 'answers' => $answers];
+        $this->actingAs($learner)->get($url)->assertSee('This block has no scheduled end date.')->assertDontSee('Submit to tutor')
+            ->assertSeeInOrder(['What you’ll learn in this block', '24-volt electrical system', 'What can you already do?'])
+            ->assertSee('What’s one thing you want to get better at in this block?');
+        $this->post($url, $submit)->assertSessionHasErrors('intent');
+        $this->post($url.'/evidence', [
+            'version' => 1, 'kind' => 'supporting-evidence',
+            'file' => UploadedFile::fake()->create('work.pdf', 2, 'application/pdf'),
+        ])->assertSessionHasErrors('file');
+        $this->approveBlockTasks($task);
+        $outstanding = $this->task($a, 'heavy-vehicle', 1, 4);
+        $outstanding->forceFill(['status' => 'Awaiting marking'])->save();
+        $this->post($url, $submit)->assertSessionHasErrors('intent');
+        $outstanding->forceFill(['status' => 'Approved'])->save();
+        $this->get($url)->assertOk()->assertSee('Submit to tutor');
+        $this->post($url, $submit)->assertSessionHasNoErrors();
+        $this->assertArrayNotHasKey('start_score_1', $task->fresh()->answers);
+        $this->assertArrayNotHasKey('_reflection_start', $task->fresh()->answers);
+        $this->assertEquals(6, $task->fresh()->answers['end_score_1']);
     }
 
     #[TestWith(['heavy-vehicle'])] #[TestWith(['paint'])] #[TestWith(['panel'])]
@@ -299,6 +403,7 @@ class ProgrammeTaskIntegrationTest extends TestCase
     {
         [$a,$l,$tutor] = $this->allocate('panel');
         $row = $this->task($a,'panel',1,5);
+        $this->approveBlockTasks($row);
         $answers = [...$this->answers($row), 'confirm_1'=>'on'];
         $url = '/tasks/'.$row->id;
         $this->actingAs($l)->post($url,['version'=>1,'intent'=>'submit','own_work'=>1,'answers'=>$answers])->assertSessionHasErrors('answers');

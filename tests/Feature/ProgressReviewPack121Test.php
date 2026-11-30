@@ -55,6 +55,35 @@ class ProgressReviewPack121Test extends TestCase
         return [$tutor, $mentor, $employer, $group, $apprentice];
     }
 
+    public function test_review_captures_only_the_reflection_capability_from_submitted_work(): void
+    {
+        [$tutor, , , , $apprentice] = $this->fixture();
+        $task = LearningTask::factory()->create([
+            'apprentice_id' => $apprentice->id, 'block' => 1, 'reference' => 'b1-t5',
+            'theme' => 'Workshop checks', 'status' => 'Awaiting marking',
+            'template' => ['kind' => 'impact', 'fields' => [
+                ['role' => 'apprentice', 'type' => 'score', 'key' => 'start_score_1', 'name' => 'start_score_1'],
+                ['role' => 'apprentice', 'type' => 'text', 'key' => 'end_new_capability', 'name' => 'end_new_capability'],
+            ]],
+            'submitted_at' => now()->subDay(),
+            'submissions' => [['submitted_at' => now()->subDay()->toIso8601String(), 'answers' => [
+                'end_new_capability' => 'I can check and record brake disc wear.',
+                'evidence_references' => 'Private evidence reference',
+            ]]],
+        ]);
+        $period = ['trainingFrom' => today()->subDays(14)->toDateString(), 'reviewDate' => today()->toDateString()];
+        $snapshot = ReviewSnapshot::capture($apprentice, $period);
+        $this->assertSame([[
+            'block' => 1, 'title' => 'Workshop checks',
+            'capability' => 'I can check and record brake disc wear.', 'status' => 'Awaiting marking',
+        ]], $snapshot['block_reflections']);
+        $this->actingAs($tutor)->get(route('reviews.create', $apprentice))->assertOk()
+            ->assertSee('What the apprentice can do now')->assertSee('I can check and record brake disc wear.')
+            ->assertDontSee('Private evidence reference');
+        $task->update(['answers' => ['end_new_capability' => 'Unsubmitted edit']]);
+        $this->assertSame($snapshot['block_reflections'], ReviewSnapshot::capture($apprentice, $period)['block_reflections']);
+    }
+
     public function test_review_page_renders_pack_121_header_meters_journey_sow_delivery_upcoming_and_targets(): void
     {
         [$tutor, $mentor, $employer, $group, $apprentice] = $this->fixture();

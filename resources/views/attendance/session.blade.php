@@ -38,7 +38,11 @@
 @foreach($members as $a)
 @php($m=$session->marks->firstWhere('apprentice_id',$a->id))
 @php($progress = $memberProgress[$a->id] ?? ['tone' => 'grey', 'label' => 'Not assessed'])
-<section class="register120-person" data-register-person><h3><a href="{{ route('training-journey72.show', $a) }}">{{ $a->first_name }} {{ $a->last_name }}</a></h3><p class="muted">{{ $a->reference }}</p><p class="register120-progress"><span class="register120-dot register120-dot--{{ $progress['tone'] }}" aria-hidden="true"></span><span>Planned progress: {{ $progress['label'] }}</span></p><div class="form-grid"><div><label for="code-{{ $a->id }}">Attendance code</label><select id="code-{{ $a->id }}" name="marks[{{ $a->id }}][code]" @required($session->regular_week !== null)><option value="">Not marked</option>@foreach(\App\Support\AttendanceMath::CODES as $code=>$label)<option value="{{ $code }}" @selected(old('marks.'.$a->id.'.code',$m?->code)===$code)>{{ $label }}</option>@endforeach</select></div></div>@if(!$m)
+<section class="register120-person" data-register-person><h3><a href="{{ route('training-journey72.show', $a) }}">{{ $a->first_name }} {{ $a->last_name }}</a></h3><p class="muted">{{ $a->reference }}</p><p class="register120-progress"><span class="register120-dot register120-dot--{{ $progress['tone'] }}" aria-hidden="true"></span><span>Planned progress: {{ $progress['label'] }}</span></p>
+@if(isset($reflectionStarts[$a->id]))
+    <p class="muted"><a href="{{ route('tasks.show', $reflectionStarts[$a->id]['task']) }}#reflection-start">Task 5A</a> · {{ $reflectionStarts[$a->id]['label'] }}</p>
+@endif
+<div class="form-grid"><div><label for="code-{{ $a->id }}">Attendance code</label><select id="code-{{ $a->id }}" name="marks[{{ $a->id }}][code]" @required($session->regular_week !== null)><option value="">Not marked</option>@foreach(\App\Support\AttendanceMath::CODES as $code=>$label)<option value="{{ $code }}" @selected(old('marks.'.$a->id.'.code',$m?->code)===$code)>{{ $label }}</option>@endforeach</select></div></div>@if(!$m)
 <label class="check" data-bulk-row hidden><input type="checkbox" data-bulk-select> Include {{ $a->first_name }} {{ $a->last_name }} in full-session attendance</label>
 @endif
 <button type="button" data-full-session hidden>Attended for the full session</button><p class="muted" data-full-session-status role="status"></p>@if($m)<p class="muted">Recorded: {{$m->arrival??'Time not set'}}–{{$m->departure??'Time not set'}} · OTJ {{$m->otj_confirmed?number_format($m->otj_minutes/60,2).' hours':'Not confirmed'}}</p>@endif
@@ -71,9 +75,19 @@
     <section class="panel">
         <h2>Register opens after the session</h2>
         <p>Come back after {{ $session->end_time }} on {{ $session->session_date->format('d M Y') }} to record attendance and actual training.</p>
-        <details>
+        <details @if($reflectionStarts) open @endif>
             <summary>Saved roster · {{ $members->count() }} apprentices</summary>
-            <ul>@foreach($members as $member)<li>{{ $member->first_name }} {{ $member->last_name }} · {{ $member->reference }}</li>@endforeach</ul>
+            <ul>
+                @foreach($members as $member)
+                    <li>
+                        {{ $member->first_name }} {{ $member->last_name }} · {{ $member->reference }}
+                        @if(isset($reflectionStarts[$member->id]))
+                            · <a href="{{ route('tasks.show', $reflectionStarts[$member->id]['task']) }}#reflection-start">Task 5A</a>
+                            · {{ $reflectionStarts[$member->id]['label'] }}
+                        @endif
+                    </li>
+                @endforeach
+            </ul>
         </details>
     </section>
 @endif

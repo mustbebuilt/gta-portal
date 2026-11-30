@@ -1,0 +1,50 @@
+{
+    "autocare": {
+        "1": "You’ll learn how to work safely in the workshop, check a vehicle before starting work, and spot basic problems with brakes and tyres.",
+        "2": "You’ll check a battery and charging system, test tyre pressures and warning systems, and record what you find for the customer.",
+        "3": "You’ll carry out an interim service, record your inspection findings, and learn how to deal with spills and workshop waste.",
+        "4": "You’ll check wheel alignment and steering geometry, identify hybrid and electric vehicle components, and learn the safety limits for working around them.",
+        "5": "You’ll measure brake wear, work through brake and suspension repairs, and carry out checks before handing the vehicle back.",
+        "6": "You’ll use electrical tests to find faults and learn how to check an air-conditioning system and record the results.",
+        "7": "You’ll replace a steering component, check an engine management sensor, and explain your findings and recommendations at handover.",
+        "8": "You’ll investigate a wheel-speed sensor fault and use tyre wear and wheel alignment checks to work out what caused a problem.",
+        "9": "You’ll explain electric vehicle charging to a customer and carry out checks before calibrating driver-assistance sensors.",
+        "10": "You’ll practise a full vehicle inspection and repair, check the quality of your work, and use your evidence to explain your decisions before your end-point assessment."
+    },
+    "heavy-vehicle": {
+        "1": "You’ll learn how to work safely around heavy vehicles, support them correctly, use measuring tools, and record basic checks on a 24-volt electrical system.",
+        "2": "You’ll carry out a heavy vehicle and trailer safety inspection, complete a planned service, and record defects and maintenance work.",
+        "3": "You’ll inspect steering, suspension and axles, then check fifth-wheel couplings, trailers and wheel security.",
+        "4": "You’ll check how air pressure builds up, test for leaks and warning signals, and inspect the brakes and electronic braking system.",
+        "5": "You’ll test starting and charging systems and work through faults in vehicle networks and trailer electrics.",
+        "6": "You’ll diagnose engine, fuel and cooling faults and check that exhaust emissions systems are working after a repair.",
+        "7": "You’ll investigate noise and vibration in the driveline and find faults in power take-off and hydraulic equipment.",
+        "8": "You’ll practise tracking down faults that come and go, assess roadside risks, and decide on an appropriate recovery response.",
+        "9": "You’ll explain defects and repair costs to customers, get approval for work, and check that job cards and warranty records are clear.",
+        "10": "You’ll bring together vehicle and trailer inspection, fault diagnosis and repair checks, then practise explaining your decisions for end-point assessment."
+    },
+    "paint": {
+        "1": "You’ll learn how to work safely in the workshop, use tools and support vehicles correctly, take basic measurements, and record and hand over your findings.",
+        "2": "You’ll identify the surface you’re repairing, choose a repair method, smooth the edges of the existing finish and prepare filler for primer.",
+        "3": "You’ll shape filler, apply and check primer, mask awkward areas, and protect joints against corrosion and water.",
+        "4": "You’ll find the right paint colour, make a spray-out card to check the match, and mix paint to the correct ratio and thickness.",
+        "5": "You’ll set up a spray gun and booth, apply basecoat and clearcoat, and control drying and curing to get a good finish.",
+        "6": "You’ll plan a full paint repair and its quality checks, spot defects in the finish, and decide how to put them right.",
+        "7": "You’ll prepare plastic bumpers so paint sticks, blend more complex colours, and correct faults in the finish.",
+        "8": "You’ll learn when to refer work involving electric vehicles or driver-assistance sensors, and practise working with specialist surfaces and matte finishes.",
+        "9": "You’ll explain repair progress and quality checks to customers, insurers and workshop staff, then check stock and identify gaps in your evidence.",
+        "10": "You’ll practise a complete paint repair and use your portfolio to explain the quality checks and decisions you made before end-point assessment."
+    },
+    "panel": {
+        "1": "You’ll learn how to work safely in a bodyshop, identify the main parts of a vehicle body, use tools correctly, and record damage clearly.",
+        "2": "You’ll assess damage, plan a repair, prepare bolt-on panels, and check for extra damage that wasn’t visible at first.",
+        "3": "You’ll remove, refit and align a door or wing, then check bumper covers, seals and the quality of the finished fit.",
+        "4": "You’ll use repair information to identify materials and choose a repair and joining method, and learn how to record when the plan needs changing.",
+        "5": "You’ll remove spot welds and practise joining test pieces by welding, bonding and riveting, then check the quality of each joint.",
+        "6": "You’ll pull and finish a panel, apply and shape filler, and check the repair before handing it over for paint.",
+        "7": "You’ll measure the underside of a vehicle, report any misalignment, and plan and check a controlled pull using a jig.",
+        "8": "You’ll learn how to prevent contamination when working with aluminium and when to refer work involving airbags, driver-assistance systems or alternative fuels.",
+        "9": "You’ll record extra damage found during a repair, update the repair plan, and check the quality of the work and the evidence in your portfolio.",
+        "10": "You’ll practise a complete panel repair and use your portfolio to explain your decisions and prepare for end-point assessment."
+    }
+}

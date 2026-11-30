@@ -54,9 +54,13 @@ class ApprenticeExperience
         $candidates = $tasks->filter(fn ($task) => $task->editable()
             && !in_array($task->template['kind'] ?? 'source-pending', ['source-pending', 'knowledge'], true));
         $release = BlockRelease::states($candidates);
-        return $candidates->filter(fn ($task) => $release[$task->id]['open'])
-            ->sortBy(fn ($task) => [$task->due_date?->toDateString() ?? '9999-12-31', $task->block, $task->reference])
-            ->first();
+        return $candidates->sortBy(fn ($task) => [$task->due_date?->toDateString() ?? '9999-12-31', $task->block, $task->reference])
+            ->first(fn ($task) => self::taskCanBeContinued($task, $release[$task->id]['open']));
+    }
+
+    private static function taskCanBeContinued(LearningTask $task, bool $blockReleased): bool
+    {
+        return BlockReflection::applies($task) ? BlockReflection::canContinue($task, $blockReleased) : $blockReleased;
     }
 
     public static function home(Apprentice $a): array
@@ -65,7 +69,7 @@ class ApprenticeExperience
         $task = self::nextTask($tasks);
         $actions = SmartAction::with('task')->where('apprentice_id', $a->id)->where('owner', 'Apprentice')->get()->filter(fn ($x) => $x->currentStatus() === 'To do')->sortBy(fn ($x) => $x->deadline()?->toDateString() ?? '9999-12-31')->values();
         $next = $task ? ['title' => $task->title, 'label' => $task->status === 'Referred' ? 'Make your task changes' : 'Continue your next task', 'url' => route('tasks.show', $task), 'due' => $task->due_date?->toDateString()] : null;
-        $action = $actions->first(fn ($x) => ! $x->learning_task_id || ($x->task && $x->task->editable() && ! in_array($x->task->template['kind'] ?? 'source-pending', ['source-pending', 'knowledge'], true) && BlockRelease::state($x->task)['open']));
+        $action = $actions->first(fn ($x) => ! $x->learning_task_id || ($x->task && $x->task->editable() && ! in_array($x->task->template['kind'] ?? 'source-pending', ['source-pending', 'knowledge'], true) && self::taskCanBeContinued($x->task, BlockRelease::state($x->task)['open'])));
         if ($action && (! $next || ($action->overdue() && (! $task->due_date || ! $task->due_date->lt(today()))))) {
             $next = ['title' => $action->title, 'label' => 'Open your agreed action', 'url' => route('actions.index', $a).'#action-'.$action->id, 'due' => $action->deadline()?->toDateString()];
         }

@@ -15,6 +15,13 @@
 @if(isset($snapshot['otj_position']['recorded_minutes']))<p>Recorded OTJ {{$snapshot['otj_position']['recorded_minutes']/60}} hours · Agreed target {{$snapshot['otj_position']['target_hours']??'Not linked'}} hours. Loaded records only.</p>@endif
 @if($snapshot['review_summary']['attendance']??null)<p>Attendance: {{$snapshot['review_summary']['attendance']['attended']}} attended · {{$snapshot['review_summary']['attendance']['missed']}} missed · {{$snapshot['review_summary']['attendance']['unmarked']}} unmarked.</p>@endif
 <p>Task/topic completion and qualification achievement are separate measures.</p>
+@php($approvedReflections = collect($snapshot['block_reflections'] ?? [])->where('status', 'Approved'))
+@if($approvedReflections->isNotEmpty())
+<h3>What the apprentice can do now</h3>
+@foreach($approvedReflections as $reflection)
+<p><strong>Block {{ $reflection['block'] }} · {{ $reflection['title'] }}</strong> · {{ $reflection['capability'] }}</p>
+@endforeach
+@endif
 <h2>2. Discussion</h2><p>Professional judgement: {{$f['judgement']??'Not recorded'}} · Employer participation: {{$f['attendance']??'Not recorded'}}</p><p class="answer">{{$f['summary']??'Discussion not recorded'}}</p>
 @if(($f['attendance']??null)==='Absent — opportunity to contribute recorded')<p>Employer contribution: {{$f['absence']??'Not recorded'}}</p>@endif
 <p>Training-plan change: {{$f['planChange']??'Not recorded'}}</p>@if(($f['planChange']??null)==='Yes')<p class="answer">{{$f['planChangeNotes']??'Not recorded'}}</p>@endif

@@ -1,0 +1,79 @@
+.page-heading.task-sheet-heading {
+    padding: clamp(1rem, 3vw, 1.85rem);
+    border-radius: .65rem;
+    background: #183458;
+    --text: #fff;
+    --muted: #e7f0f7;
+    color: #fff;
+}
+.page-heading.task-sheet-heading h1,
+.theme117 .page-heading.task-sheet-heading p,
+.page-heading.task-sheet-heading > div > p {
+    color: #fff;
+}
+.task-sheet-meta,
+.task-sheet-evidence-grid {
+    display: grid;
+    gap: .6rem;
+    margin: 0 0 1rem;
+}
+.task-sheet-meta { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.task-sheet-evidence-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.task-sheet-meta > div,
+.task-sheet-evidence-grid > div,
+.task-sheet-steps > li, .task-sheet-source {
+    padding: .55rem .75rem;
+    border: 1px solid var(--line, #9bb3c9);
+    border-radius: .4rem;
+}
+.task-sheet-evidence-grid > div { border-inline-start: .25rem solid #cb2034; }
+.task-sheet-meta dt, .task-sheet-evidence-grid dt { font-weight: 700; }
+.task-sheet-meta dd, .task-sheet-evidence-grid dd { margin: .15rem 0 0; }
+.task-sheet-brief h2, .task-sheet-brief h3,
+.task-sheet .panel > h2, .task-sheet .panel > form legend,
+.task-sheet-record legend {
+    padding: .35rem .6rem;
+    border-radius: .28rem;
+    background: #e7f0f7;
+    color: #183458;
+}
+.task-sheet-steps {
+    list-style: none;
+    padding: 0;
+    counter-reset: practical-step;
+}
+.task-sheet-steps > li {
+    counter-increment: practical-step;
+    display: grid;
+    grid-template-columns: 1.65rem minmax(0, 1fr);
+    align-items: start;
+    gap: .6rem;
+    margin: .35rem 0;
+}
+.task-sheet-steps > li::before {
+    content: counter(practical-step);
+    display: grid;
+    place-items: center;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    color: #fff;
+    background: #205b88;
+    font-weight: 700;
+}
+.task-sheet-resources { columns: 2; }
+.task-sheet-resources li { break-inside: avoid; }
+.task-sheet-record fieldset,
+.task-sheet-record .form-grid > * { min-width: 0; }
+.task-sheet-record textarea[rows="1"] { min-height: 2.6rem; }
+@media (max-width: 620px) {
+    .task-sheet-meta,
+    .task-sheet-evidence-grid { grid-template-columns: 1fr; }
+    .task-sheet-resources { columns: 1; }
+}
+
+.page-heading.task-sheet-heading .toolbar > a.button,
+.page-heading.task-sheet-heading .toolbar > details > summary {
+    color: #183458;
+    background: #fff;
+    border-color: #fff;
+}

@@ -1,8 +1,11 @@
 @extends('layout')
 @section('title', $task->title)
 @section('content')
+@php($practicalBrief = \App\Support\TaskPresentation::practicalBrief($task))
+<link rel="stylesheet" href="{{ asset('assets/task-sheet.css') }}?v=2">
+<div class="task-sheet">
 @php($markingFocus = $queue !== null && $tutor && $task->status === 'Awaiting marking')
-<header class="page-heading"><div><p class="eyebrow">{{ $apprentice->first_name }} {{ $apprentice->last_name }} · Block {{ $task->block }}</p><h1>{{ $task->title }}</h1><p>{{ $task->theme }}</p><span class="status {{ $task->status==='Approved'?'achieved':($task->markingOverdue()?'red':'neutral') }}">{{ $task->markingOverdue()?'Overdue marking':$task->status }}</span></div><div class="toolbar">
+<header class="page-heading task-sheet-heading"><div><p class="eyebrow">{{ $apprentice->first_name }} {{ $apprentice->last_name }} · Block {{ $task->block }}</p><h1>{{ $task->title }}</h1><p>{{ $task->theme }}</p><span class="status {{ $task->status==='Approved'?'achieved':($task->markingOverdue()?'red':'neutral') }}">{{ $task->markingOverdue()?'Overdue marking':$task->status }}</span></div><div class="toolbar">
     @unless(\App\Support\Workday83::returnParameters(request()))
         @if($queue !== null)
             <a class="button" href="{{ route('marking.index', $queue) }}">Back to Work to mark</a>
@@ -29,16 +32,20 @@
         <a href="#task-work">Submitted work</a>
         <a href="#task-decision">Record decision</a>
     </nav>
-@else
+@elseif(!$reflection && (!$practicalBrief || !$learner || $task->status !== 'Draft'))
     @include('learning.next-step')
 @endif
 @if($tutor && $task->status === 'Referred' && $task->due_date)
     <p><a class="button" href="{{ route('actions.create', ['apprentice'=>$apprentice, 'source_task_id'=>$task->id]) }}">Open follow-up target</a></p>
 @endif
-@if(!$release['open'])<p class="notice">{{ $release['label'] }}. Saved work remains available to read. An administrator can record an exception from the training-task list.</p>@endif
+@if(!$reflection && !$release['open'])<p class="notice">{{ $release['label'] }}. Saved work remains available to read. An administrator can record an exception from the training-task list.</p>@endif
 @if($planning->isNotEmpty())<details class="panel" @unless($markingFocus) open @endunless><summary>Approved Block 9 planning guidance</summary><p class="muted">Use the existing answer fields for this guidance.</p>@foreach($planning as $activity)<p><strong>{{ $activity['code'] }}:</strong> {{ $activity['instruction'] }}</p>@endforeach</details>@endif
-<details class="panel" @if(!$markingFocus && ($presentation || (isset($task->template['catalogueId']) && $task->template['catalogueId']!=='autocare')))open @endif><summary>Task instructions and source</summary><p class="recorded-answer">{{ $task->template['instructions'] }}</p><p class="muted">Source: {{ $task->template['filename'] }} · Version {{ $task->template['version'] }}. </p></details>
-@if($presentation)
+@if($practicalBrief && !$markingFocus)
+    @include('learning.practical-brief', ['brief' => $practicalBrief])
+@else
+<details class="panel" @if(!$reflection && !$markingFocus && ($presentation || (isset($task->template['catalogueId']) && $task->template['catalogueId']!=='autocare')))open @endif><summary>Task instructions and source</summary><p class="recorded-answer">{{ $task->template['instructions'] }}</p><p class="muted">Source: {{ $task->template['filename'] }} · Version {{ $task->template['version'] }}. </p></details>
+@endif
+@if($presentation && (!$practicalBrief || $markingFocus))
 <details class="panel">
     <summary>Linked knowledge, skills and behaviours (KSBs)</summary>
     @if(filled($presentation['ksbSource']))
@@ -57,18 +64,39 @@
 @endif
 @if($task->template['kind']==='source-pending')<p class="notice">Source required. This task cannot receive answers, evidence, a submission or an approval until its own programme source is loaded.</p>@endif
 @php($fields = \App\Support\TaskPresentation::apprenticeFields($task, $presentation))
+@if($reflection)
+    @php($startFields = \App\Support\BlockReflection::startFields($fields))
+    @php($fields = array_values(array_diff_key(array_column($fields, null, 'name'), array_column($startFields, null, 'name'))))
+    @include('learning.reflection-start')
+@endif
 @php($isKnowledge = $task->template['kind'] === 'knowledge')
-@php($isEditing = !$isKnowledge && $learner && $task->editable())
-<section class="panel" id="task-work">
-    <h2>{{ $task->status === 'Awaiting marking' ? 'Submitted apprentice work' : 'Apprentice work' }}</h2>
+@php($isEditing = !$isKnowledge && $task->editable() && ($reflection ? ($reflectionLearner && $reflection['end_open']) : $learner))
+<section class="panel task-sheet-record" id="task-work">
+    <h2>{{ $reflection ? 'Task 5B · After training' : ($task->status === 'Awaiting marking' ? 'Submitted apprentice work' : match ($task->template['kind']) { 'practical' => 'Practical record', 'knowledge' => 'Knowledge assessment', 'jobcard' => 'Workplace job card', default => 'Apprentice work' }) }}</h2>
     @if($isKnowledge)
         <p>This assessment is completed on paper. The tutor records the result and feedback below.</p>
+    @elseif($reflection && !$reflection['end_open'] && $task->editable() && !$task->submissions)
+        @if($reflection['end'])
+            <p>Opens after {{ \Carbon\Carbon::parse($reflection['end'])->format('j M Y') }} or as soon as Tasks 1–4 in this block are approved.</p>
+        @else
+            <p>Opens as soon as Tasks 1–4 in this block are approved. This block has no scheduled end date.</p>
+        @endif
     @elseif($isEditing)
+        @if($reflection && $task->status === 'Referred')
+            <h3>Tutor feedback</h3>
+            <p class="recorded-answer">{{ data_get(collect($task->submissions)->last(), 'decision.feedback') }}</p>
+        @endif
+        @if($reflection)<p>Summarise what you can do now. Keep the capability summary suitable for sharing at your progress review. You can submit even if you missed Task 5A.</p>@endif
         <form method="post" enctype="multipart/form-data" action="{{ route('tasks.save', $task) }}">
             @csrf
             <input type="hidden" name="version" value="{{ $task->version }}">
-            @include('learning.activity-checklist', ['answers'=>$currentAnswers, 'editing'=>true])
-            @include('learning.fields', ['fields'=>$fields,'values'=>$currentAnswers,'readonly'=>false])
+            @if($task->template['kind'] === 'practical')
+                @include('learning.fields', ['fields'=>$fields,'values'=>$currentAnswers,'readonly'=>false,'compact'=>true])
+                @include('learning.activity-checklist', ['answers'=>$currentAnswers, 'editing'=>true])
+            @else
+                @include('learning.activity-checklist', ['answers'=>$currentAnswers, 'editing'=>true])
+                @include('learning.fields', ['fields'=>$fields,'values'=>$currentAnswers,'readonly'=>false])
+            @endif
             <details class="panel" @if($errors->has('file') || $errors->has('files') || $errors->has('files.*') || $errors->has('description') || $errors->has('kind') || $errors->has('camera_photo') || $errors->has('camera_description')) open @endif>
                 <summary>Add evidence files</summary>
                 <label for="task-combined-file">Choose files (PDF, JPEG, PNG or DOCX). Up to five uploads per save, including any photo taken below. 15 MB each.</label>
@@ -101,7 +129,7 @@
         @include('learning.activity-checklist', ['answers'=>$currentAnswers, 'editing'=>false])
         @include('learning.fields', ['fields'=>$fields,'values'=>$currentAnswers,'readonly'=>true])
     @endif
-    @if(!$isKnowledge || $currentEvidence->isNotEmpty())
+    @if((!$isKnowledge && (!$reflection || $reflection['end_open'])) || $currentEvidence->isNotEmpty())
         <h3>{{ $task->status === 'Awaiting marking' ? 'Evidence in this submission' : 'Saved evidence' }}</h3>
         <div class="work-list">
             @forelse($currentEvidence as $file)
@@ -122,5 +150,6 @@
     @include('learning.task-decision')
 @endif
 @include('learning.task-history')
+</div>
 <script src="{{ asset('assets/routine-workflows.js') }}?v=104" defer></script>
 @endsection

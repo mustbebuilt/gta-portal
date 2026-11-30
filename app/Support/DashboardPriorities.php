@@ -27,6 +27,9 @@ class DashboardPriorities
             if(!$task->editable()&&$task->status!=='Source required'){continue;}
             if($task->due_date&&$task->due_date->gt(today())){continue;}
             $key=implode(':',[$task->apprentice_id,$task->block,$task->status,$task->template['kind']??'source-pending',TaskCatalogue::savedKey($task)]);
+            if (BlockReflection::applies($task)) {
+                $key .= ':'.$task->id;
+            }
             $state=$availability[$key]??=TaskAvailability::for($task,$releaseStates[$task->id]??null);
             if(!$state['available']){$add('task-'.$task->id,'checks',$state['label'].' · '.$title,$state['owner'],$task->due_date,$url,$person,'task',$state['detail']);continue;}
             if(!$task->due_date){$add('task-'.$task->id,'checks',$title,'Main tutor',null,$url,$person,'task');}

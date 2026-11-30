@@ -146,6 +146,13 @@ class LearningWorkflowTest extends TestCase
     public function test_impact_scores_may_be_partial_in_draft_only(): void
     {
         [$t,$l] = $this->task('b1-t5');
+        foreach (range(1, 4) as $number) {
+            $reference = 'b1-t'.$number;
+            LearningTask::factory()->create([
+                'apprentice_id' => $t->apprentice_id, 'block' => 1, 'reference' => $reference,
+                'template' => TaskCatalogue::template($reference), 'status' => 'Approved',
+            ]);
+        }
         $a = $this->answers($t);
         $this->actingAs($l)->post('/tasks/'.$t->id, ['version' => 1, 'intent' => 'draft', 'answers' => $a])->assertRedirect()->assertSessionHasNoErrors();
         $this->post('/tasks/'.$t->id, ['version' => 2, 'intent' => 'submit', 'own_work' => 1, 'answers' => $a])->assertSessionHasErrors('answers');

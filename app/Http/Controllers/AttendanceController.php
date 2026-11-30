@@ -282,6 +282,9 @@ class AttendanceController extends Controller
             'sowCatalogue' => $sowCatalogue,
             'sowSuggested' => $sowSuggested,
             'memberProgress' => $memberProgress,
+            'reflectionStarts' => \App\Support\BlockReflection::registerStarts(
+                $session, $training['scheme_of_work'] ?? [...($sowSuggested ?? []), 'catalogue' => $sowCatalogue['key']], $members, $r->user()
+            ),
             'edPrompts' => \App\Support\SchemeOfWork120::edDiscussionPrompts(),
         ]);
     }

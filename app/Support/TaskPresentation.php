@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Support;
 
 use App\Models\LearningTask;
+use Illuminate\Support\Str;
 use InvalidArgumentException;
 
 final class TaskPresentation
@@ -27,6 +28,65 @@ final class TaskPresentation
         }
 
         return self::forSavedTask($manifest, $programme, $reference, $task->template);
+    }
+
+    public static function practicalBrief(LearningTask $task): ?array
+    {
+        if (($task->template['kind'] ?? null) !== 'practical') {
+            return null;
+        }
+
+        $instructions = str_replace("\r", '', $task->template['instructions'] ?? '');
+        $pattern = '/^TIME\n(?<time>.*?)\nEVIDENCE\n(?<evidence>.*?)\nPROGRAMME POINT\n(?<weeks>.*?)\n'
+            .'Your task\n(?<scenario>.*?)\nWhat you must do\n(?<steps>.*?)\nWhat good evidence looks like\n(?<criteria>.*?)'
+            .'\nYou will need\n(?<resources>.*?)\nSOW ALIGNMENT\n(?<alignment>[^\n]+\n[^\n]+\n[^\n]+)/ms';
+        if (! preg_match($pattern, $instructions, $brief)) {
+            return self::practicalObjectives($instructions);
+        }
+
+        preg_match_all('/^([A-Z ]+)\n(.+?)(?=\n[A-Z ]+\n|\z)/ms', $brief['criteria'], $criteria, PREG_SET_ORDER);
+        $afterCover = preg_split('/^\h*Page 1 of \d+\h*$/m', $instructions, 2)[1] ?? '';
+        $notes = explode("Use the apprentice's approved individual plan for actual block dates.", $afterCover, 2)[0];
+
+        return [
+            'time' => Str::squish($brief['time']),
+            'evidence' => Str::squish($brief['evidence']),
+            'weeks' => Str::squish($brief['weeks']),
+            'scenario' => Str::squish($brief['scenario']),
+            'steps' => preg_split('/(?:^|\n)\d+\n/', $brief['steps'], -1, PREG_SPLIT_NO_EMPTY),
+            'criteria' => array_map(fn ($item) => ['title' => $item[1], 'detail' => Str::squish($item[2])], $criteria),
+            'resources' => str_contains($brief['resources'], '•')
+                ? preg_split('/(?:^|\n)•\s*/u', $brief['resources'], -1, PREG_SPLIT_NO_EMPTY)
+                : [Str::squish($brief['resources'])],
+            'alignment' => explode("\n", $brief['alignment']),
+            'notes' => trim($notes),
+        ];
+    }
+
+    private static function practicalObjectives(string $instructions): ?array
+    {
+        $pattern = '/^ +Block +(?<block>[^\n]+)\n +Weeks +(?<weeks>[^\n]+)\n'
+            .' +Duties covered +(?<duties>[^\n]+)\n +KSBs covered +(?<ksbs>[^\n]+)\n'
+            .' +Estimated duration +(?<time>[^\n]+)\n +Assessment type +(?<evidence>[^\n]+)\n'
+            .'\s*Scenario\s*\n(?<scenario>.*?)\n +Objectives\s*\n(?<steps>.*?)'
+            .'\n +Materials you need at the workstation\s*\n(?<resources>.*?)(?:\n\s*\n)/ms';
+        if (! preg_match($pattern, $instructions, $brief)) {
+            return null;
+        }
+
+        $items = static fn (string $lines): array => array_map([Str::class, 'squish'],
+            preg_split('/(?:^|\n)\h*-\h+/', trim($lines), -1, PREG_SPLIT_NO_EMPTY));
+
+        return [
+            'time' => trim($brief['time']),
+            'evidence' => trim($brief['evidence']),
+            'weeks' => trim($brief['weeks']),
+            'scenario' => Str::squish($brief['scenario']),
+            'steps' => $items($brief['steps']),
+            'criteria' => [],
+            'resources' => $items($brief['resources']),
+            'alignment' => [$brief['block'], 'Duties covered '.$brief['duties'], 'KSBs covered '.$brief['ksbs']],
+        ];
     }
 
     public static function checklist(?array $presentation): array

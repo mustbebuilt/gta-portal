@@ -436,6 +436,7 @@ Route::middleware(['auth', ActiveAccount::class, RequireSecondFactor::class, Req
     Route::post('/apprentices/{apprentice}/learning', [LearningTaskController::class, 'allocate'])->name('learning.allocate');
     Route::post('/apprentices/{apprentice}/learning/reflection-sources', [LearningTaskController::class, 'loadReflectionSources'])->name('learning.reflection-sources');
     Route::get('/tasks/{task}', [LearningTaskController::class, 'show'])->name('tasks.show');
+    Route::post('/tasks/{task}/reflection-start', [LearningTaskController::class, 'saveReflectionStart'])->name('tasks.reflection-start');
     Route::post('/tasks/{task}', [LearningTaskController::class, 'save'])->name('tasks.save');
     Route::post('/tasks/{task}/decision', [LearningTaskController::class, 'decide'])->name('tasks.decide');
     Route::post('/tasks/{task}/deadline', [LearningTaskController::class, 'deadline'])->name('tasks.deadline');
