@@ -112,7 +112,9 @@ class PortalCohort100Test extends TestCase
             foreach (TaskCatalogue::PROGRAMMES as $key => $p) {
                 $programmes[$key] = Programme::factory()->create(['name' => 'Fictional60 '.$p['name'], 'standard_code' => $p['code'], 'version' => $p['version'], 'active' => true]);
             }
-            $employers = [Employer::factory()->create(['name' => 'Fictional60 employer one']), Employer::factory()->create(['name' => 'Fictional60 employer two'])];
+            // Each cohort of twenty adds one member to every class. Use a distinct employer
+            // for each cohort so a five-person lesson respects the employer release rule.
+            $employers = Employer::factory()->count(5)->create();
             $groups = [];
             foreach ($programmes as $key => $p) {
                 foreach (range(1, 5) as $n) {
@@ -129,7 +131,7 @@ class PortalCohort100Test extends TestCase
                 $n = $i % 5 + 1;
                 $side = $i < 50 ? 0 : 1;
                 $learner = User::factory()->create(['role' => 'apprentice', 'name' => 'Fictional learner60 '.($i + 1), 'email' => 'learner'.($i + 1).'@cohort60.example.test', 'password' => $hash]);
-                $a = Apprentice::factory()->create(['reference' => 'SCALE60-'.str_pad((string) ($i + 1), 3, '0', STR_PAD_LEFT), 'first_name' => 'Fictional', 'last_name' => 'Cohort60 '.str_pad((string) ($i + 1), 3, '0', STR_PAD_LEFT), 'user_id' => $learner->id, 'email' => $learner->email, 'programme_id' => $programmes[$key]->id, 'tutor_group_id' => $groups[$key][$n]->id, 'tutor_id' => $staff['tutor-'.$n]->id, 'mentor_id' => $staff['mentor-'.($side + 1)]->id, 'careers_adviser_id' => $staff['careers-'.($side + 1)]->id, 'maths_tutor_id' => $staff['maths']->id, 'english_tutor_id' => $staff['english']->id, 'employer_id' => $employers[$side]->id, 'start_date' => '2026-09-01', 'planned_end_date' => '2029-09-01']);
+                $a = Apprentice::factory()->create(['reference' => 'SCALE60-'.str_pad((string) ($i + 1), 3, '0', STR_PAD_LEFT), 'first_name' => 'Fictional', 'last_name' => 'Cohort60 '.str_pad((string) ($i + 1), 3, '0', STR_PAD_LEFT), 'user_id' => $learner->id, 'email' => $learner->email, 'programme_id' => $programmes[$key]->id, 'tutor_group_id' => $groups[$key][$n]->id, 'tutor_id' => $staff['tutor-'.$n]->id, 'mentor_id' => $staff['mentor-'.($side + 1)]->id, 'careers_adviser_id' => $staff['careers-'.($side + 1)]->id, 'maths_tutor_id' => $staff['maths']->id, 'english_tutor_id' => $staff['english']->id, 'employer_id' => $employers[intdiv($i, 20)]->id, 'start_date' => '2026-09-01', 'planned_end_date' => '2029-09-01']);
                 $people[] = $a;
                 $learners[] = $learner;
                 ProgrammeOutcome::factory()->create(['apprentice_id' => $a->id, 'context' => ['status' => 'Active', 'sourceRef' => 'Fictional checked programme60']]);

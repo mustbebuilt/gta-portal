@@ -8,7 +8,7 @@ $editable=$review->state!=='Ready for signatures';
 $labels=\App\Support\ReviewPreparation::SIMPLE_SECTIONS;
 $changes=old('fields.planChange',$f['planChange']??'');
 $contribution=old('fields.attendance',$f['attendance']??'');
-$targets=$editable ? $actions->map(fn($a)=>['title'=>$a->title,'owner'=>$a->owner,'status'=>$a->currentStatus(),'due_date'=>$a->deadline()?->toDateString(),'completion_date'=>$a->completion_date?->toDateString(),'relevance'=>$a->relevance])->all() : ($snapshot['action_plan']??[]);
+$targets=$editable ? $actions->map(fn($a)=>['title'=>$a->title,'owner'=>$a->owner,'status'=>$a->currentStatus(),'due_date'=>$a->deadline()?->toDateString(),'completion_date'=>$a->completedOn()?->toDateString(),'relevance'=>$a->relevance])->all() : ($snapshot['action_plan']??[]);
 $ctx = $snapshot['employer_context'] ?? \App\Support\ReviewProgress121::employerContext($apprentice);
 @endphp
 <div class="r121-review">

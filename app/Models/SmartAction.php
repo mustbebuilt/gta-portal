@@ -45,6 +45,24 @@ return match ($this->task?->status) {
         };
     }
 
+    public function completedOn(): ?Carbon
+    {
+        if (! $this->learning_task_id) {
+            return $this->completion_date;
+        }
+        if ($this->task?->status !== 'Approved') {
+            return null;
+        }
+
+        $latest = collect($this->task->submissions ?? [])->last();
+        $decision = $latest['decision'] ?? [];
+        $date = $decision['date'] ?? null;
+
+        return ($decision['status'] ?? null) === 'Approved' && is_string($date) && Carbon::canBeCreatedFromFormat($date, 'Y-m-d')
+            ? Carbon::createFromFormat('!Y-m-d', $date)
+            : $this->completion_date;
+    }
+
     public function deadline(): ?Carbon
     {
         return $this->learning_task_id ? $this->task?->due_date : $this->due_date;

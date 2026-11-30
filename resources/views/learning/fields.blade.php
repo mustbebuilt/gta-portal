@@ -4,7 +4,12 @@
 @php($value=($preview??false)?'':($readonly?($values[$name]??''):old('answers.'.$name,$values[$name]??'')))
 @if($field['type']==='notice')<p class="muted full">{{ $field['label'] }}</p>
 @elseif($field['type']!=='decision')
-<div class="{{ ($field['long']??false)?'full':'' }}"><label for="field-{{ $name }}">{{ $field['label'] }}</label>
+<div class="{{ ($field['long']??false)?'full':'' }}">
+@if($readonly)
+    <strong>{{ $field['label'] }}</strong>
+@else
+    <label for="field-{{ $name }}">{{ $field['label'] }}</label>
+@endif
 @if($field['help'])<p class="muted">{{ $field['help'] }}</p>@endif
 @if($readonly)<p class="recorded-answer">{{ $field['type']==='checkbox' ? (in_array($value,['on','1',1],true)?'Confirmed':'Not confirmed') : ($value!=='' && $value!==null ? $value : 'Not recorded') }}</p>
 @elseif(in_array($field['type'],['choice','score'],true))<select id="field-{{ $name }}" name="answers[{{ $name }}]"><option value="">Choose</option>@foreach($field['type']==='score'?range(1,10):$field['options'] as $option)<option value="{{ $option }}" @selected((string)$value===(string)$option)>{{ $option }}</option>@endforeach</select>

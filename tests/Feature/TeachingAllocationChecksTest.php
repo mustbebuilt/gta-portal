@@ -94,6 +94,11 @@ class TeachingAllocationChecksTest extends TestCase
             $this->assertArrayHasKey('planning', $error->errors());
         }
         $this->assertSame('Draft', $draft->refresh()->state);
+
+        $otherLesson = TrainingSession::where('tutor_group_id', $otherGroup->id)->sole();
+        $otherLesson->update(['session_date' => today()->addWeek()->addDay()->toDateString()]);
+        CentrePlanning::publish($admin, 1, $draft->refresh(), 2);
+        $this->assertSame('Published', $draft->refresh()->state);
     }
 
     public function test_group_assignment_blocks_different_training_year_and_same_employer_inside_the_class(): void

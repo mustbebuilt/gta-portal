@@ -8,15 +8,18 @@ use App\Models\Employer;
 use App\Models\LearningTask;
 use App\Models\MonthlyScorecard;
 use App\Models\Programme;
+use App\Models\ProgressReviewDraft;
 use App\Models\RegisterTrainingRecord;
 use App\Models\SmartAction;
 use App\Models\TrainingSession;
 use App\Models\TutorGroup;
 use App\Models\User;
+use App\Support\ActionProposals;
 use App\Support\ApprenticeReviewData;
 use App\Support\ReviewPreparation;
 use App\Support\ReviewProgress121;
 use App\Support\ReviewSnapshot;
+use App\Support\TaskCatalogue;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -82,6 +85,75 @@ class ProgressReviewPack121Test extends TestCase
             ->assertDontSee('Private evidence reference');
         $task->update(['answers' => ['end_new_capability' => 'Unsubmitted edit']]);
         $this->assertSame($snapshot['block_reflections'], ReviewSnapshot::capture($apprentice, $period)['block_reflections']);
+    }
+
+    public function test_returned_task_carries_one_action_into_the_review_and_approval_completes_it(): void
+    {
+        [$tutor, , , , $apprentice] = $this->fixture();
+        $learner = User::factory()->create(['role' => 'apprentice']);
+        $apprentice->forceFill(['user_id' => $learner->id])->save();
+        $task = LearningTask::factory()->create([
+            'apprentice_id' => $apprentice->id, 'reference' => 'b1-t4', 'block' => 1,
+            'title' => 'Fictional brake condition record', 'template' => TaskCatalogue::template('b1-t4'),
+            'due_date' => today()->addWeek(),
+        ]);
+        $name = collect($task->template['fields'])->firstWhere('key', 'apprentice_name')['name'];
+        $submit = ['intent' => 'submit', 'own_work' => 1, 'answers' => [$name => 'Alex Learner']];
+        $save = route('tasks.save', $task);
+        $decision = ['decision_date' => today()->toDateString(), 'confirmed' => 1];
+
+        $this->actingAs($learner)->post($save, $submit + ['version' => 1])->assertSessionHasNoErrors();
+        $this->actingAs($tutor)->post(route('tasks.decide', $task), $decision + [
+            'version' => 2, 'decision' => 'Referred', 'feedback' => 'Record both measurements.',
+        ])->assertSessionHasNoErrors();
+
+        $fields = ['format83' => 'simple83', 'reviewDate' => today()->toDateString(),
+            'trainingFrom' => today()->subWeeks(10)->toDateString()];
+        $this->post(route('reviews.store', $apprentice), ['fields' => $fields])->assertSessionHasNoErrors();
+        $review = ProgressReviewDraft::sole();
+        $reviewUrl = route('reviews.edit', [$apprentice, $review]);
+        $create = route('actions.create', ['apprentice' => $apprentice, 'source_task_id' => $task->id, 'review' => $review->id]);
+
+        $this->get($reviewUrl)->assertOk()->assertSee($create)->assertSee('Add target');
+        $this->get($create)->assertOk()->assertSee('Record both measurements.');
+        $target = [
+            'source_task_id' => $task->id, 'source_binding' => ActionProposals::binding($task->fresh()),
+            'title' => 'Correct the two brake measurements', 'owner' => 'Apprentice', 'method' => 'linked-task',
+            'learning_task_id' => $task->id, 'evidence_method' => 'portal', 'relevance' => 'correction',
+            'learning_reference' => $task->reference, 'support' => 'Tutor can demonstrate the measurement.',
+            'achievable' => 1, 'agreed' => 1,
+        ];
+        $store = route('actions.store', ['apprentice' => $apprentice, 'review' => $review->id]);
+        $this->post($store, $target)->assertRedirect($reviewUrl.'#review-3')->assertSessionHasNoErrors();
+        $this->post($store, $target)->assertSessionHasErrors('learning_task_id');
+        $this->get($reviewUrl)->assertOk()->assertSee($target['title'])->assertDontSee($create);
+        $this->post(route('reviews.store', $apprentice), ['fields' => $fields])->assertSessionHasNoErrors();
+        $nextReview = ProgressReviewDraft::whereKeyNot($review->id)->sole();
+        $originalAction = SmartAction::sole();
+        $this->assertSame([$originalAction->id], array_column($nextReview->source_snapshot['action_plan'], 'id'));
+        $this->assertSame('To do', $nextReview->source_snapshot['action_plan'][0]['status']);
+        $this->assertDatabaseCount('smart_actions', 1);
+
+        $this->actingAs($learner)->post($save, $submit + ['version' => 3])->assertSessionHasNoErrors();
+        $this->actingAs($tutor)->get($reviewUrl)->assertOk()->assertSee('With tutor');
+        $this->post(route('tasks.decide', $task), $decision + [
+            'version' => 4, 'decision' => 'Approved', 'feedback' => 'Both measurements are now recorded.',
+        ])->assertSessionHasNoErrors();
+
+        $fresh = $this->get($reviewUrl)->assertOk()->assertSee('Completed '.today()->toDateString())->assertDontSee($create);
+        $this->assertSame(1, $fresh->viewData('snapshot')['approved_tasks']);
+        $captured = $fresh->viewData('snapshot')['action_plan'];
+        $this->assertCount(1, $captured);
+        $this->assertSame(SmartAction::sole()->id, $captured[0]['id']);
+        $this->assertSame('Completed', $captured[0]['status']);
+        $this->assertSame(today()->toDateString(), $captured[0]['completion_date']);
+        $this->assertSame('To do', $nextReview->fresh()->source_snapshot['action_plan'][0]['status']);
+
+        $this->post(route('reviews.update', [$apprentice, $review]), ['version' => $review->version, 'fields' => $fields])
+            ->assertSessionHasNoErrors();
+        $this->assertSame($captured, $review->fresh()->source_snapshot['action_plan']);
+        $this->get(route('reviews.pdf', [$apprentice, $review]))->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->assertDatabaseCount('smart_actions', 1);
     }
 
     public function test_review_page_renders_pack_121_header_meters_journey_sow_delivery_upcoming_and_targets(): void

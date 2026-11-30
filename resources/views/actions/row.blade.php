@@ -14,7 +14,7 @@
     <div><dt>Learning need</dt><dd>{{ $a->learning_reference }}</dd></div>
     <div><dt>Support</dt><dd>{{ $a->support }}</dd></div>
     @if($a->currentStatus() === 'Completed')
-        <div><dt>Completion date</dt><dd>{{ $a->completion_date?->format('d M Y') ?? ($a->learning_task_id ? 'See source task decision' : 'Not recorded') }}</dd></div>
+        <div><dt>Completion date</dt><dd>{{ $a->completedOn()?->format('d M Y') ?? ($a->learning_task_id ? 'See source task decision' : 'Not recorded') }}</dd></div>
     @endif
 </dl>
 @foreach(array_reverse($a->history??[]) as $history)<article><p><strong>{{ $history['event'] }} · {{ $history['at'] }}</strong></p><p>{{ $history['feedback']??($history['measure']??'') }}</p></article>@endforeach</details></article>

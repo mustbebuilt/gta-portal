@@ -2,7 +2,7 @@
 @section('title', $task->title)
 @section('content')
 @php($practicalBrief = \App\Support\TaskPresentation::practicalBrief($task))
-<link rel="stylesheet" href="{{ asset('assets/task-sheet.css') }}?v=2">
+<link rel="stylesheet" href="{{ asset('assets/task-sheet.css') }}?v=3">
 <div class="task-sheet">
 @php($isKnowledge = $task->template['kind'] === 'knowledge')
 @php($isEditing = !$isKnowledge && $task->editable() && ($reflection ? ($reflectionLearner && $reflection['end_open']) : $learner))

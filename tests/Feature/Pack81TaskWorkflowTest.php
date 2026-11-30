@@ -132,6 +132,22 @@ class Pack81TaskWorkflowTest extends TestCase
             ->assertSee(route('learning.index', $person), false);
     }
 
+    public function test_read_only_task_field_names_do_not_point_to_nonexistent_controls(): void
+    {
+        [$person, $learner, $tutor] = $this->fixture();
+        $task = $this->task($person, 'b1-t4');
+        $url = route('tasks.show', $task);
+
+        $this->actingAs($learner)->get($url)->assertOk()->assertSee('for="field-b1_t4_apprentice_name"', false);
+        $page = $this->actingAs($tutor)->get($url)->assertOk()->assertSee('task-sheet.css?v=3');
+        $dom = new \DOMDocument;
+        $dom->loadHTML($page->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
+        $xpath = new \DOMXPath($dom);
+        $work = '//*[@id="task-work"]';
+        $this->assertGreaterThan(0, $xpath->query($work.'//strong')->length);
+        $this->assertSame(0, $xpath->query($work.'//label[@for]')->length);
+    }
+
     public function test_existing_practical_feedback_in_the_old_assessment_field_is_still_visible(): void
     {
         [$person, $learner] = $this->fixture();

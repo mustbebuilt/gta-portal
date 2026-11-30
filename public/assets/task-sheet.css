@@ -71,9 +71,22 @@
     .task-sheet-resources { columns: 1; }
 }
 
-.page-heading.task-sheet-heading .toolbar > a.button,
-.page-heading.task-sheet-heading .toolbar > details > summary {
+.page-heading.task-sheet-heading .toolbar > a.button {
     color: #183458;
     background: #fff;
     border-color: #fff;
+}
+
+.page-heading.task-sheet-heading .action-disclosure64 {
+    border-color: #b8cbe0;
+}
+
+.page-heading.task-sheet-heading .action-disclosure64 > summary,
+.page-heading.task-sheet-heading .action-disclosure64 li > a {
+    color: #fff;
+}
+
+.page-heading.task-sheet-heading .action-disclosure64 > summary:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 3px;
 }
