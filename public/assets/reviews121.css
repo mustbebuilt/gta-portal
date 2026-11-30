@@ -1,0 +1,211 @@
+/* Pack 121 Progress Reviews — meters, journey strip, Scheme of Work delivery & upcoming teaching */
+.r121-context-bar {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+    gap: 10px;
+    margin: 0 0 14px;
+    padding: 12px 14px;
+    border: 1px solid #d5dfe9;
+    border-radius: 10px;
+    background: #f8fafc;
+}
+.r121-context-bar dt {
+    margin: 0;
+    font-size: 0.74rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #475569;
+}
+.r121-context-bar dd {
+    margin: 2px 0 0;
+    font-size: 0.94rem;
+    font-weight: 600;
+    color: #0f172a;
+}
+
+.r121-meters {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 12px;
+    margin: 14px 0 18px;
+}
+.r121-meter-card {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 12px 14px;
+    border: 1px solid #d5dfe9;
+    border-radius: 12px;
+    background: #ffffff;
+}
+.r121-ring {
+    --r121-pct: 0;
+    --r121-color: #64748b;
+    width: 62px;
+    height: 62px;
+    flex: 0 0 62px;
+    border-radius: 999px;
+    background: conic-gradient(var(--r121-color) calc(var(--r121-pct) * 1%), #e2e8f0 0);
+    display: grid;
+    place-items: center;
+    position: relative;
+}
+.r121-ring::after {
+    content: "";
+    position: absolute;
+    inset: 7px;
+    border-radius: 999px;
+    background: #ffffff;
+}
+.r121-ring__val {
+    position: relative;
+    z-index: 1;
+    font-size: 0.85rem;
+    font-weight: 700;
+    color: #0f172a;
+}
+.r121-ring--green { --r121-color: #15803d; }
+.r121-ring--amber { --r121-color: #b45309; }
+.r121-ring--red { --r121-color: #b91c1c; }
+.r121-ring--neutral { --r121-color: #64748b; }
+
+.r121-meter-meta {
+    min-width: 0;
+}
+.r121-meter-label {
+    margin: 0;
+    font-size: 0.84rem;
+    font-weight: 700;
+    color: #0f172a;
+}
+.r121-meter-status {
+    display: inline-block;
+    margin: 3px 0;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 0.74rem;
+    font-weight: 600;
+}
+.r121-meter-status--green { background: #dcfce7; color: #166534; }
+.r121-meter-status--amber { background: #fef3c7; color: #92400e; }
+.r121-meter-status--red { background: #fee2e2; color: #991b1b; }
+.r121-meter-status--neutral { background: #f1f5f9; color: #475569; }
+.r121-meter-detail {
+    margin: 2px 0 0;
+    font-size: 0.78rem;
+    color: #475569;
+    line-height: 1.35;
+}
+
+.r121-section {
+    margin: 16px 0;
+    padding: 14px;
+    border: 1px solid #d5dfe9;
+    border-radius: 10px;
+    background: #f8fafc;
+}
+.r121-section h3 {
+    margin: 0 0 6px;
+    font-size: 1rem;
+}
+.r121-journey-stops {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 10px 0 0;
+    padding: 0;
+    list-style: none;
+}
+.r121-stop {
+    padding: 5px 9px;
+    border-radius: 8px;
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    font-size: 0.78rem;
+    line-height: 1.25;
+}
+.r121-stop--complete {
+    border-color: #86efac;
+    background: #f0fdf4;
+    color: #166534;
+}
+.r121-stop--current {
+    border-color: #2563eb;
+    background: #eff6ff;
+    color: #1d4ed8;
+    font-weight: 700;
+}
+
+.r121-pill {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 0.74rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+.r121-pill--attended { background: #dcfce7; color: #166534; }
+.r121-pill--missed { background: #fee2e2; color: #991b1b; }
+.r121-pill--unmarked { background: #f1f5f9; color: #475569; }
+.r121-pill--catchup { background: #fef3c7; color: #92400e; margin-left: 4px; }
+.r121-pill--tbc { background: #fef3c7; color: #92400e; }
+.r121-pill--support { background: #fee2e2; color: #991b1b; margin-left: 6px; }
+
+.r121-period-themes {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 10px;
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid #e2e8f0;
+}
+.r121-period-themes h4 {
+    margin: 0 0 4px;
+    font-size: 0.82rem;
+    color: #334155;
+}
+.r121-period-themes p {
+    margin: 0;
+    font-size: 0.82rem;
+    color: #475569;
+}
+
+.r121-suggested-targets {
+    margin: 14px 0;
+    padding: 12px 14px;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    background: #f8fafc;
+}
+.r121-suggested-targets h3 {
+    margin: 0 0 6px;
+    font-size: 0.96rem;
+}
+.r121-suggested-list {
+    margin: 8px 0 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: 8px;
+}
+.r121-suggested-item {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    background: #ffffff;
+}
+
+@media (max-width: 720px) {
+    .r121-meters {
+        grid-template-columns: 1fr;
+    }
+    .r121-context-bar {
+        grid-template-columns: 1fr 1fr;
+    }
+}

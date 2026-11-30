@@ -174,4 +174,16 @@ final class ApprenticeReviewData
             throw new \InvalidArgumentException('Record the safe follow-up or restricted incident reference.');
         }
     }
+
+    public static function safetyAnswer(?string $answer, ?string $followup): void
+    {
+        if ($answer === 'private') {
+            return;
+        }
+        self::safety(match ($answer) {
+            'yes' => true,
+            'no' => false,
+            default => null,
+        }, $followup);
+    }
 }

@@ -101,7 +101,15 @@ class ProgressReviewController extends Controller
             : null;
         $signing = $frozen ? \App\Support\ReviewNextAction::forSigning($r->user(), $review, $signedRecords->isNotEmpty(), $signedConfirmed) : null;
         $recordedFacts = !$review?->exists ? \App\Support\ReviewFacts83::fill([], $snapshot) : [];
-        return view($simple83?'reviews.simple83':'reviews.form', ['appointment' => $appointment, 'signing' => $signing, 'recordedFacts' => $recordedFacts, 'periodPreview' => $period, 'factsHash' => $frozen ? null : \App\Support\ReviewSnapshot::factsHash($snapshot), 'automatedDefaults'=>$defaults,'preparation'=>($review?->exists&&$review->state==='Draft')?\App\Support\ReviewPreparation::inspect([...($review->fields??[]),'format83'=>'simple83'],$review->source_snapshot??[],DeliveryPlan::approved($apprentice)):null,'signedConfirmed'=>$signedConfirmed,'hasSignedSource'=>$signedRecords->isNotEmpty(),'apprentice' => $apprentice, 'review' => $review ?? new ProgressReviewDraft, 'snapshot' => $snapshot, 'actions' => SmartAction::with('task')->where('apprentice_id', $apprentice->id)->get(), 'existing' => ProgressReviewDraft::where('apprentice_id', $apprentice->id)->orderByDesc('updated_at')->get()]);
+        $actions = SmartAction::with('task')->where('apprentice_id', $apprentice->id)->get();
+        $suggestedTaskTargets = ($review?->state !== 'Ready for signatures')
+            ? \App\Support\ReviewProgress121::suggestedTaskTargets(
+                LearningTask::where('apprentice_id', $apprentice->id)->get(),
+                $actions,
+                $period['reviewDate'] ?? null
+            )
+            : [];
+        return view($simple83?'reviews.simple83':'reviews.form', ['appointment' => $appointment, 'signing' => $signing, 'recordedFacts' => $recordedFacts, 'periodPreview' => $period, 'factsHash' => $frozen ? null : \App\Support\ReviewSnapshot::factsHash($snapshot), 'automatedDefaults'=>$defaults,'preparation'=>($review?->exists&&$review->state==='Draft')?\App\Support\ReviewPreparation::inspect([...($review->fields??[]),'format83'=>'simple83'],$review->source_snapshot??[],DeliveryPlan::approved($apprentice)):null,'signedConfirmed'=>$signedConfirmed,'hasSignedSource'=>$signedRecords->isNotEmpty(),'apprentice' => $apprentice, 'review' => $review ?? new ProgressReviewDraft, 'snapshot' => $snapshot, 'actions' => $actions, 'suggestedTaskTargets' => $suggestedTaskTargets, 'existing' => ProgressReviewDraft::where('apprentice_id', $apprentice->id)->orderByDesc('updated_at')->get()]);
     }
 
     public function pdf(Request $r, Apprentice $apprentice, ProgressReviewDraft $review): Response
@@ -138,7 +146,7 @@ class ProgressReviewController extends Controller
         foreach (['trainingChecked', 'shareSupport', 'targetsAgreed', 'providerPrepared'] as $key) {
             $rules['fields.'.$key] = ['sometimes', 'boolean'];
         }
-        $rules['fields.safetyAnswer'] = ['nullable', Rule::in(['yes','no'])];
+        $rules['fields.safetyAnswer'] = ['nullable', Rule::in(['yes','no','private'])];
         $rules['fields.safetyFollowup'] = ['nullable', 'string', 'max:250'];
         $data = $r->validate($rules);
         $keys = array_map(fn ($key) => substr($key, 7), array_filter(array_keys($rules), fn ($key) => str_starts_with($key, 'fields.')));

@@ -1,6 +1,7 @@
 @extends('layout')
 @section('title','Apprentice Progress Review')
 @section('content')
+<link rel="stylesheet" href="{{ asset('assets/reviews121.css') }}?v=121">
 @php
 $f=$review->fields??[];
 $editable=$review->state!=='Ready for signatures';
@@ -8,8 +9,15 @@ $labels=\App\Support\ReviewPreparation::SIMPLE_SECTIONS;
 $changes=old('fields.planChange',$f['planChange']??'');
 $contribution=old('fields.attendance',$f['attendance']??'');
 $targets=$editable ? $actions->map(fn($a)=>['title'=>$a->title,'owner'=>$a->owner,'status'=>$a->currentStatus(),'due_date'=>$a->deadline()?->toDateString(),'completion_date'=>$a->completion_date?->toDateString(),'relevance'=>$a->relevance])->all() : ($snapshot['action_plan']??[]);
+$ctx = $snapshot['employer_context'] ?? \App\Support\ReviewProgress121::employerContext($apprentice);
 @endphp
 <header class="page-heading"><div><p class="eyebrow">{{$apprentice->first_name}} {{$apprentice->last_name}} · {{$apprentice->reference}}</p><h1>Apprentice Progress Review</h1><p>{{$review->state??'Draft'}}@if($review->exists) · Version {{$review->version}}@endif · {{$signedConfirmed?'Checked signed evidence retained':'Not a completed review'}}</p></div><a class="button" href="{{route('reviews.index')}}">Back to reviews</a></header>
+<dl class="r121-context-bar" aria-label="Employer and mentor roles">
+    <div><dt>Employer</dt><dd>{{ $ctx['employer_name'] }}</dd></div>
+    <div><dt>Workplace mentor / employer rep</dt><dd>{{ $f['employerRep'] ?? $ctx['workplace_mentor'] }}</dd></div>
+    <div><dt>Learning &amp; Progress Mentor</dt><dd>{{ $f['mentor'] ?? $ctx['learning_mentor'] }}</dd></div>
+    <div><dt>Tutor</dt><dd>{{ $f['tutor'] ?? $ctx['tutor'] }}</dd></div>
+</dl>
 @include('learning.errors')
 @if($signing)
     <section class="panel" aria-label="Next review action">
@@ -43,6 +51,7 @@ $targets=$editable ? $actions->map(fn($a)=>['title'=>$a->title,'owner'=>$a->owne
         <p><a href="{{ route('attendance.apprentice', $apprentice) }}" target="_blank" rel="noopener">Open attendance and OTJ records (new tab)</a></p>
     @endif
 @endif
+@include('reviews.pack121-summary')
 @if(isset($snapshot['review_summary']))@include('reviews.progress-comparison',['summary'=>$snapshot['review_summary']])@endif
 @include('reviews.programme-dates')
 @if(($snapshot['review_summary']['attendance']??null)!==null)<p>Review-period attendance: {{$snapshot['review_summary']['attendance']['attended']}} attended · {{$snapshot['review_summary']['attendance']['missed']}} missed · {{$snapshot['review_summary']['attendance']['unmarked']}} unmarked.</p>@endif
@@ -89,6 +98,30 @@ $targets=$editable ? $actions->map(fn($a)=>['title'=>$a->title,'owner'=>$a->owne
 @forelse(collect($targets)->where('status','!=','Completed') as $target)<article class="work-row"><div><h3>{{$target['title']}}</h3>@if(($target['relevance']??null)===\App\Models\SmartAction::OTJ_CATCHUP)<span class="badge">OTJ catch-up</span>@endif<p>{{$target['owner']}} · Due {{$target['due_date']??'Not set'}} · {{$target['status']}}</p></div></article>@empty<p>No unfinished targets recorded.</p>@endforelse
 @if($editable && \App\Support\LearningAccess::training(auth()->user(), $apprentice))
     <button name="after_save" value="targets">Save draft and open Action Plan</button>
+@endif
+@if($editable && !empty($suggestedTaskTargets))
+    <div class="r121-suggested-targets" aria-label="Suggested standard block task targets">
+        <h3>Unfinished block tasks due within 10 weeks (no linked target yet)</h3>
+        <p class="muted">Tasks already linked to a SMART target are excluded to prevent duplicates.</p>
+        <ul class="r121-suggested-list">
+            @foreach($suggestedTaskTargets as $st)
+                <li class="r121-suggested-item">
+                    <div>
+                        <strong>Block {{ $st['block'] }} · {{ $st['title'] }}</strong>
+                        <span class="muted"> · Due {{ $st['due_date'] }} ({{ $st['status'] }})</span>
+                        @if($st['overdue'])<span class="r121-pill r121-pill--missed">Overdue</span>@endif
+                    </div>
+                    @if(\App\Support\LearningAccess::manager(auth()->user()) || \App\Support\LearningAccess::tutor(auth()->user(), $apprentice))
+                        @if($st['status'] === 'Referred')
+                            <a class="button" href="{{ route('actions.create', ['apprentice' => $apprentice, 'source_task_id' => $st['id'], 'review' => $review->exists ? $review->id : null, ...$workContext]) }}">Add target</a>
+                        @else
+                            <a class="button" href="{{ route('actions.create', ['apprentice' => $apprentice, 'review' => $review->exists ? $review->id : null, ...$workContext]) }}">Create SMART target</a>
+                        @endif
+                    @endif
+                </li>
+            @endforeach
+        </ul>
+    </div>
 @endif
 <details><summary>Completed targets</summary>@foreach(collect($targets)->where('status','Completed') as $target)<p>{{$target['title']}} · {{$target['owner']}} · Completed {{$target['completion_date']??'Date not recorded'}}</p>@endforeach</details>
 

@@ -3,8 +3,23 @@
     @if($monthly['missing'] ?? false)
         <p><strong>{{ $monthly['month'] }}</strong> · Not recorded</p>
     @else
-        <details>
-            <summary>{{ $monthly['month'] }} · Recorded</summary>
+        @php
+            $needsSupportAreas = [];
+            if (isset($monthly['development']['ratings']) && is_array($monthly['development']['ratings'])) {
+                foreach ($monthly['development']['ratings'] as $areaKey => $rating) {
+                    if ($rating === 'Needs support') {
+                        $needsSupportAreas[] = \App\Support\ApprenticeReviewData::DEVELOPMENT_AREAS[$areaKey] ?? $areaKey;
+                    }
+                }
+            }
+        @endphp
+        <details @if(!empty($needsSupportAreas)) open @endif>
+            <summary>
+                {{ $monthly['month'] }} · Recorded
+                @if(!empty($needsSupportAreas))
+                    <span class="r121-pill r121-pill--support">Needs support: {{ implode(', ', $needsSupportAreas) }}</span>
+                @endif
+            </summary>
             @if(isset($monthly['development']))
                 @include('scorecards.development-ratings', ['development' => $monthly['development']])
             @else
