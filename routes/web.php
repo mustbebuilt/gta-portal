@@ -124,6 +124,7 @@ Route::middleware('guest')->group(function () {
 });
 Route::get('/accessibility', fn () => view('accessibility.index'))->name('accessibility.index');
 Route::middleware(['auth', ActiveAccount::class, RequireSecondFactor::class, RequirePrivacyAcknowledgement::class])->group(function () {
+    Route::get('/home', [\App\Http\Controllers\PortalHomeController::class, 'index'])->name('home.index');
     Route::get('/visual-reports', [PortalVisualReportController::class, 'index'])->name('visual-reports.index');
     Route::get('/visual-reports.pdf', [PortalVisualReportController::class, 'pdf'])->name('visual-reports.pdf');
     Route::get('/centre-access', [CentreManagerAccessController::class, 'index'])->name('centre-access.index');

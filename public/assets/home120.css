@@ -1,0 +1,94 @@
+/* Pack 120 Area 1 — Home hub tiles, action cards, interactive bar chart & collapsible phone menu. */
+.theme117 .home120-areas { margin: 0 0 22px; }
+.theme117 .home120-areas h2 { font-size: .95rem; margin: 0 0 10px; color: var(--muted); }
+.theme117 .home120-areas ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(155px, 100%), 1fr));
+    gap: 10px;
+}
+.theme117 .home120-areas a {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    min-height: 48px;
+    padding: 10px 14px;
+    background: var(--panel);
+    color: var(--text);
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    text-decoration: none;
+    font-weight: 650;
+    font-size: .925rem;
+}
+.theme117 .home120-areas a:hover {
+    background: var(--soft);
+    border-color: var(--accent);
+    color: var(--accent);
+}
+.theme117 .home120-chevron { font-size: 1.25rem; line-height: 1; color: var(--accent); }
+
+.theme117 .home120-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(260px, .7fr);
+    gap: 20px;
+    align-items: start;
+}
+.theme117 .home120-stack { display: grid; gap: 16px; align-content: start; min-width: 0; }
+.theme117 .home120-card { margin: 0; }
+.theme117 .home120-card--feature { background: var(--soft); border-color: var(--accent); }
+.theme117 .home120-card h2 { font-size: .875rem; color: var(--muted); text-transform: none; margin: 0 0 6px; }
+.theme117 .home120-card h3 { font-size: 1.1rem; margin: 0 0 6px; color: var(--text); }
+.theme117 .home120-card p { margin: 6px 0 0; }
+.theme117 .home120-card .button { margin-top: 8px; }
+
+.theme117 .home120-chart-bars { display: grid; gap: 6px; margin-top: 12px; }
+.theme117 .home120-chart-bar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 4px 10px;
+    padding: 7px 9px;
+    min-height: 44px;
+    border-radius: 7px;
+    color: var(--text);
+    text-decoration: none;
+    font-size: .875rem;
+}
+.theme117 .home120-chart-bar:hover { background: var(--soft); }
+.theme117 .home120-chart-value { font-variant-numeric: tabular-nums; font-weight: 700; }
+.theme117 .home120-chart-track {
+    grid-column: 1 / -1;
+    background: var(--bg);
+    border-radius: 999px;
+    display: block;
+    height: 8px;
+    overflow: hidden;
+}
+.theme117 .home120-chart-fill {
+    display: block;
+    height: 8px;
+    border-radius: 999px;
+    background: var(--accent);
+}
+.theme117 .home120-chart-fill--complete { background: var(--green); }
+.theme117 .home120-chart-fill--attention { background: var(--red); }
+.theme117 .home120-chart-fill--neutral { background: var(--muted); }
+
+.theme117 .home120-sidebar-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.theme117 .home120-menu-toggle { display: none; }
+
+@media (max-width: 850px) {
+    .theme117 .home120-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 550px) {
+    .theme117 .home120-areas ul { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .theme117 .home120-areas a { padding: 9px 10px; font-size: .85rem; }
+    .theme117 .home120-menu-toggle { display: inline-flex; flex-shrink: 0; }
+    .theme117 .sidebar.home120-collapsible[data-menu-open="false"] #portal-navigation { display: none; }
+    .theme117 .sidebar.home120-collapsible .brand { margin-bottom: 0; }
+    .theme117 .sidebar.home120-collapsible[data-menu-open="true"] .home120-sidebar-head { margin-bottom: 12px; }
+}
