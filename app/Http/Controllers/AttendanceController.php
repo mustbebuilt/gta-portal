@@ -261,6 +261,10 @@ class AttendanceController extends Controller
         $deliveryDraft = !$training && $session->marks->isEmpty() && $session->delivered_learning === null
             ? ($session->planned_subjects ?? []) : [];
 
+        $sowCatalogue = \App\Support\SchemeOfWork120::catalogue($session->group, $members);
+        $sowSuggested = \App\Support\SchemeOfWork120::suggestedNext($sowCatalogue, $session->tutor_group_id, $session->id);
+        $memberProgress = \App\Support\SchemeOfWork120::progressIndicators($members);
+
         return view('attendance.session', [
             'session' => $session,
             'nextScope83' => Workday83::registerScope($r->query()),
@@ -275,6 +279,10 @@ class AttendanceController extends Controller
             'monthlyCards' => $monthlyCards,
             'monthlyDevelopment' => $monthlyCards,
             'sessionMonth' => $month,
+            'sowCatalogue' => $sowCatalogue,
+            'sowSuggested' => $sowSuggested,
+            'memberProgress' => $memberProgress,
+            'edPrompts' => \App\Support\SchemeOfWork120::edDiscussionPrompts(),
         ]);
     }
 
@@ -285,7 +293,7 @@ class AttendanceController extends Controller
         $data = $r->validate(['version' => ['required', 'integer'], 'correction_reason' => ['nullable', 'string', 'max:2000'], 'delivered_learning' => ['nullable', 'string', 'max:10000'], 'marks' => ['required', 'array'], 'marks.*.code' => ['nullable', Rule::in(array_keys(Math::CODES))], 'marks.*.arrival' => ['nullable', 'date_format:H:i'], 'marks.*.departure' => ['nullable', 'date_format:H:i'], 'marks.*.otj_confirmed' => ['nullable', 'boolean'], 'marks.*.minutes' => ['nullable', 'integer', 'min:0'], 'marks.*.comment' => ['nullable', 'string', 'max:2000'], 'marks.*.adjustment' => ['nullable', 'string', 'max:2000'], 'monthly_dev' => ['nullable', 'array']]);
         $r->validate(array_fill_keys(['training_subjects', 'training_coverage', 'training_confirmed', 'training_custom', 'training_custom_coverage', 'training_note', 'training_exceptions'], ['prohibited']));
         $training = $r->validate([
-            'training' => ['sometimes', 'array:vocational,functional_skills,themes,exceptions,subjects,topic_exceptions,topic_exceptions_present'],
+            'training' => ['sometimes', 'array:vocational,functional_skills,themes,exceptions,subjects,topic_exceptions,topic_exceptions_present,sow_week,sow_outcome,sow_reason'],
             'training.subjects' => ['nullable', 'array', 'list', 'max:300'],
             'training.subjects.*' => ['required', 'string', 'max:120'],
             'training.topic_exceptions_present' => ['nullable', 'boolean'],
@@ -298,6 +306,9 @@ class AttendanceController extends Controller
             'training.exceptions' => ['nullable', 'array'],
             'training.exceptions.*' => ['array:vocational,functional_skills,themes'],
             'training.exceptions.*.*' => ['nullable', 'in:missed,partial'],
+            'training.sow_week' => ['nullable', 'string', 'max:80'],
+            'training.sow_outcome' => ['nullable', Rule::in(array_keys(\App\Support\SchemeOfWork120::OUTCOMES))],
+            'training.sow_reason' => ['nullable', 'string', 'max:500'],
         ])['training'] ?? null;
         $selection = $r->validate([
             'development' => ['nullable', 'array'],
@@ -343,10 +354,37 @@ class AttendanceController extends Controller
                 $selections = array_flip($training['subjects'] ?? []);
                 $training['topic_exceptions'] = array_map(fn ($topics) => array_intersect_key($topics, $selections), $prior);
             }
+            if ($training !== null && filled($training['sow_week'] ?? null)) {
+                $sowCatalogue = \App\Support\SchemeOfWork120::catalogue($s->group, $apprentices);
+                $sowSuggested = \App\Support\SchemeOfWork120::suggestedNext($sowCatalogue, $s->tutor_group_id, $s->id);
+                $sowWeekId = (string) $training['sow_week'];
+                $sowOutcome = (string) ($training['sow_outcome'] ?? 'full');
+                $sowReason = trim((string) ($training['sow_reason'] ?? ''));
+                $matchedWeek = $sowWeekId === 'outside' ? null : \App\Support\SchemeOfWork120::findWeek($sowCatalogue, $sowWeekId);
+                if ($sowWeekId !== 'outside' && ! $matchedWeek) {
+                    throw ValidationException::withMessages(['training.sow_week' => 'Choose a valid Scheme of Work block and week for this group.']);
+                }
+                $needsReason = $sowWeekId === 'outside' || ($sowSuggested && $sowWeekId !== $sowSuggested['id']) || $sowOutcome !== 'full';
+                if ($needsReason && $sowReason === '') {
+                    throw ValidationException::withMessages(['training.sow_reason' => 'Record a short reason when delivery is partial, out of sequence, or outside the scheme of work.']);
+                }
+                $training['scheme_of_work'] = [
+                    'week_id' => $sowWeekId,
+                    'catalogue' => $sowCatalogue['key'],
+                    'block' => $matchedWeek['block'] ?? null,
+                    'week' => $matchedWeek['week'] ?? null,
+                    'subject' => $matchedWeek['subject'] ?? 'Outside scheme of work',
+                    'description' => $matchedWeek['description'] ?? '',
+                    'outcome' => $sowOutcome,
+                    'reason' => $sowReason !== '' ? $sowReason : null,
+                ];
+            } elseif ($training !== null && ! empty($trainingRecord?->details['scheme_of_work']) && ! array_key_exists('sow_week', $training)) {
+                $training['scheme_of_work'] = $trainingRecord->details['scheme_of_work'];
+            }
             $details = $training === null ? $trainingRecord?->details : RegisterTraining::details($training, $ids, empty($training['subjects']) ? []
                 : SessionPlanning::deliveryOptions($s, $apprentices, $trainingRecord?->details ?? []));
             $trainingChanged = $details !== null && ($trainingRecord
-                ? $trainingRecord->details !== $details : (bool) $details['items']);
+                ? $trainingRecord->details !== $details : ((bool) $details['items'] || ! empty($details['scheme_of_work'])));
             if ($trainingChanged && $s->regular_week === null) {
                 $r->validate(['weekly_confirmed' => ['accepted']]);
             }

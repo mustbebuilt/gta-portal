@@ -1,0 +1,48 @@
+/* Pack 120 Area 3 — Scheme of Work selector, planned progress dot, ED&P prompts. */
+.register120-sow {
+    margin: 0 0 16px;
+    padding: 14px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--bg);
+}
+.register120-sow select { width: 100%; max-width: 100%; }
+.register120-sow-meta { font-size: .875rem; color: var(--muted); margin: 6px 0; overflow-wrap: anywhere; }
+.register120-progress {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: .825rem;
+    font-weight: 600;
+    color: var(--muted);
+    margin: 0 0 8px;
+}
+.register120-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    flex: none;
+    background: var(--muted);
+}
+.register120-dot--green { background: var(--green, #17603a); }
+.register120-dot--amber { background: var(--amber, #815109); }
+.register120-dot--red { background: var(--red, #a32d3c); }
+.register120-dot--grey { background: var(--muted, #53667b); }
+.register120-ed-tools {
+    border-top: 1px solid var(--line);
+    margin-top: 10px;
+    padding-top: 10px;
+}
+.register120-ed-cards {
+    display: grid;
+    gap: 10px;
+    margin-top: 10px;
+}
+.register120-ed-card {
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--bg);
+}
+.register120-ed-card h3 { font-size: .95rem; margin: 0 0 4px; }
+.register120-ed-card p { margin: 4px 0; font-size: .875rem; }

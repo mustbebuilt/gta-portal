@@ -55,12 +55,17 @@ final class RegisterTraining
                 $topicExceptions[$id] = $entered;
             }
         }
-        return $topicExceptions ? compact('items','exceptions','topicExceptions') : compact('items','exceptions');
+        $out = $topicExceptions ? compact('items', 'exceptions', 'topicExceptions') : compact('items', 'exceptions');
+        if (! empty($submitted['scheme_of_work']) && is_array($submitted['scheme_of_work'])) {
+            $out['scheme_of_work'] = $submitted['scheme_of_work'];
+        }
+
+        return $out;
     }
 
     public static function save(?RegisterTrainingRecord $record, TrainingSession $session, array $details, int $actor, ?string $reason): void
     {
-        if (!$record && !$details['items']) {
+        if (! $record && ! $details['items'] && empty($details['scheme_of_work'])) {
             return;
         }
         $record ??= new RegisterTrainingRecord;

@@ -1,6 +1,7 @@
 @extends('layout')
 @section('title',$session->name)
 @section('content')
+<link rel="stylesheet" href="{{ asset('assets/register120.css') }}?v=120">
 <header class="page-heading"><div><p class="eyebrow">{{ $session->group->name }}</p><h1>{{ $session->name }}</h1><p>{{ $session->session_date->format('d M Y') }} · {{ $session->start_time }}–{{ $session->end_time }}</p><span class="status">{{ $session->state }}</span></div><a class="button" href="{{ route('attendance.index', $nextScope83) }}">Back to sessions</a></header>
 @include('learning.errors')
 @include('attendance.register-readiness')
@@ -28,6 +29,7 @@
     <h2>Full-session attendance</h2>
     <p>Select apprentices who attended the full session. Record exceptions individually.</p>
     <div class="form-actions">
+        <button type="button" data-mark-unmarked-attended hidden>Mark unmarked as Attended</button>
         <button type="button" data-select-unmarked>Select unmarked</button>
         <button type="button" data-apply-full-session disabled>Mark selected as attended</button>
     </div>
@@ -35,7 +37,8 @@
 </section>
 @foreach($members as $a)
 @php($m=$session->marks->firstWhere('apprentice_id',$a->id))
-<section class="panel" data-register-person><h2><a href="{{ route('training-journey72.show', $a) }}">{{ $a->first_name }} {{ $a->last_name }}</a></h2><p class="muted">{{ $a->reference }}</p><div class="form-grid"><div><label for="code-{{ $a->id }}">Attendance code</label><select id="code-{{ $a->id }}" name="marks[{{ $a->id }}][code]" @required($session->regular_week !== null)><option value="">Not marked</option>@foreach(\App\Support\AttendanceMath::CODES as $code=>$label)<option value="{{ $code }}" @selected(old('marks.'.$a->id.'.code',$m?->code)===$code)>{{ $label }}</option>@endforeach</select></div></div>@if(!$m)
+@php($progress = $memberProgress[$a->id] ?? ['tone' => 'grey', 'label' => 'Not assessed'])
+<section class="panel" data-register-person><h2><a href="{{ route('training-journey72.show', $a) }}">{{ $a->first_name }} {{ $a->last_name }}</a></h2><p class="muted">{{ $a->reference }}</p><p class="register120-progress"><span class="register120-dot register120-dot--{{ $progress['tone'] }}" aria-hidden="true"></span><span>Planned progress: {{ $progress['label'] }}</span></p><div class="form-grid"><div><label for="code-{{ $a->id }}">Attendance code</label><select id="code-{{ $a->id }}" name="marks[{{ $a->id }}][code]" @required($session->regular_week !== null)><option value="">Not marked</option>@foreach(\App\Support\AttendanceMath::CODES as $code=>$label)<option value="{{ $code }}" @selected(old('marks.'.$a->id.'.code',$m?->code)===$code)>{{ $label }}</option>@endforeach</select></div></div>@if(!$m)
 <label class="check" data-bulk-row hidden><input type="checkbox" data-bulk-select> Include {{ $a->first_name }} {{ $a->last_name }} in full-session attendance</label>
 @endif
 <button type="button" data-full-session hidden>Attended for the full session</button><p class="muted" data-full-session-status role="status"></p>@if($m)<p class="muted">Recorded: {{$m->arrival??'Time not set'}}–{{$m->departure??'Time not set'}} · OTJ {{$m->otj_confirmed?number_format($m->otj_minutes/60,2).' hours':'Not confirmed'}}</p>@endif
@@ -87,4 +90,5 @@
 <details class="panel"><summary>Register history</summary>@forelse(array_reverse($session->history??[]) as $h)<p>{{ $h['event'] === 'session_planned_subjects' ? 'Subjects planned' : $h['event'] }} · {{ $h['at'] }} · User {{ $h['by'] }}</p>@if($h['correction_reason']??$h['reason']??null)<p>{{ $h['correction_reason']??$h['reason'] }}</p>@endif
 @empty<p>No register changes recorded.</p>@endforelse</details>
 <script src="{{ asset('assets/routine-workflows.js') }}?v=104" defer></script>
+<script src="{{ asset('assets/register120.js') }}?v=120" defer></script>
 @endsection
