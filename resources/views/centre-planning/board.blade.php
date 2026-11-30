@@ -1,17 +1,45 @@
 @extends('layout')
 @section('title','Centre timetable')
 @section('content')
-<link rel="stylesheet" href="{{ asset('assets/centre-planning.css') }}?v=110">
+<link rel="stylesheet" href="{{ asset('assets/centre-planning.css') }}?v=120">
 <header class="page-heading">
-    <h1>{{ $safe_shared ? 'Staff timetable' : ($planner ? 'Centre timetable' : 'My timetable') }}</h1>
+    <div>
+        <h1>{{ $safe_shared ? 'Staff timetable' : ($planner ? 'Centre timetable' : 'My timetable') }}</h1>
+        <p class="timetable120-access">{{ $planner && !$safe_shared ? 'View and edit · '.($site ?: 'All centres') : 'View only · published sessions' }}</p>
+    </div>
     @if($planner && !$safe_shared)<a class="button primary" href="{{ route('centre-planning.form', ['date' => max($week, today()->toDateString())]) }}">Plan an activity</a>@endif
 </header>
 @php($currentWeek = \Carbon\CarbonImmutable::parse($week))
-<nav class="toolbar" aria-label="Timetable weeks">
-    <a class="button" href="{{ route('centre-planning.index', [...request()->except('week'), 'week' => $currentWeek->subWeek()->toDateString()]) }}">Previous week</a>
-    <a class="button" href="{{ route('centre-planning.index', [...request()->except('week'), 'week' => today()->startOfWeek()->toDateString()]) }}">This week</a>
-    <a class="button" href="{{ route('centre-planning.index', [...request()->except('week'), 'week' => $currentWeek->addWeek()->toDateString()]) }}">Next week</a>
-</nav>
+<section class="panel timetable120-toolbar" aria-label="Timetable week and quick filters">
+    <nav class="toolbar" aria-label="Timetable weeks">
+        <a class="button" href="{{ route('centre-planning.index', [...request()->except('week'), 'week' => $currentWeek->subWeek()->toDateString()]) }}">Previous week</a>
+        <strong class="timetable120-week-label">{{ $currentWeek->format('j M') }} – {{ \Carbon\CarbonImmutable::parse(end($dates))->format('j M Y') }}</strong>
+        <a class="button" href="{{ route('centre-planning.index', [...request()->except('week'), 'week' => today()->startOfWeek()->toDateString()]) }}">This week</a>
+        <a class="button" href="{{ route('centre-planning.index', [...request()->except('week'), 'week' => $currentWeek->addWeek()->toDateString()]) }}">Next week</a>
+    </nav>
+    @if($planner || $safe_shared)
+        <form method="get" class="toolbar timetable120-quick-filters" aria-label="Quick centre and resource filter">
+            <input type="hidden" name="scope" value="{{ $scope }}">
+            <input type="hidden" name="week" value="{{ $week }}">
+            <input type="hidden" name="mode" value="{{ $mode }}">
+            <input type="hidden" name="resource_mode" value="{{ $mode }}">
+            <input type="hidden" name="layout" value="{{ $day_cards ? 'day' : 'timeline' }}">
+            <label>Centre
+                <select name="site">
+                    <option value="">All centres</option>
+                    @foreach(['Doncaster','Sheffield'] as $v)<option value="{{ $v }}" @selected($site===$v)>{{ $v }}</option>@endforeach
+                </select>
+            </label>
+            <label>{{ $mode === 'staff' ? 'Tutor' : ucfirst($mode) }}
+                <select name="resource">
+                    <option value="">All {{ $mode === 'staff' ? 'tutors' : $mode.'s' }}</option>
+                    @foreach($options as $option)<option value="{{ $option['id'] }}" @selected($selected===$option['id'])>{{ $option['name'] }}</option>@endforeach
+                </select>
+            </label>
+            <button>Apply</button>
+        </form>
+    @endif
+</section>
 @if($planner || $safe_shared)
     <nav class="toolbar" aria-label="Timetable views">
         @foreach(['staff' => 'Staff', 'room' => 'Rooms', 'group' => 'Groups'] as $key => $label)
@@ -46,6 +74,31 @@
 @foreach($cell['positions'] as $item)<div @if($planner&&!$safe_shared&&$item['plan_id']&&!$item['stale']&&\App\Support\AnnualTimetable::shortcut(auth()->user(),$item['plan_id']))data-move-workload="{{ $item['plan_id'] }}"@endif class="planning-card planning-{{ str_replace(' ','-',strtolower($item['kind'])) }} {{ $item['stale']?'planning-stale':'' }}" style="top:{{ $item['top'] }}%;height:{{ $item['height'] }}%;left:{{ $item['left'] }}%;width:{{ $item['width'] }}%" title="{{ $item['start_time'] }}–{{ $item['end_time'] }} {{ $item['kind'] }} · {{ $item['title'] }} · {{ $item['site'] }}" aria-label="{{ $item['start_time'] }}–{{ $item['end_time'] }} {{ $item['kind'] }} {{ $item['title'] }} {{ $item['site'] }}"><strong>{{ $item['start_time'] }}–{{ $item['end_time'] }}</strong><br>{{ $item['kind'] }} · {{ $item['title'] }}@if($item['cover_current']??false)<br><strong>Cover: {{ $item['staff_name'] }}</strong>@endif<br>@if($item['group_context'])<strong>{{ $item['group_context']['name'] }}</strong><br>{{ $item['room_name']??'Room not recorded' }}<br>{{ $item['group_context']['count']??'Unknown' }} currently allocated · planned {{ $item['headcount']??'Unknown' }}<br>{{ $item['group_context']['start_label'] }}: {{ $item['group_context']['start']??'Unknown' }}@if($item['group_context']['programme'])<br>{{ $item['group_context']['programme'] }}@endif @if($item['group_context']['notes'])<details><summary>Shared planning note</summary><p>{{ $item['group_context']['notes'] }}</p></details>@endif @if(!$item['group_context']['brief_current'])<br>Shared note source needs checking @endif<br>@endif<small>{{ $item['site'] }} {{ $item['external']?'· existing source':'' }} {{ $item['stale']?'· source needs check':'' }}</small>@include('centre-planning.register-action', ['compactRegisterAction' => true])</div>@endforeach
 </div></td>@endforeach</tr>@endforeach
 </tbody></table></div>@if(!$resources)<p>No matching resources. Select another view/filter.</p>@endif
+<section class="panel timetable120-mobile-days" aria-label="Timetable by day">
+    @foreach($dates as $date)
+        @php($dayItems = array_values(array_filter($rows, fn ($item) => $item['work_date'] === $date)))
+        <div class="timetable120-day">
+            <h2>{{ \Carbon\Carbon::parse($date)->format('l j M') }}</h2>
+            @forelse($dayItems as $item)
+                <article class="timetable120-session timetable120-session--{{ str_replace(' ', '-', strtolower($item['kind'])) }}">
+                    <p><strong>{{ $item['kind'] }} · {{ $item['title'] }}</strong></p>
+                    <p class="muted">{{ $item['start_time'] }}–{{ $item['end_time'] }} · {{ $item['staff_name'] }} · {{ $item['site'] }}@if($item['room_id']) · {{ $item['room_name'] }}@endif</p>
+                    @if($item['group_context'])
+                        <p class="muted">{{ $item['group_context']['count'] ?? 'Unknown' }} allocated · {{ $item['group_context']['start_label'] }}: {{ $item['group_context']['start'] ?? 'Unknown' }}</p>
+                    @endif
+                    <div class="toolbar">
+                        @include('centre-planning.register-action', ['compactRegisterAction' => false])
+                        @if($planner && $item['plan_id'])
+                            <a class="button" href="{{ route('centre-planning.show', $item['plan_id']) }}">Open series</a>
+                        @endif
+                    </div>
+                </article>
+            @empty
+                <p class="muted">No sessions</p>
+            @endforelse
+        </div>
+    @endforeach
+</section>
 <h2 id="timetable-list">Accessible item list</h2><p>Use this list for complete details, short appointments, printing or a small screen. Overlaps remain separate in the grid.</p>@forelse($rows as $item)<section class="panel"><p><strong>{{ $item['work_date'] }} {{ $item['start_time'] }}–{{ $item['end_time'] }} · {{ $item['kind'] }}</strong> · {{ $item['title'] }} · {{ $item['site'] }} · {{ $item['staff_name'] }} @if($item['room_id']) · {{ $item['room_name'] }}@endif @if($item['group_id']) · {{ $item['group_name'] }}@endif</p>@include('centre-planning.register-action', ['compactRegisterAction' => false])
 @if($planner&&$item['plan_id'])<a href="{{ route('centre-planning.show',$item['plan_id']) }}">Open planning series</a>@if(\App\Support\AnnualTimetable::shortcut(auth()->user(),$item['plan_id'])) · <a class="button" href="{{ route('annual.move',$item['plan_id']) }}">Move workload</a>@endif @endif @if($item['group_context'])<p>{{ $item['group_context']['count'] }} currently allocated · {{ $item['group_context']['start_label'] }}: {{ $item['group_context']['start']??'Unknown' }}</p>@if($item['group_context']['notes'])<p>Current shared planning note: {{ $item['group_context']['notes'] }}</p>@endif @endif @if($item['cover_current']??false)<p>Checked planning cover. Permanent group Tutor and actual register permissions remain unchanged.</p>@endif @if($item['stale'])<p role="alert">Source changed; reservation retained until explicitly reconciled.</p>@endif</section>@empty<p>No published items in this selection. Working time may still be unknown.</p>@endforelse
 @endsection
