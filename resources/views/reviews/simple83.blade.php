@@ -43,6 +43,9 @@ $ctx = $snapshot['employer_context'] ?? \App\Support\ReviewProgress121::employer
     @endif
     @if($review->exists)<p class="muted">Version {{ $review->version }} · {{ $signedConfirmed ? 'Checked signed evidence retained' : 'Not a completed review' }}</p>@endif
 </section>
+@if($gatewaySummary)
+    @include('reviews.gateway-preparation')
+@endif
 @include('reviews.simple83-content', ['forParticipant' => false])
 
 @if(collect($f)->only(['previousNotes','sharedSupport'])->filter(fn($value)=>filled($value))->isNotEmpty())<details class="panel no-print"><summary>Additional recorded notes</summary>@foreach(['previousNotes'=>'Previous action notes','sharedSupport'=>'Restricted proposed support summary'] as $key=>$label)@if(filled($f[$key]??null))<h3>{{$label}}</h3><p class="recorded-answer">{{$f[$key]}}</p>@endif @endforeach</details>@endif

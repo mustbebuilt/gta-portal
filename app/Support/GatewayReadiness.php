@@ -169,6 +169,7 @@ class GatewayReadiness
             $detail = 'Staff evidence check not yet recorded.';
             $ref = null;
             $note = null;
+            $subject = null;
             $check = $checks->get($item['key']);
             if ($item['kind'] === 'taskset') {
                 $taskset = self::taskset($a);
@@ -176,6 +177,7 @@ class GatewayReadiness
                 $detail = $taskset['detail'];
             } elseif ($item['kind'] === 'qualification') {
                 $q = Qualification::whereKey($item['record_id'])->where('apprentice_id', $a->id)->first();
+                $subject = in_array($q?->subject, ['maths', 'english'], true) ? $q->subject : null;
                 $state = $q && $q->achieved() && $q->achievement_date && ! $q->achievement_date->gt(today()) ? 'Met' : ($q ? 'Missing' : 'Unknown');
                 $detail = $q ? $q->title.' — '.$q->status.'; evidence/required exemption criteria are separate checks.' : 'Qualification source missing.';
             } elseif ($check) {
@@ -191,7 +193,7 @@ class GatewayReadiness
             $url = match ($item['category']) {
                 'qualifications' => route('em.index', $a),'otj' => route('otj.show', $a),'approvals' => route('gateway.show', $a).'#gateway-checks',default => route('learning.index', $a)
             };
-            $rows[] = ['criterion' => $item, 'state' => $state, 'detail' => $detail, 'evidence_reference' => $ref, 'note' => $note, 'check' => $check, 'url' => $url];
+            $rows[] = ['criterion' => $item, 'state' => $state, 'detail' => $detail, 'evidence_reference' => $ref, 'note' => $note, 'check' => $check, 'url' => $url, 'qualification_subject' => $subject];
         }
         $met = count(array_filter($rows, fn ($x) => $x['state'] === 'Met'));
         $all = $rows && $met === count($rows);

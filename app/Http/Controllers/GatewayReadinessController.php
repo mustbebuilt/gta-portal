@@ -4,8 +4,10 @@ namespace App\Http\Controllers;
 
 use App\Models\Apprentice;
 use App\Models\GatewayReadinessPlan;
+use App\Models\ProgressReviewDraft;
 use App\Models\Qualification;
 use App\Support\GatewayReadiness;
+use App\Support\GatewaySummary;
 use App\Support\LearningAccess;
 use App\Support\PortalPdf;
 use Illuminate\Http\Request;
@@ -49,8 +51,14 @@ class GatewayReadinessController extends Controller
         abort_unless(GatewayReadiness::allowed($r->user(), $apprentice), 403);
         $staff = GatewayReadiness::staff($r->user(), $apprentice);
 
-        $position=GatewayReadiness::position($apprentice);
-        return response()->view('gateway.show', ['apprentice' => $apprentice, 'staff' => $staff, 'position' => $position,'gatewaySummary'=>\App\Support\GatewaySummary::for($r->user(),$apprentice,$position), 'plans' => $staff ? GatewayReadinessPlan::where('apprentice_id', $apprentice->id)->orderByDesc('id')->get() : collect(), 'qualifications' => $staff ? Qualification::where('apprentice_id', $apprentice->id)->orderBy('id')->get(['id', 'title']) : collect()])->header('Cache-Control', 'no-store, private');
+        $position = GatewayReadiness::position($apprentice);
+        $latestReview = $staff
+            ? ProgressReviewDraft::where('apprentice_id', $apprentice->id)->latest('updated_at')->latest('id')->first(['id'])
+            : null;
+        $reviewUrl = $staff
+            ? ($latestReview ? route('reviews.edit', [$apprentice, $latestReview]) : route('reviews.create', $apprentice))
+            : null;
+        return response()->view('gateway.show', ['apprentice' => $apprentice, 'staff' => $staff, 'position' => $position,'gatewaySummary' => GatewaySummary::for($r->user(), $apprentice, $position), 'reviewUrl' => $reviewUrl, 'hasReview' => $latestReview !== null, 'plans' => $staff ? GatewayReadinessPlan::where('apprentice_id', $apprentice->id)->orderByDesc('id')->get() : collect(), 'qualifications' => $staff ? Qualification::where('apprentice_id', $apprentice->id)->orderBy('id')->get(['id', 'title']) : collect()])->header('Cache-Control', 'no-store, private');
     }
 
     public function prepare(Request $r, Apprentice $apprentice)

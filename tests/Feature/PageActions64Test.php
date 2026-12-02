@@ -66,9 +66,7 @@ class PageActions64Test extends TestCase
     public function test_reference_preview_export_uses_only_disposable_test_data(): void
     {
         $dir = getenv('GTA_PREVIEW64_DIR');
-        if (! $dir) {
-            $this->markTestSkipped('Preview export requested separately.');
-        }if (! is_dir($dir)) {
+        if ($dir && ! is_dir($dir)) {
             mkdir($dir, 0700, true);
         }
         fake()->seed(6400);
@@ -84,8 +82,10 @@ class PageActions64Test extends TestCase
             LearningTask::factory()->create(['apprentice_id' => $a->id, 'reference' => 'PREVIEW64-'.$i, 'title' => 'Fictional task '.$i.' – inspect and record workplace findings with supporting evidence', 'block' => (int) ceil($i / 5)]);
         }
         foreach ([['admin-profile', $admin, route('apprentices.show', $a)], ['tutor-profile', $tutor, route('apprentices.show', $a)], ['apprentice-profile', $learner, route('apprentices.show', $a)], ['apprentice-home', $learner, '/my-next-step'], ['tutor-tasks', $tutor, route('learning.index', $a)], ['admin-list', $admin, '/apprentices'], ['admin-form', $admin, route('apprentices.edit', $a)]] as [$name,$u,$url]) {
-            $html = $this->actingAs($u)->get($url)->assertOk()->getContent();
-            file_put_contents($dir.'/'.$name.'.html', $html);
+            $html = $this->actingAs($u)->get($url)->assertOk()->assertSee('<main', false)->getContent();
+            if ($dir) {
+                file_put_contents($dir.'/'.$name.'.html', $html);
+            }
         }
         $contact = User::factory()->create(['role' => 'employer', 'name' => 'Fictional Employer']);
         $e = Employer::factory()->create();
@@ -96,7 +96,11 @@ class PageActions64Test extends TestCase
         EmployerActions::publish($admin, $admin->auth_version, $a, ['request_token' => (string) Str::uuid(), 'grant_id' => $g->id, 'kind' => 'target', 'source_id' => $target->id, 'title' => 'Fictional workplace target', 'detail' => 'Confirm the agreed workplace action', 'due_date' => today()->addDays(7)->toDateString()]);
         $f = $this->f();
         $this->granted($f);
-        file_put_contents($dir.'/manager-home.html', $this->actingAs($f['manager'])->get('/centre-oversight')->assertOk()->getContent());
-        file_put_contents($dir.'/employer-home.html', $this->actingAs($contact)->get(route('employer-actions.index'))->assertOk()->getContent());
+        $managerHome = $this->actingAs($f['manager'])->get('/centre-oversight')->assertOk()->assertSee('<main', false)->getContent();
+        $employerHome = $this->actingAs($contact)->get(route('employer-actions.index'))->assertOk()->assertSee('<main', false)->getContent();
+        if ($dir) {
+            file_put_contents($dir.'/manager-home.html', $managerHome);
+            file_put_contents($dir.'/employer-home.html', $employerHome);
+        }
     }
 }

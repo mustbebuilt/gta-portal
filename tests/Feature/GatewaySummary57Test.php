@@ -8,9 +8,11 @@ use App\Models\EmployerApprenticeGrant;
 use App\Models\EmployerPortalAction;
 use App\Models\ExtraTraining;
 use App\Models\GatewayReadinessPlan;
+use App\Models\LearningTask;
 use App\Models\Programme;
 use App\Models\ProgrammeOutcome;
 use App\Models\ProgressReviewDraft;
+use App\Models\Qualification;
 use App\Models\SmartAction;
 use App\Models\User;
 use App\Support\EmployerActions;
@@ -109,6 +111,74 @@ class GatewaySummary57Test extends TestCase
         return [$admin, $t, $a, $u, $p->fresh()];
     }
 
+    public function test_review_handoff_uses_current_gateway_sources_and_preserves_the_formal_decision(): void
+    {
+        [$admin, $tutor, $apprentice] = $this->fixture();
+        $mentor = User::factory()->create(['role' => 'mentor']);
+        $apprentice->update(['mentor_id' => $mentor->id]);
+        $learner = $this->learner($apprentice);
+        $review = ProgressReviewDraft::factory()->create([
+            'apprentice_id' => $apprentice->id,
+            'state' => 'Draft',
+            'fields' => ['format83' => 'simple83'],
+        ]);
+        $reviewUrl = route('reviews.edit', [$apprentice, $review]);
+        $gateway = route('gateway.show', $apprentice);
+        $this->actingAs($tutor)->get($reviewUrl)->assertOk()->assertSee('arrange independent approval');
+        $this->get($gateway)->assertOk()->assertSee($reviewUrl)->assertSee('Open latest Progress Review');
+        $this->actingAs($mentor)->get($reviewUrl)->assertOk()->assertDontSee('id="review-gateway-heading"', false);
+        $this->get($gateway)->assertForbidden();
+
+        $qualification = Qualification::factory()->create(['apprentice_id' => $apprentice->id]);
+        $this->actingAs($admin)->post(route('learning.allocate', $apprentice), ['confirmed' => 1])
+            ->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame(50, LearningTask::where('apprentice_id', $apprentice->id)->update(['status' => 'Approved']));
+        $criteria = $this->criteria();
+        $criteria[0] = [...$criteria[0], 'label' => 'Training tasks approved', 'kind' => 'taskset'];
+        $criteria[1] = [...$criteria[1], 'label' => 'Recorded Maths qualification', 'kind' => 'qualification',
+            'qualification_id' => $qualification->id];
+        $plan = GatewayReadiness::prepare($tutor, $tutor->auth_version, $apprentice, [
+            'cohort' => 'Fictional Autocare cohort',
+            'source_reference' => 'Fictional criteria for testing',
+            'criteria' => $criteria,
+        ]);
+        $this->approve($admin, $plan);
+        $plan->refresh();
+        $source = route('em.index', ['apprentice' => $apprentice, 'subject' => 'maths']);
+        $beforeReview = $review->fresh()->getAttributes();
+        $this->actingAs($tutor)->get($reviewUrl)->assertOk()
+            ->assertSee('1 of 6 configured checks met')
+            ->assertSeeInOrder(['Recorded Maths qualification', 'Maths tutor', 'Open qualification results'])
+            ->assertSee($source.'#qualification-'.$qualification->id, false);
+        $this->get($source)->assertOk()->assertSee('id="qualification-'.$qualification->id.'"', false);
+        $this->get($gateway)->assertOk()
+            ->assertSee(route('reviews.ksb.index', $apprentice))->assertSee(route('otj.show', $apprentice));
+        $this->get(route('reviews.ksb.index', $apprentice))->assertOk();
+        $this->get(route('otj.show', $apprentice))->assertOk();
+        $this->get(route('gateway.index', ['view' => 'remaining']))->assertOk()->assertSee($apprentice->reference);
+        $this->actingAs($learner)->get($gateway)->assertOk()->assertDontSee($reviewUrl)->assertDontSee(route('reviews.ksb.index', $apprentice));
+        $this->get($reviewUrl)->assertForbidden();
+
+        $this->actingAs($admin)->put(route('qualifications.update', [$apprentice, $qualification]), [
+            'version' => $qualification->version, 'subject' => 'maths', 'type' => 'Functional Skills',
+            'title' => $qualification->title, 'level' => $qualification->level,
+            'status' => 'Achieved', 'start_date' => '2026-11-01', 'achievement_date' => today()->toDateString(),
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $this->actingAs($tutor)->get($reviewUrl)->assertOk()
+            ->assertSee('2 of 6 configured checks met')->assertDontSee('Recorded Maths qualification');
+        foreach (range(3, 6) as $number) {
+            $this->post(route('gateway.check', $plan), [
+                ...$this->checkData($plan, 'c'.$number), 'note' => 'Fictional detail retained at source',
+            ])->assertRedirect()->assertSessionHasNoErrors();
+        }
+        $this->get($reviewUrl)->assertOk()->assertSee('6 of 6 configured checks met')
+            ->assertSee('The formal Gateway decision is still due.')
+            ->assertDontSee('Fictional detail retained at source');
+        $this->get(route('gateway.index', ['view' => 'configured-met']))->assertOk()->assertSee($apprentice->reference);
+        $this->assertSame($beforeReview, $review->fresh()->getAttributes());
+        $this->assertSame('Active', ProgrammeOutcome::where('apprentice_id', $apprentice->id)->sole()->context['status']);
+    }
+
     public function test_missing_criteria_never_become_zero_of_zero_complete(): void
     {
         [$admin,$t,$a] = $this->fixture();
@@ -171,9 +241,34 @@ class GatewaySummary57Test extends TestCase
     public function test_source_drift_withholds_stale_criteria(): void
     {
         [$admin,$t,$a,$u,$p] = $this->approved();
+        $review = ProgressReviewDraft::factory()->create(['apprentice_id' => $a->id, 'state' => 'Draft']);
+        $reviewUrl = route('reviews.edit', [$a, $review]);
+        $this->actingAs($t)->get($reviewUrl)->assertOk()->assertSee('0 of 6 configured checks met');
+
         $a->update(['start_date' => today()->subDays(90)]);
+
+        $this->get($reviewUrl)->assertOk()->assertSee('arrange independent approval')
+            ->assertDontSee('0 of 6 configured checks met')->assertDontSee($p->criteria[0]['label']);
         $this->assertFalse(GatewaySummary::for($u, $a)['current']);
         $this->actingAs($u)->get(route('experience.home'))->assertOk()->assertSee('not assessed here yet');
+    }
+
+    public function test_review_awaiting_signatures_excludes_live_gateway_information(): void
+    {
+        [, $tutor, $apprentice, , $plan] = $this->approved();
+        $review = ProgressReviewDraft::factory()->create([
+            'apprentice_id' => $apprentice->id,
+            'state' => 'Ready for signatures',
+            'fields' => ['format83' => 'simple83'],
+        ]);
+        $original = $review->fresh()->getAttributes();
+        GatewayReadiness::check($tutor, $tutor->auth_version, $plan, $this->checkData($plan));
+
+        $this->actingAs($tutor)->get(route('gateway.show', $apprentice))->assertOk()
+            ->assertSee('1 of 6 configured checks met');
+        $this->get(route('reviews.edit', [$apprentice, $review]))->assertOk()
+            ->assertDontSee('id="review-gateway-heading"', false)->assertDontSee($plan->criteria[0]['label']);
+        $this->assertSame($original, $review->fresh()->getAttributes());
     }
 
     public function test_withdrawn_criteria_are_not_presented_as_current(): void

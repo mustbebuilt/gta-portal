@@ -10,6 +10,8 @@ use App\Models\Qualification;
 use App\Models\SmartAction;
 use App\Models\TrainingSession;
 use App\Models\TrainingTopic;
+use App\Support\GatewayReadiness;
+use App\Support\GatewaySummary;
 use App\Support\LearningAccess as Access;
 use App\Support\PortalPdf;
 use App\Support\DeliveryPlan;
@@ -109,7 +111,11 @@ class ProgressReviewController extends Controller
                 $period['reviewDate'] ?? null
             )
             : [];
-        return view($simple83?'reviews.simple83':'reviews.form', ['appointment' => $appointment, 'signing' => $signing, 'recordedFacts' => $recordedFacts, 'periodPreview' => $period, 'factsHash' => $frozen ? null : \App\Support\ReviewSnapshot::factsHash($snapshot), 'automatedDefaults'=>$defaults,'preparation'=>($review?->exists&&$review->state==='Draft')?\App\Support\ReviewPreparation::inspect([...($review->fields??[]),'format83'=>'simple83'],$review->source_snapshot??[],DeliveryPlan::approved($apprentice)):null,'signedConfirmed'=>$signedConfirmed,'hasSignedSource'=>$signedRecords->isNotEmpty(),'apprentice' => $apprentice, 'review' => $review ?? new ProgressReviewDraft, 'snapshot' => $snapshot, 'actions' => $actions, 'suggestedTaskTargets' => $suggestedTaskTargets, 'existing' => ProgressReviewDraft::where('apprentice_id', $apprentice->id)->orderByDesc('updated_at')->get()]);
+        $gatewaySummary = ! $frozen && GatewayReadiness::staff($r->user(), $apprentice)
+            ? GatewaySummary::for($r->user(), $apprentice, includeSources: true)
+            : null;
+
+        return view($simple83?'reviews.simple83':'reviews.form', ['gatewaySummary' => $gatewaySummary, 'appointment' => $appointment, 'signing' => $signing, 'recordedFacts' => $recordedFacts, 'periodPreview' => $period, 'factsHash' => $frozen ? null : \App\Support\ReviewSnapshot::factsHash($snapshot), 'automatedDefaults'=>$defaults,'preparation'=>($review?->exists&&$review->state==='Draft')?\App\Support\ReviewPreparation::inspect([...($review->fields??[]),'format83'=>'simple83'],$review->source_snapshot??[],DeliveryPlan::approved($apprentice)):null,'signedConfirmed'=>$signedConfirmed,'hasSignedSource'=>$signedRecords->isNotEmpty(),'apprentice' => $apprentice, 'review' => $review ?? new ProgressReviewDraft, 'snapshot' => $snapshot, 'actions' => $actions, 'suggestedTaskTargets' => $suggestedTaskTargets, 'existing' => ProgressReviewDraft::where('apprentice_id', $apprentice->id)->orderByDesc('updated_at')->get()]);
     }
 
     public function pdf(Request $r, Apprentice $apprentice, ProgressReviewDraft $review): Response

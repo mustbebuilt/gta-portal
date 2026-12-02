@@ -211,23 +211,30 @@ class ProgressDashboard66Test extends TestCase
         $this->actingAs($staff[0])->get('/progress-dashboard/export/json')->assertOk()->assertJsonPath('record_count', 5)->assertJsonPath('totals.allocated', 25)->assertJsonPath('totals.approved', 15);
     }
 
-    public function test_export_preview_pages_when_explicitly_requested(): void
+    public function test_fictional_dashboard_previews_and_exports_render_for_each_role(): void
     {
         $dir = getenv('GTA_PREVIEW66_DIR');
-        if (! $dir) {
-            $this->markTestSkipped('Optional fictional preview export.');
-        }if (! is_dir($dir)) {
+        if ($dir && ! is_dir($dir)) {
             mkdir($dir, 0700, true);
-        }$u = $this->u();
+        }
+        $u = $this->u();
         foreach (D::ROLES as $role) {
-            $html = $this->actingAs($u)->get('/progress-dashboard/demo/'.$role)->assertOk()->getContent();
-            file_put_contents($dir.'/'.$role.'.html', $html);
-            foreach (['json', 'csv'] as $fmt) {
-                file_put_contents($dir.'/'.$role.'.'.$fmt, $this->get('/progress-dashboard/demo/'.$role.'/export/'.$fmt)->assertOk()->getContent());
+            $previewUrl = '/progress-dashboard/demo/'.$role;
+            $html = $this->actingAs($u)->get($previewUrl)->assertOk()->getContent();
+            $json = $this->get($previewUrl.'/export/json')->assertOk()->getContent();
+            $csv = $this->get($previewUrl.'/export/csv')->assertOk()->getContent();
+            if ($dir) {
+                file_put_contents($dir.'/'.$role.'.html', $html);
+                file_put_contents($dir.'/'.$role.'.json', $json);
+                file_put_contents($dir.'/'.$role.'.csv', $csv);
             }
-        }for ($i = 1; $i <= 10; $i++) {
+        }
+        for ($i = 1; $i <= 10; $i++) {
             $id = 'DEMO-'.str_pad((string) $i, 2, '0', STR_PAD_LEFT);
-            file_put_contents($dir.'/apprentice-'.$id.'.html', $this->get('/progress-dashboard/demo/apprentice?apprentice='.$id)->assertOk()->getContent());
+            $html = $this->get('/progress-dashboard/demo/apprentice?apprentice='.$id)->assertOk()->getContent();
+            if ($dir) {
+                file_put_contents($dir.'/apprentice-'.$id.'.html', $html);
+            }
         }
     }
 
