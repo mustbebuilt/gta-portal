@@ -90,3 +90,12 @@ body.theme117.signin-page .signin-form :is(h2,p,label){color:var(--text)}
 @media print{html[data-theme],body.theme117{color-scheme:light;--text:#172b41;--muted:#45586d;--panel:#fff;--bg:#fff;--line:#ccd6e2;--accent:#145bbd;background:#fff;color:#172b41}.theme117 .shell{display:block}.theme117 :is(.sidebar,.topbar,.test-notice,.navigation-shortcuts,.navigation-more){display:none!important}.theme117 main{max-width:none;padding:0}.theme117 .panel{box-shadow:none;border-radius:0}.theme117 .table-scroll{overflow:visible;border:0}.theme117 .table-scroll table{min-width:0}.theme117 :is(th,td){padding:7px}.theme117 tbody tr:hover{background:transparent}}
 
 .theme117.theme117-error main{max-width:680px;margin:8vh auto;padding:28px}.theme117.theme117-error a{display:inline-block;margin:6px 12px 6px 0}
+.theme117 nav[aria-label="Close-down stages"] ol.toolbar{list-style:none;margin:0;padding:0;gap:10px 14px;counter-reset:close-down-stage}
+.theme117 nav[aria-label="Close-down stages"] ol.toolbar li{counter-increment:close-down-stage;display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:6px;border:1px solid var(--line);background:var(--panel);color:var(--text)}
+.theme117 nav[aria-label="Close-down stages"] ol.toolbar li::before{content:counter(close-down-stage) ".";font-weight:700;color:var(--muted)}
+.theme117 nav[aria-label="Close-down stages"] ol.toolbar li[aria-current="step"]{background:var(--accent);border-color:var(--accent);color:#fff}
+.theme117 nav[aria-label="Close-down stages"] ol.toolbar li[aria-current="step"]::before,.theme117 nav[aria-label="Close-down stages"] ol.toolbar li[aria-current="step"] strong{color:#fff}
+.theme117 nav[aria-label="Setup steps"]{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}
+.theme117 nav[aria-label="Setup steps"] a{display:inline-flex;align-items:center;padding:8px 13px;border-radius:6px;border:1px solid var(--line);background:var(--panel);color:var(--text);text-decoration:none;font-size:.875rem;font-weight:600}
+.theme117 nav[aria-label="Setup steps"] a:hover{background:var(--soft);color:var(--accent);border-color:var(--accent)}
+.theme117 nav[aria-label="Setup steps"] a[aria-current="step"]{background:var(--accent);border-color:var(--accent);color:#fff}
