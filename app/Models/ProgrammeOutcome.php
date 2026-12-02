@@ -21,6 +21,12 @@ class ProgrammeOutcome extends Model
         return $query->whereNotNull('context->epa_closure->archived_at');
     }
 
+    public function scopeClosed(Builder $query): Builder
+    {
+        return $query->where(fn (Builder $q) => $q->whereNotNull('context->epa_closure->closed_at')
+            ->orWhereNotNull('context->epa_closure->archived_at'));
+    }
+
     protected function casts(): array
     {
         return ['context' => 'array', 'history' => 'array', 'version' => 'integer'];

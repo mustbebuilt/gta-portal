@@ -13,6 +13,7 @@
 @if(\App\Support\LearningAccess::manager(auth()->user()) || \App\Support\StaffDuties::assigned(auth()->user(),$apprentice,'careers_adviser') || \App\Support\LearningAccess::learner(auth()->user(),$apprentice))<li><a href="{{ route('careers.index',$apprentice) }}">Careers</a></li>@endif
 @if(\App\Support\ReviewAppointments::staff(auth()->user(),$apprentice))<li><a href="{{ route('review-appointments.form',$apprentice) }}">Book review appointment</a></li>@endif
 @if(\App\Support\EmployerActions::staff(auth()->user(),$apprentice))<li><a href="{{ route('employer-actions.staff',$apprentice) }}">Employer requests and replies</a></li>@endif
+@if($apprentice->programme_id && \App\Support\LearningAccess::tutor(auth()->user(), $apprentice))<li><a href="{{ route('apprentices.close-down', $apprentice) }}">Apprentice Close-down</a></li>@endif
 @if(auth()->user()->role==='apprentice')<li><a href="{{ route('alerts.index') }}">Change my alert preferences</a></li>@endif
 </ul></section>
 @if(\App\Support\LearningAccess::manager(auth()->user()))<section><h2>Administration</h2><ul>

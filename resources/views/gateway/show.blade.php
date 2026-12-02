@@ -6,6 +6,9 @@
     <p><a href="{{ $reviewUrl }}">{{ $hasReview ? 'Open latest Progress Review' : 'Open Progress Review draft' }}</a></p>
 @endif
 @include('gateway.summary')
+@if($staff && $apprentice->programme_id)
+    <p><a class="button" href="{{ route('apprentices.close-down', $apprentice) }}">Open Close-down</a></p>
+@endif
 @if($position['current'])<section class="panel"><h2>Approved criteria</h2><p>Cohort: {{ $position['plan']->cohort }}</p><p class="recorded-answer">Source: {{ $position['plan']->source_reference }}</p></section><div id="gateway-checks">@foreach($position['rows'] as $row)<section class="panel" id="gateway-criterion-{{ $row['criterion']['key'] }}" tabindex="-1"><h2>{{ $row['criterion']['label'] }}</h2><p>{{ \App\Support\GatewayReadiness::CATEGORIES[$row['criterion']['category']] }} · <strong>{{ $row['state'] }}</strong></p><p>{{ $row['detail'] }}</p>@if($row['evidence_reference'])<p class="recorded-answer">{{ $row['evidence_reference'] }}</p><p class="recorded-answer">{{ $row['note'] }}</p>@endif
 @if($staff)
     @php

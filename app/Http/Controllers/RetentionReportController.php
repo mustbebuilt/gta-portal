@@ -123,7 +123,7 @@ class RetentionReportController extends Controller
                     }
                 }
             }
-            $retainedKeys = ['epa_attempts', 'epa_closure', 'maths', 'english'];
+            $retainedKeys = ['epa_attempts', 'epa_closure', 'close_down', 'maths', 'english'];
             if ($ended && ($existing['endDate'] ?? null) === $v['endDate']) {
                 $retainedKeys[] = 'exitEmployment';
             }
@@ -296,7 +296,8 @@ class RetentionReportController extends Controller
                 'withdrawal_timing' => RetentionAnalysis::withdrawalTiming($a, $c),
                 'achievement_date' => $achievementDate,
                 'epa_grade' => $achievementDate ? ($c['epa_closure']['grade'] ?? null) : null,
-                'epa_attempt' => $achievementDate ? ($c['epa_closure']['attempt'] ?? null) : null,
+                'epa_attempt' => $c['epa_closure']['attempt'] ?? null,
+                'epa_archived' => filled($c['epa_closure']['archived_at'] ?? null),
             ];
         }
         $comparisonRows = $byEmployer ? array_map(fn ($row) => array_replace($row, [

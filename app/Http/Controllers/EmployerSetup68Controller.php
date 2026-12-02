@@ -24,7 +24,7 @@ class EmployerSetup68Controller extends Controller
             'apprentice' => ['nullable', 'integer', 'min:1', 'required_with:link_selection'],
         ]);
         $person = isset($input['apprentice'])
-            ? Apprentice::visibleTo($request->user())->whereNotIn('id', ProgrammeOutcome::archived()->select('apprentice_id'))->findOrFail($input['apprentice'])
+            ? Apprentice::visibleTo($request->user())->whereNotIn('id', ProgrammeOutcome::closed()->select('apprentice_id'))->findOrFail($input['apprentice'])
             : null;
         $search = trim($input['search'] ?? '');
         $matches = $search === '' ? collect() : Employer::where(fn ($query) => $query
@@ -32,7 +32,7 @@ class EmployerSetup68Controller extends Controller
             ->orWhereRaw('UPPER(reference)=?', [strtoupper($search)]))->limit(20)->get();
         $employer = isset($input['link']) ? Employer::where('active', true)->findOrFail($input['link']) : null;
         $people = $employer ? Apprentice::visibleTo($request->user())
-            ->whereNotIn('id', ProgrammeOutcome::archived()->select('apprentice_id')) : null;
+            ->whereNotIn('id', ProgrammeOutcome::closed()->select('apprentice_id')) : null;
 
         if ($employer && $person) {
             return to_route('apprentices.edit', ['apprentice'=>$person, 'link_employer'=>$employer->id]);
@@ -70,7 +70,7 @@ class EmployerSetup68Controller extends Controller
         DB::transaction(function () use ($request, $apprentice, $input): void {
             $profile = Apprentice::whereKey($apprentice->id)->lockForUpdate()->firstOrFail();
             $actor = EmployerActions::actor($request->user(), (int) $request->session()->get('auth_version'), $profile, true);
-            abort_if(ProgrammeOutcome::archived()->where('apprentice_id', $profile->id)->exists(), 404);
+            abort_if(ProgrammeOutcome::closed()->where('apprentice_id', $profile->id)->exists(), 404);
             if ($profile->version !== (int) $input['version']) {
                 throw ValidationException::withMessages(['version' => 'The apprentice record changed. Reopen the employer change before saving.']);
             }
@@ -107,7 +107,7 @@ class EmployerSetup68Controller extends Controller
     {
         $v = $r->validate(['token'=>['required','uuid'],'data'=>['required','array'],'apprentice'=>['nullable','integer']]);
         $person = isset($v['apprentice']) ? Apprentice::visibleTo($r->user())
-            ->whereNotIn('id', ProgrammeOutcome::archived()->select('apprentice_id'))->findOrFail($v['apprentice']) : null;
+            ->whereNotIn('id', ProgrammeOutcome::closed()->select('apprentice_id'))->findOrFail($v['apprentice']) : null;
         $e = EmployerWorkflow68::create($r->user(), (int) $r->session()->get('auth_version'), $v['token'], $v['data']);
 
         if ($person) {

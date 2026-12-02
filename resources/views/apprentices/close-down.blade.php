@@ -4,19 +4,19 @@
 <header class="page-heading">
     <div>
         <p class="eyebrow">{{ $apprentice->first_name }} {{ $apprentice->last_name }} · {{ $apprentice->reference }}</p>
-        <h1>Programme outcome</h1>
+        <h1>{{ $guided ? 'Apprentice Close-down' : 'Programme outcome' }}</h1>
         <p>{{ $apprentice->programmeLabel() ?? 'Programme not recorded' }}</p>
     </div>
     <div class="toolbar">
         <a class="button" href="{{ route('apprentices.show', $apprentice) }}">Apprentice record</a>
-        <a class="button" href="{{ route('apprentices.archive') }}">Apprentice archive</a>
+        @if($admin)<a class="button" href="{{ route('apprentices.archive') }}">Apprentice archive</a>@endif
     </div>
 </header>
 @include('learning.errors')
 
 @php
-    $canRecordLeaving = !$closure && !$endedWithoutAchievement && ($outcome?->context['status'] ?? null) !== 'Completed';
-    $canRecordEpa = !$closure && !$endedWithoutAchievement && $number;
+    $canRecordLeaving = $admin && !$closure && !$endedWithoutAchievement && ($outcome?->context['status'] ?? null) !== 'Completed';
+    $canRecordEpa = $admin && !$guided && !$closure && !$endedWithoutAchievement && $number;
 @endphp
 
 @if(\App\Support\LeaverDestinations::can(auth()->user(), $apprentice) && \App\Support\LeaverDestinations::anchor($apprentice, $outcome))
@@ -38,15 +38,15 @@
     @include('apprentices.record-leaving')
 @endif
 
-@if($closure)
+@if($closure && !$guided)
 <section class="panel">
     <h2>Completed and archived</h2>
     <p><strong>{{ $closure['grade'] }}</strong> on EPA attempt {{ $closure['attempt'] }}.</p>
     <p>Achievement date {{ $outcome->context['achievementDate'] }} · Actual programme end date {{ $outcome->context['endDate'] }}</p>
     <p>Employment at exit · {{ $exitEmployment }} · <a href="{{ route('retention.edit', $apprentice) }}">Update exit details</a></p>
-    @if(isset($closure['completion_pack']))
+    @if($admin && isset($closure['completion_pack']))
         <p><a href="{{ route('apprentices.close-down.completion-pack', $apprentice) }}">Download completion pack (PDF)</a></p>
-    @else
+    @elseif($admin)
         <p>Completion pack unavailable for this previous closure.</p>
     @endif
 </section>
@@ -125,8 +125,12 @@
     </form>
     <script src="{{ asset('assets/epa-close-down.js') }}" defer></script>
 </section>
-@elseif(!$closure && !$number && $entry !== 'leaving')
+@elseif(!$guided && !$closure && !$number && $entry !== 'leaving')
 <section class="panel"><p>All three EPA attempts have been recorded. The programme remains open.</p></section>
+@endif
+@if($guided && !$endedWithoutAchievement && ($entry !== 'leaving' || !$admin)
+    && (!in_array($outcome?->context['status'] ?? null, ['Completed', 'Break in learning'], true) || $closure))
+    @include('apprentices.close-down-steps')
 @endif
 @if($attempts)
 <details class="panel">

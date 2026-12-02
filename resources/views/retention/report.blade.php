@@ -137,7 +137,7 @@ Employer linked to the profile · {{ $row['linked_employer'] ?? 'Not recorded' }
 @if($row['achievement_date'])
 <p>Achievement date {{ $row['achievement_date'] }} · Grade {{ $row['epa_grade'] ?? 'Not recorded' }} · EPA attempt {{ $row['epa_attempt'] ?? 'Not recorded' }}
 @if($row['epa_attempt'])
-    · <a href="{{ route('apprentices.close-down', $row['apprentice']) }}">View archived completion</a>
+    · <a href="{{ route('apprentices.close-down', $row['apprentice']) }}">{{ $row['epa_archived'] ? 'View archived completion' : 'View completion awaiting archive' }}</a>
 @endif
 </p>
 @endif

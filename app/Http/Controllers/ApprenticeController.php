@@ -35,7 +35,7 @@ class ApprenticeController extends Controller
         $filters = ApprenticeList::filters($request->query());
         $search = $filters['search'] ?? '';
         $scope = Apprentice::visibleTo($request->user())
-            ->whereNotIn('id', \App\Models\ProgrammeOutcome::archived()->select('apprentice_id'));
+            ->whereNotIn('id', \App\Models\ProgrammeOutcome::closed()->select('apprentice_id'));
 
         $options = [
             'group' => TutorGroup::whereIn('id', (clone $scope)->select('tutor_group_id'))->orderBy('name')->pluck('name', 'id'),
@@ -106,7 +106,7 @@ class ApprenticeController extends Controller
         $listOrigin = ApprenticeList::origin($request);
         $workContext = \App\Support\Workday83::returnParameters($request);
         $approvedPlan = \App\Support\DeliveryPlan::approved($apprentice);
-        $archived = \App\Models\ProgrammeOutcome::archived()->where('apprentice_id', $apprentice->id)->exists();
+        $archived = \App\Models\ProgrammeOutcome::closed()->where('apprentice_id', $apprentice->id)->exists();
         $monthly = LearningAccess::training($request->user(), $apprentice)
             ? MonthlyScorecard::where('apprentice_id', $apprentice->id)->whereNotNull('development')->orderByDesc('month')->first()
             : null;
@@ -136,7 +136,7 @@ class ApprenticeController extends Controller
         Gate::authorize('update', $apprentice);
 
         if ($request->filled('link_employer')) {
-            abort_if(\App\Models\ProgrammeOutcome::archived()->where('apprentice_id', $apprentice->id)->exists(), 404);
+            abort_if(\App\Models\ProgrammeOutcome::closed()->where('apprentice_id', $apprentice->id)->exists(), 404);
             $target = $request->validate(['link_employer'=>['required','integer','min:1']]);
             $employer = Employer::where('active', true)->findOrFail($target['link_employer']);
             $access = $apprentice->employer_id === $employer->id ? EmployerActions::directoryContact($apprentice, $employer) : null;

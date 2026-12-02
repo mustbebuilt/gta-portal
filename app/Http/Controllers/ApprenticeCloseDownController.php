@@ -8,6 +8,8 @@ use App\Support\AccountLifecycle;
 use App\Support\DestinationMilestones;
 use App\Support\LearningAccess;
 use App\Support\PrivateEvidence;
+use App\Support\GatewayReadiness;
+use App\Support\ProgrammeCloseDown;
 use App\Support\RetentionAnalysis;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -24,9 +26,17 @@ final class ApprenticeCloseDownController extends Controller
 
     public function show(Request $request, Apprentice $apprentice): View
     {
-        $this->authorizeStaff($request);
+        abort_unless(ProgrammeCloseDown::mayOpen($request->user(), $apprentice), 403);
         $outcome = ProgrammeOutcome::where('apprentice_id', $apprentice->id)->first();
         $context = $outcome?->context ?? [];
+        $admin = LearningAccess::manager($request->user());
+        $guided = ProgrammeCloseDown::usesSteps($apprentice, $context);
+        $stage = ProgrammeCloseDown::stage($context);
+        $position = $guided && in_array($stage, ['gateway', 'book'], true)
+            && empty($context['close_down']['first_booking_at']) ? GatewayReadiness::position($apprentice) : null;
+        $gatewayCurrent = $position && $position['current'] && $position['all_met'];
+        $gatewayConfirmed = $gatewayCurrent && $stage === 'book'
+            && hash_equals($context['close_down']['gateway']['binding'], GatewayReadiness::binding($apprentice, $position['plan']));
         $attempts = $context['epa_attempts'] ?? [];
         $latest = end($attempts) ?: null;
         $pending = ($latest['result'] ?? null) === 'Awaiting result';
@@ -36,6 +46,15 @@ final class ApprenticeCloseDownController extends Controller
             'apprentice' => $apprentice,
             'outcome' => $outcome,
             'attempts' => $attempts,
+            'admin' => $admin,
+            'guided' => $guided,
+            'stage' => $stage,
+            'flow' => $context['close_down'] ?? [],
+            'gatewayPosition' => $position,
+            'gatewayCurrent' => $gatewayCurrent,
+            'gatewayConfirmed' => $gatewayConfirmed,
+            'gatewayReferences' => ProgrammeCloseDown::gatewayReferences($apprentice),
+            'funding' => ProgrammeCloseDown::funding($apprentice),
             'exitChoices' => json_decode(file_get_contents(resource_path('data/retention-choices.json')), true, 512, JSON_THROW_ON_ERROR),
             'employmentChoices' => RetentionAnalysis::EXIT_EMPLOYMENT,
             'exitEmployment' => RetentionAnalysis::employmentAtExit($context),
@@ -55,18 +74,21 @@ final class ApprenticeCloseDownController extends Controller
     public function archive(Request $request): View
     {
         $this->authorizeStaff($request);
-        $records = Apprentice::whereIn('id', ProgrammeOutcome::archived()->select('apprentice_id'))
-            ->with('programmeRecord')->orderBy('last_name')->orderBy('first_name')->orderBy('id')->paginate(15);
+        $waiting = $request->query('view') === 'awaiting';
+        $scope = $waiting ? ProgrammeOutcome::closed()->whereNull('context->epa_closure->archived_at') : ProgrammeOutcome::archived();
+        $records = Apprentice::whereIn('id', $scope->select('apprentice_id'))
+            ->with('programmeRecord')->orderBy('last_name')->orderBy('first_name')->orderBy('id')->paginate(15)->withQueryString();
         $outcomes = ProgrammeOutcome::whereIn('apprentice_id', $records->getCollection()->modelKeys())
             ->get()->keyBy('apprentice_id');
 
-        return view('apprentices.archive', compact('records', 'outcomes'));
+        return view('apprentices.archive', compact('records', 'outcomes', 'waiting'));
     }
 
     public function downloadCompletionPack(Request $request, Apprentice $apprentice): StreamedResponse
     {
         $this->authorizeStaff($request);
-        $entry = ProgrammeOutcome::where('apprentice_id', $apprentice->id)->first()?->context['epa_closure']['completion_pack'] ?? null;
+        $context = ProgrammeOutcome::where('apprentice_id', $apprentice->id)->first()?->context ?? [];
+        $entry = $context['epa_closure']['completion_pack'] ?? $context['close_down']['completion']['completion_pack'] ?? null;
         abort_unless(is_array($entry) && PrivateEvidence::exists($entry), 404);
         abort_unless(PrivateEvidence::matchesHash($entry), 409);
 
@@ -75,6 +97,10 @@ final class ApprenticeCloseDownController extends Controller
 
     public function save(Request $request, Apprentice $apprentice): RedirectResponse
     {
+        if ($request->has('step')) {
+            abort_unless(ProgrammeCloseDown::mayOpen($request->user(), $apprentice), 403);
+            return to_route('apprentices.close-down', $apprentice)->with('status', ProgrammeCloseDown::apply($request, $apprentice));
+        }
         $this->authorizeStaff($request);
         $data = $request->validate([
             'version' => ['required', 'integer', 'min:0'],
@@ -112,6 +138,9 @@ final class ApprenticeCloseDownController extends Controller
                 $profile = Apprentice::whereKey($apprentice->id)->lockForUpdate()->firstOrFail();
                 $outcome = ProgrammeOutcome::where('apprentice_id', $profile->id)->lockForUpdate()->first();
                 $context = $outcome?->context ?? [];
+                if (ProgrammeCloseDown::usesSteps($profile, $context)) {
+                    throw ValidationException::withMessages(['result' => 'Use the current Close-down action for this programme.']);
+                }
                 if ((int) $data['version'] !== ($outcome?->version ?? 0)) {
                     throw ValidationException::withMessages(['version' => 'This record changed. Reload the page and check the attempt history before saving.']);
                 }

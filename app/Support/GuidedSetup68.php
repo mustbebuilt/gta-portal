@@ -615,7 +615,7 @@ class GuidedSetup68
         return DB::transaction(function () use ($actor, $auth, $record): Draft {
             $u = self::actor($actor, $auth);
             $a = Apprentice::whereKey($record->id)->lockForUpdate()->firstOrFail();
-            abort_if(ProgrammeOutcome::archived()->where('apprentice_id', $a->id)->exists(), 409, 'Reopen the archived programme through its existing workflow first.');
+            abort_if(ProgrammeOutcome::closed()->where('apprentice_id', $a->id)->exists(), 409, 'Reopen the archived programme through its existing workflow first.');
             abort_if(DeliveryPlan::approved($a) !== null, 409, 'This apprentice already has a current approved plan. Use the individual delivery-plan workflow.');
             $existing = Draft::where('apprentice_id', $a->id)->whereIn('state', ['Draft', 'Ready'])->orderByDesc('updated_at')->lockForUpdate()->first();
             if ($existing) {
