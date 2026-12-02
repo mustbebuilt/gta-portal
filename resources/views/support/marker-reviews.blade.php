@@ -9,7 +9,7 @@
     }
 @endphp
 <section class="panel" id="marker-reviews">
-    <h2>Markers and reasons</h2>
+    @unless($headingInTile ?? false)<h2>Markers and reasons</h2>@endunless
     @if($markerCodes->isEmpty())<p>No markers recorded.</p>@endif
     @foreach($markerGroups as $groupIndex => $codesInGroup)
         @continue($codesInGroup->isEmpty())

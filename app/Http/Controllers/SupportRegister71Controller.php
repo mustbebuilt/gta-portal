@@ -127,7 +127,7 @@ class SupportRegister71Controller extends Controller
         $v = $r->validate(['outcome' => ['nullable', 'string', 'max:1000']]);
         SupportRegister71::completeAction($r->user(), $action, $v);
 
-        return back()->with('status', 'Action completed.');
+        return back()->with(['status' => 'Action completed.', 'support_record_area' => 'actions']);
     }
 
     private function authoriseInput85(Request $request): void

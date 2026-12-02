@@ -9,23 +9,26 @@
 </header>
 @include('learning.errors')
 @if($team)
-@php($currentPlan=$plans->where('status','!=','Closed')->sortByDesc('id')->first())
-@php($planConcerns=$concerns->filter(fn($c)=>$c->code && !in_array($c->code,['IM18','IM19','IM27','IM28','IM32','IM33'],true)))
+@php
+    $currentPlan = $plans->where('status', '!=', 'Closed')->sortByDesc('id')->first();
+    $planConcerns = $concerns->filter(fn ($concern) => $concern->code && !in_array($concern->code, ['IM18', 'IM19', 'IM27', 'IM28', 'IM32', 'IM33'], true));
+    $oldForm = (string) old('_support_form');
+    $openActionArea = session('support_record_area') === 'actions'
+        || request()->filled('target_marker')
+        || $oldForm === route('support-register71.add-action')
+        || preg_match('~/(?:complete-action|follow-up)$|/support-register/actions/[^/]+/complete$~', $oldForm);
+    $openMarkerArea = !$openActionArea && $errors->any();
+@endphp
 @include('support.record-progress')
-@include('support.marker-reviews')
-@include('support.workspace-actions')
-@if($progress['otherActions'] !== null)
-    @include('support.other-actions', ['otherActions' => $progress['otherActions']])
-@endif
-@include('support.quick-log')
-<details class="panel" name="support-record-detail"><summary>Support plans and marker settings</summary>
+<details class="panel support-area-tile" name="support-record-area" data-reveal-on-link @if($openMarkerArea) open @endif>
+<summary>Markers and reasons</summary>
+<div class="support-area-content">
+@include('support.marker-reviews', ['headingInTile' => true])
 <section class="panel" id="support-markers"><h2>Inclusion markers</h2><a class="button" href="{{ route('surveys.index',$apprentice) }}">Wellbeing survey follow-up</a>@if(array_diff($markers,['IM18','IM19','IM27','IM28','IM32','IM33']))<p><strong>Apprentice Support Plan required.</strong> A selected marker is not an approved plan.</p>@else<p>No marker currently requires a support plan.</p>@endif
 @if($lead)<details><summary>Add or change markers (select all that apply)</summary><form method="post" action="{{ route('support.markers',$apprentice) }}">@csrf<input type="hidden" name="version" value="{{ $apprentice->version }}">@foreach(['Learning difficulty or disability'=>range(1,19),'Circumstances'=>range(20,28),'Provision and funding'=>range(29,33),'Retention'=>range(34,40)] as $group=>$numbers)<details><summary>{{ $group }}</summary>@foreach($numbers as $number)@php($code='IM'.$number)<label class="check"><input type="checkbox" name="codes[]" value="{{ $code }}" @checked(in_array($code,$markers,true))>{{ $code }} · {{ $codes[$code] }}</label>@endforeach</details>@endforeach<label class="check"><input type="checkbox" name="confirmed" value="1" required>I checked these selections. Prefer not to say and Not provided do not, by themselves, trigger an ASP.</label><label for="marker-reason">Reason or source for marker changes (optional)</label><textarea id="marker-reason" name="marker_reason" maxlength="2000">{{ old('marker_reason') }}</textarea><button>Save markers</button></form></details>@endif</section>
 <details class="panel"><summary>Marker change history</summary><p>Recorded portal changes only.</p>@forelse($markerHistory as $event)<article class="work-row"><div><h3>{{ $event->created_at }} · {{ str_replace('_',' ',$event->source) }}</h3><p>Before: {{ implode(', ',json_decode($event->before_codes,true))?:'None recorded' }}</p><p>After: {{ implode(', ',json_decode($event->after_codes,true))?:'None recorded' }}</p>@if($event->reason)<p>{{ $event->reason }}</p>@endif<p>Staff account {{ $event->actor_id }}</p></div></article>@empty<p>No marker changes recorded in this history.</p>@endforelse</details>
-<section class="panel" id="support-plan-list"><header class="page-heading"><h2>Apprentice Support Plans</h2>@if($currentPlan)<a class="button primary" href="{{ route('support.plan',[$apprentice,$currentPlan]) }}">Continue current support plan</a>@elseif($planConcerns->isNotEmpty())<a class="button primary" href="{{ route('support.plan.new',$apprentice) }}">Create support-plan draft</a>@else<a class="button" href="#support-new-concern">Record the support need first</a>@endif</header>@if(!$currentPlan && $planConcerns->isEmpty())<p>Before creating a plan, record a concern and ask the lead or administrator to classify it. If a concern is already shown below, classify that concern instead of raising another.</p>@endif
-@forelse($plans as $plan)<article class="work-row"><div><h3>Support Plan {{ $plan->id }} · {{ $plan->status }}</h3><p>Next review: {{ $plan->nextReview()??'Not set' }}</p></div><a class="button" href="{{ route('support.plan',[$apprentice,$plan]) }}">Open plan</a></article>@empty<p>No plan recorded. Classify a concern before linking it to a plan.</p>@endforelse</section>
-</details>
-<details class="panel" name="support-record-detail" id="support-concerns"><summary>Concerns and teaching instructions</summary>
+<details id="support-concerns" data-reveal-on-link @if(old('initial_note') !== null || $errors->has('initial_note')) open @endif>
+<summary>Concerns and teaching instructions</summary>
 @endif
 <section class="panel" id="support-new-concern"><h2>Raise a concern</h2><p>Describe the support needed.</p><form method="post" action="{{ route('support.raise',$apprentice) }}">@csrf<label for="initial-note">Concern</label><textarea id="initial-note" name="initial_note" required>{{ old('initial_note') }}</textarea><div class="form-actions"><button class="primary">Raise concern</button></div></form></section>
 @forelse($concerns as $c)<section class="panel" id="concern-{{ $c->id }}"><header class="page-heading"><div><h2>Concern {{ $c->id }} · {{ $c->status }}</h2><p>Raised {{ $c->created_at->format('d M Y') }}</p></div><span class="status {{ $c->status!=='Closed'&&$c->action_due?->lt(today())?'red':'neutral' }}">{{ $c->status!=='Closed'&&$c->action_due?->lt(today())?'Overdue action':($c->acknowledged_at?'Acknowledged':'Awaiting acknowledgement') }}</span></header><p class="recorded-answer">{{ $c->initial_note }}</p>
@@ -43,6 +46,29 @@
 @if($i->hasUnreleasedDraft() && $instructionApprover)<form method="post" action="{{ route('support.release',$i) }}">@csrf<input type="hidden" name="version" value="{{ $i->version }}"><label class="check"><input name="confirmed" value="1" type="checkbox" required>I checked the exact current draft and named recipients.</label><button>Approve this draft</button></form>@endif
 @if($i->currentRelease() && $instructionApprover)<details><summary>Withdraw approved tutor copy</summary><form method="post" action="{{ route('support.instruction.withdraw',$i) }}">@csrf<input type="hidden" name="version" value="{{ $i->version }}"><input type="hidden" name="release_version" value="{{ $i->release['version'] }}"><label for="withdraw-{{ $i->id }}">Reason for withdrawal</label><textarea id="withdraw-{{ $i->id }}" name="reason" required></textarea><button>Withdraw approved copy</button></form></details>@endif
 <details><summary>Restricted amendment history</summary>@forelse($i->history??[] as $h)<p>{{ $h['event'] }} · {{ $h['at'] }}</p>@empty<p>No amendments or withdrawal recorded.</p>@endforelse</details></article>@empty<p>No instruction drafted.</p>@endforelse
-@if($instructionWriter)<details><summary>Draft a new instruction for tutors</summary>@include('support.instruction-form',['instruction'=>null])</details>@endif</section></details>@endif
-<script src="{{ asset('assets/support-workspace.js') }}?v=2" defer></script>
+@if($instructionWriter)<details><summary>Draft a new instruction for tutors</summary>@include('support.instruction-form',['instruction'=>null])</details>@endif</section>
+</details>
+</div>
+</details>
+
+<details class="panel support-area-tile" name="support-record-area" data-reveal-on-link @if($openActionArea) open @endif>
+<summary>Actions</summary>
+<div class="support-area-content">
+@include('support.workspace-actions')
+@if($progress['otherActions'] !== null)
+    @include('support.other-actions', ['otherActions' => $progress['otherActions']])
+@endif
+</div>
+</details>
+
+<details class="panel support-area-tile" name="support-record-area" data-reveal-on-link>
+<summary>Support plan</summary>
+<div class="support-area-content">
+<section class="panel" id="support-plan-list"><header class="page-heading"><h2>Apprentice Support Plans</h2>@if($currentPlan)<a class="button primary" href="{{ route('support.plan',[$apprentice,$currentPlan]) }}">Continue current support plan</a>@elseif($planConcerns->isNotEmpty())<a class="button primary" href="{{ route('support.plan.new',$apprentice) }}">Create support-plan draft</a>@else<a class="button" href="#support-new-concern">Record the support need first</a>@endif</header>@if(!$currentPlan && $planConcerns->isEmpty())<p>Before creating a plan, record a concern and ask the lead or administrator to classify it. If a concern is already shown below, classify that concern instead of raising another.</p>@endif
+@forelse($plans as $plan)<article class="work-row"><div><h3>Support Plan {{ $plan->id }} · {{ $plan->status }}</h3><p>Next review: {{ $plan->nextReview()??'Not set' }}</p></div><a class="button" href="{{ route('support.plan',[$apprentice,$plan]) }}">Open plan</a></article>@empty<p>No plan recorded. Classify a concern before linking it to a plan.</p>@endforelse</section>
+@include('support.quick-log')
+</div>
+</details>
+@endif
+<script src="{{ asset('assets/support-workspace.js') }}?v=3" defer></script>
 @endsection

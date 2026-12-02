@@ -341,6 +341,8 @@ Route::middleware(['auth', ActiveAccount::class, RequireSecondFactor::class, Req
     Route::post('/apprentices/{apprentice}/reviews/{review}/preparation', [StaffWorkflowController::class, 'prepare'])->name('review-briefs.prepare');
     Route::get('/apprentices/{apprentice}/reviews/{review}/preparation/{brief}', [StaffWorkflowController::class, 'briefing'])->whereUuid('brief')->name('review-briefs.show');
     Route::post('/apprentices/{apprentice}/reviews/{review}/preparation/{brief}', [StaffWorkflowController::class, 'apply'])->whereUuid('brief')->name('review-briefs.apply');
+    Route::get('/my-support-agreement/{plan}', [\App\Http\Controllers\AlsSupportController::class, 'apprenticeAgreement'])->name('experience.als-agreement');
+    Route::post('/my-support-agreement/{plan}', [\App\Http\Controllers\AlsSupportController::class, 'sign'])->name('experience.als-agreement.sign');
     Route::get('/my-next-step', [ApprenticeExperienceController::class, 'home'])->name('experience.home');
     Route::get('/my-help-and-achievements', [ApprenticeExperienceController::class, 'index'])->name('experience.index');
     Route::post('/my-help-and-achievements', [ApprenticeExperienceController::class, 'create'])->name('experience.create');
@@ -519,6 +521,9 @@ Route::middleware(['auth', ActiveAccount::class, RequireSecondFactor::class, Req
     Route::post('/instructions/{instruction}/withdraw', [SupportController::class, 'withdrawInstruction'])->name('support.instruction.withdraw');
     Route::post('/instructions/{instruction}/release', [SupportController::class, 'release'])->name('support.release');
     Route::post('/instructions/{instruction}/acknowledge', [SupportController::class, 'acknowledgeInstruction'])->name('support.instruction.ack');
+    Route::get('/support-plans/{plan}/als', [\App\Http\Controllers\AlsSupportController::class, 'show'])->name('support.plan.als');
+    Route::post('/support-plans/{plan}/als/{operation}', [\App\Http\Controllers\AlsSupportController::class, 'save'])
+        ->whereIn('operation', ['assessment', 'send', 'evidence', 'decision', 'review'])->name('support.plan.als.save');
     Route::get('/apprentices/{apprentice}/support-plans/new', [SupportController::class, 'plan'])->name('support.plan.new');
     Route::get('/apprentices/{apprentice}/support-plans/{plan}', [SupportController::class, 'plan'])->name('support.plan');
     Route::post('/apprentices/{apprentice}/support-plans', [SupportController::class, 'savePlan'])->name('support.plan.create');

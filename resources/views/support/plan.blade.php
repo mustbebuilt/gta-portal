@@ -4,6 +4,13 @@
 @include('quick-actions.context')
 @if($plan->exists&&$plan->active_plan)<p><a class="button" href="{{ route('workplace-support.create',$apprentice) }}">Workplace support sharing</a></p>@endif
 <header class="page-heading"><div><p class="eyebrow">{{ $apprentice->first_name }} {{ $apprentice->last_name }}</p><h1>Apprentice Support Plan</h1><p>{{ $plan->exists?'Plan '.$plan->id.' · '.$plan->status:'New private draft' }}</p></div><a class="button" href="{{ route('support.index',$apprentice) }}">Back to apprentice support record</a></header>
+@if($plan->exists && !\App\Support\RoutineSupport::is($plan))
+    <section class="panel">
+        <h2>Additional Learning Support</h2>
+        <p>Record the assessment, apprentice agreement, adjustments, monthly delivery and cost evidence.</p>
+        <a class="button primary" href="{{ route('support.plan.als', $plan) }}">Open ALS record</a>
+    </section>
+@endif
 @include('learning.errors')
 @include('support.review-coordinator')
 @if($plan->active_plan)<section class="panel"><h2>Approved active version</h2><a class="button" href="{{ route('support.plan.pdf',$plan) }}">Download private approved plan PDF</a><p>Approved {{ $plan->active_plan['approved_at'] }} · Next review {{ $plan->nextReview() }}</p><p>Agreed support: {{ $plan->active_plan['fields']['support'] }}</p><p>Reason: {{ $plan->active_plan['reason'] }}</p><p>Draft changes below do not replace this approved version until a new approval is recorded.</p></section>@endif

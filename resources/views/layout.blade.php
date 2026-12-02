@@ -3,7 +3,7 @@
 <link rel="stylesheet" href="{{ asset('assets/report-headlines.css') }}?v=111">
 @endif
 @if(request()->routeIs('support.index'))
-<link rel="stylesheet" href="{{ asset('assets/support-record-progress.css') }}">
+<link rel="stylesheet" href="{{ asset('assets/support-record-progress.css') }}?v=2">
 @endif
 <script src="{{ asset('assets/friendly-theme117-boot.js') }}?v=117"></script><link rel="stylesheet" href="{{ asset('assets/friendly-theme117.css') }}?v=117"><link rel="stylesheet" href="{{ asset('assets/report-measures118.css') }}?v=118"><link rel="stylesheet" href="{{ asset('assets/home120.css') }}?v=120"><script src="{{ asset('assets/friendly-theme117.js') }}?v=117" defer></script><script src="{{ asset('assets/home120.js') }}?v=120" defer></script>@stack('styles')</head>
 <body data-portal-theme="117" class="theme117 {{ request()->routeIs('login')?'signin-page':'portal-page' }}"><a class="skip-link" href="#main-content">Skip to main content</a><div class="shell">

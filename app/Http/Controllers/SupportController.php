@@ -388,7 +388,7 @@ class SupportController extends Controller
             $this->audit($request, $marker->apprentice_id, $marker->id, 'marker_action_completed');
         });
 
-        return back()->with('status', 'Action completed.');
+        return back()->with(['status' => 'Action completed.', 'support_record_area' => 'actions']);
     }
 
     public function index(Request $r, Apprentice $apprentice): Response
@@ -796,7 +796,7 @@ class SupportController extends Controller
             $p->save();
             $this->audit($r, $p->apprentice_id, $p->id, 'support_activity_followup_completed');
         });
-        return back()->with('status', 'Support activity follow-up completed.');
+        return back()->with(['status' => 'Support activity follow-up completed.', 'support_record_area' => 'actions']);
     }
 
     public function supportActivity(Request $r, SupportPlan $plan): RedirectResponse

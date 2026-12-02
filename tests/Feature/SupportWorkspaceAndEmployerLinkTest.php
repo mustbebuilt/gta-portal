@@ -28,7 +28,8 @@ class SupportWorkspaceAndEmployerLinkTest extends TestCase
             ->assertSee('Alex Morgan')->assertDontSee($other->reference)->assertDontSee('Travel disruption affected attendance');
         $this->get($page)->assertOk()->assertSeeInOrder(['Markers and reasons', 'Travel disruption affected attendance', 'Action plan', 'What needs to happen?'])
             ->assertSee('Support target template')->assertSee('Continue current support')->assertSee('Resolve a transport barrier')
-            ->assertSee('value="custom"', false)->assertSee('name="owner_id"', false);
+            ->assertSee('value="custom"', false)->assertSee('name="owner_id"', false)
+            ->assertSeeInOrder(['<summary>Markers and reasons</summary>', '<summary>Actions</summary>', '<summary>Support plan</summary>'], false);
         $this->get(route('support-register71.index',['view'=>'all']))->assertOk()->assertDontSee($other->reference);
         $this->get(route('support.index',$other))->assertForbidden();
 
@@ -59,7 +60,7 @@ class SupportWorkspaceAndEmployerLinkTest extends TestCase
         $this->assertSame('Acceptances from apprentice and tutor', $action->details['measure']);
         $this->assertSame($marker->id, $action->support_concern_id);
         $this->assertSame('resolve-a-transport-barrier', $action->details['template']);
-        $this->get($page)->assertOk()->assertSee('Acceptances from apprentice and tutor');
+        $this->get($page)->assertOk()->assertSee('Acceptances from apprentice and tutor')->assertSee('Review action');
         $this->get(route('support.worklist'))->assertOk()->assertSee('Arrange next meeting');
         $this->get(route('support.report'))->assertOk()->assertViewHas('summary', fn ($counts) => $counts['overdue-actions'] === 1)->assertDontSee('Arrange next meeting');
         $this->from($page)->post(route('support-register71.complete-action',$action), ['outcome'=>'Meeting arranged'])->assertSessionHasNoErrors();

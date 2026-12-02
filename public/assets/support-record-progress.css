@@ -7,3 +7,19 @@
 .support-progress dd{margin:0;overflow-wrap:anywhere}
 .support-progress small{display:block}
 @media(max-width:40rem){.support-progress{grid-template-columns:1fr}}
+
+.support-area-tile > summary {
+    font-size: 1.125rem;
+    font-weight: 700;
+    min-height: 44px;
+    padding-block: .45rem;
+}
+
+.support-area-content {
+    margin-top: .75rem;
+    min-width: 0;
+}
+
+.support-area-content > .panel:first-child {
+    margin-top: 0;
+}

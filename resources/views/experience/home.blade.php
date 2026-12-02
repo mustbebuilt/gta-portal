@@ -4,6 +4,12 @@
 @include('support.weekly-retention-banner')
 <header class="page-heading"><div><p class="eyebrow">Apprentice home</p><h1>My next step</h1>@if($apprentice)<p>{{ $apprentice->first_name }}, here is what you can work on next.</p>@endif</div></header>
 @if(!$apprentice)<section class="panel"><h2>Your profile needs linking</h2><p>Ask GTA to link one apprentice profile to your account. Your work will appear here once that is checked.</p></section>@else
+@if($alsAgreement ?? null)
+    <section class="panel experience-next">
+        <h2>Your support plan is ready to sign</h2>
+        <a class="button primary" href="{{ route('experience.als-agreement', $alsAgreement->support_plan_id) }}">Read and sign your support plan</a>
+    </section>
+@endif
 @if($nextSignature)
 <section class="panel experience-next">
     <h2>Your progress review is ready to sign</h2>

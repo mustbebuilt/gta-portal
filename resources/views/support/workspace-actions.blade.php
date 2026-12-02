@@ -66,7 +66,7 @@
             @if(!empty($action['marker'])) <p>Marker {{ $action['marker'] }}</p> @endif
             @if(filled($action['measure'] ?? null)) <p>{{ $action['measure'] }}</p> @endif
             <p class="muted">{{ $action['team'] ?? 'Lead team to confirm' }} · {{ $action['owner'] ?? 'Owner to assign' }} · {{ $action['due'] ? 'Due '.$action['due'] : 'Due date to set' }}</p>
-            <details @if(old('_support_form') === $action['route']) open @endif><summary>Update action</summary>
+            <details @if(old('_support_form') === $action['route']) open @endif><summary>Review action</summary>
                 <form method="post" action="{{ $action['route'] }}">
                     @csrf
                     <input type="hidden" name="_support_form" value="{{ $action['route'] }}">
