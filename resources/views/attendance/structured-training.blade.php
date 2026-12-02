@@ -4,7 +4,9 @@
     @if(!empty($sowCatalogue['weeks']))
         @php
             $savedSow = $structuredTraining['scheme_of_work'] ?? null;
-            $selectedSowWeek = old('training.sow_week', $savedSow['week_id'] ?? ($sowSuggested['id'] ?? ''));
+            $legacySow = isset($savedSow['week_id']) && $savedSow['week_id'] !== 'outside'
+                && !in_array($savedSow['week_id'], array_column($sowCatalogue['weeks'], 'id'), true);
+            $selectedSowWeek = old('training.sow_week', $savedSow['week_id'] ?? ($sowDefault['id'] ?? ''));
             $selectedSowOutcome = old('training.sow_outcome', $savedSow['outcome'] ?? 'full');
             $selectedSowReason = old('training.sow_reason', $savedSow['reason'] ?? '');
         @endphp
@@ -13,13 +15,16 @@
             <p class="register120-sow-meta">
                 {{ $sowCatalogue['label'] }}
                 @if($sowSuggested)
-                    · Suggested next: <strong>Block {{ $sowSuggested['block'] }} · Week {{ $sowSuggested['week'] }} · {{ $sowSuggested['subject'] }}</strong>
+                    · Suggested next: <strong>{{ $sowSuggested['label'] }}</strong>
                 @endif
             </p>
-            <select id="sow-week" name="training[sow_week]" data-suggested="{{ $sowSuggested['id'] ?? '' }}">
+            <select id="sow-week" name="training[sow_week]" data-suggested="{{ $sowSuggested['id'] ?? '' }}" data-saved-week="{{ $savedSow['week_id'] ?? '' }}">
                 <option value="">Not linked to a scheme of work week</option>
+                @if($legacySow)
+                    <option value="{{ $savedSow['week_id'] }}" @selected($selectedSowWeek === $savedSow['week_id'])>Previously recorded · Block {{ $savedSow['block'] }} · Week {{ $savedSow['week'] }} · {{ $savedSow['subject'] }}</option>
+                @endif
                 @foreach($sowCatalogue['weeks'] as $week)
-                    <option value="{{ $week['id'] }}" data-week-subject="{{ $week['subject'] }}" @selected($selectedSowWeek === $week['id'])>{{ $week['label'] }}</option>
+                    <option value="{{ $week['id'] }}" data-week-subject="{{ $week['subject'] }}" data-otj-minutes="{{ $week['planned_otj_minutes'] ?? '' }}" @selected($selectedSowWeek === $week['id'])>{{ $week['label'] }}</option>
                 @endforeach
                 <option value="outside" @selected($selectedSowWeek === 'outside')>Outside the scheme of work (record reason below)</option>
             </select>
@@ -32,7 +37,7 @@
                         @endforeach
                     </select>
                 </div>
-                <div data-sow-reason-wrap @if(!$errors->has('training.sow_reason') && $selectedSowReason === '' && $selectedSowOutcome === 'full' && ($selectedSowWeek === '' || $selectedSowWeek === ($sowSuggested['id'] ?? ''))) hidden @endif>
+                <div data-sow-reason-wrap @if(!$errors->has('training.sow_reason') && $selectedSowReason === '' && $selectedSowOutcome === 'full' && ($selectedSowWeek === '' || in_array($selectedSowWeek, [$savedSow['week_id'] ?? '', $sowSuggested['id'] ?? ''], true))) hidden @endif>
                     <label for="sow-reason">Reason for partial delivery or sequence change</label>
                     <input id="sow-reason" name="training[sow_reason]" maxlength="500" value="{{ $selectedSowReason }}">
                 </div>

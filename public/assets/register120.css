@@ -93,3 +93,10 @@
         grid-template-columns: minmax(0, 1fr);
     }
 }
+
+
+/* In group mode, selecting Attended already records the full session. */
+[data-compact-register][data-otj-basis]:not([data-otj-basis="individual"])
+    :is([data-select-unmarked], [data-apply-full-session], [data-bulk-row], [data-full-session]) {
+    display: none;
+}

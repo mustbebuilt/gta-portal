@@ -9,8 +9,11 @@ use App\Models\RegisterTrainingRecord;
 use App\Models\TrainingSession;
 use App\Models\TutorGroup;
 use App\Models\User;
+use App\Support\AttendanceLedger;
+use App\Support\ReviewProgress121;
 use App\Support\SchemeOfWork120;
 use App\Support\RegisterTopicChoices;
+use App\Support\RegisterTraining;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
@@ -146,4 +149,87 @@ class RegisterArea3Pack120Test extends TestCase
         $next = SchemeOfWork120::suggestedNext($catalogue, $group->id);
         $this->assertSame($week2['id'], $next['id']);
     }
+    public function test_autocare_register_confirms_group_otj_once_and_keeps_exceptions_in_the_ledger(): void
+    {
+        [$tutor, $group, $members, $session] = $this->autocareRegister();
+        [$full, $late, $absent, $course] = $members->modelKeys();
+        $weeks = SchemeOfWork120::catalogue($group, $members)['weeks'];
+        $this->assertCount(113, $weeks);
+        $this->assertCount(113, array_unique(array_column($weeks, 'id')));
+        $this->assertSame(range(1, 112), array_values(array_unique(array_column($weeks, 'week'))));
+        $this->assertSame(36690, array_sum(array_column($weeks, 'planned_otj_minutes')));
+        $this->assertSame(['A', 'B'], array_column(array_slice($weeks, -2), 'session'));
+
+        $data = [
+            'version' => 1, 'otj_basis' => 'planned',
+            'marks' => [
+                $full => ['code' => 'O'],
+                $late => ['code' => 'O', 'arrival' => '13:00', 'departure' => '16:00'],
+                $absent => ['code' => 'A'],
+                $course => ['code' => 'T', 'arrival' => '09:00', 'departure' => '16:00', 'minutes' => 0, 'adjustment' => 'No eligible new training'],
+            ],
+            'training' => ['sow_week' => $weeks[0]['id'], 'sow_outcome' => 'full'],
+        ];
+        $route = route('attendance.save', $session);
+        $this->actingAs($tutor)->post($route, $data)->assertSessionHasErrors('weekly_confirmed');
+        $data['weekly_confirmed'] = '1';
+        $this->post($route, $data)->assertSessionHasErrors('marks.'.$late.'.minutes');
+        $data['marks'][$late] += ['minutes' => 181, 'adjustment' => 'Missed the morning'];
+        $this->post($route, $data)->assertSessionHasErrors('marks');
+        $data['marks'][$late]['minutes'] = 150;
+        $data['training']['english'] = 'Standalone reading practice';
+        $this->post($route, $data)->assertSessionHasErrors('otj_basis');
+        $data['otj_basis'] = 'mixed';
+        $data['group_otj_minutes'] = 361;
+        $this->post($route, $data)->assertSessionHasErrors('group_otj_minutes');
+        $data['group_otj_minutes'] = 240;
+        $this->post($route, $data)->assertSessionHasNoErrors();
+        $this->assertSame($weeks[0]['subject'], $session->fresh()->delivered_learning);
+        $totals = AttendanceLedger::forIds($members->modelKeys(), false);
+        $this->assertSame([240, 150, 0, 0], array_map(fn ($id) => $totals[$id]['report']['minutes'], $members->modelKeys()));
+        $this->assertSame(240, data_get($session->fresh()->history, '0.group_otj_minutes'));
+    }
+
+    public function test_legacy_week_stays_in_the_register_and_only_matching_plans_confirm_a_review_date(): void
+    {
+        [$tutor, $group, $members, $session] = $this->autocareRegister();
+        $apprentice = $members->first();
+        $legacy = ['week_id' => 'autocare:b1-w1', 'catalogue' => 'autocare', 'block' => 1, 'week' => 1,
+            'subject' => 'Historic workshop entry', 'description' => 'Saved description', 'outcome' => 'full', 'reason' => null];
+        RegisterTraining::save(null, $session, ['items' => [], 'exceptions' => [], 'scheme_of_work' => $legacy], $tutor->id, null);
+        $this->actingAs($tutor)->get(route('attendance.show', $session))->assertOk()->assertSee('Previously recorded')->assertSee($legacy['subject']);
+        $this->post(route('attendance.save', $session), [
+            'version' => 1, 'weekly_confirmed' => '1', 'training' => ['sow_week' => $legacy['week_id'], 'sow_outcome' => 'full'],
+            'marks' => [$apprentice->id => ['code' => 'A']],
+        ])->assertSessionHasNoErrors();
+        $this->assertSame($legacy, RegisterTrainingRecord::findOrFail($session->id)->details['scheme_of_work']);
+
+        $weeks = SchemeOfWork120::catalogue($group, $members)['weeks'];
+        $unlinked = $session->replicate()->forceFill(['session_date' => today()->addWeek(), 'history' => []]);
+        $unlinked->save();
+        $planned = $session->replicate()->forceFill(['session_date' => today()->addWeeks(2), 'history' => [[
+            'event' => 'session_planned_subjects', 'subjects' => [['subjectId' => $weeks[1]['id'], 'label' => $weeks[1]['label']]],
+        ]]]);
+        $planned->save();
+        $upcoming = ReviewProgress121::upcomingTeaching($apprentice, today()->toDateString());
+        $this->assertNull($upcoming['weeks'][0]['confirmed_date']);
+        $this->assertSame($planned->session_date->toDateString(), $upcoming['weeks'][1]['confirmed_date']);
+        $this->assertSame(1, $upcoming['scheduled_count']);
+    }
+
+    private function autocareRegister(): array
+    {
+        $tutor = User::factory()->create(['role' => 'tutor']);
+        $programme = Programme::factory()->create(['standard_code' => 'ST0499', 'version' => '1.3', 'active' => true]);
+        $group = TutorGroup::factory()->create(['tutor_id' => $tutor->id, 'programme_id' => $programme->id]);
+        $members = Apprentice::factory()->count(4)->create(['programme_id' => $programme->id, 'tutor_id' => $tutor->id, 'tutor_group_id' => $group->id]);
+        $session = TrainingSession::create([
+            'tutor_group_id' => $group->id, 'created_by' => $tutor->id, 'name' => 'Autocare',
+            'session_date' => today()->subDay(), 'start_time' => '09:00', 'end_time' => '16:00', 'planned_learning' => 'Workshop',
+            'breaks' => [['start' => '12:00', 'end' => '13:00']], 'members' => $members->modelKeys(),
+        ]);
+
+        return [$tutor, $group, $members, $session];
+    }
+
 }

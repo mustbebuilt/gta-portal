@@ -30,14 +30,35 @@
     const sowReasonWrap = form.querySelector('[data-sow-reason-wrap]');
     if (sowWeek && sowOutcome && sowReasonWrap) {
         const suggested = sowWeek.dataset.suggested || '';
+        const saved = sowWeek.dataset.savedWeek || '';
         const syncSowReason = () => {
             const val = sowWeek.value;
-            const needsReason = val !== '' && (val === 'outside' || (suggested !== '' && val !== suggested) || sowOutcome.value !== 'full');
-            sowReasonWrap.hidden = !needsReason;
+            const needsReason = val !== '' && (val === 'outside' || (suggested !== '' && val !== suggested && val !== saved) || sowOutcome.value !== 'full');
+            sowReasonWrap.hidden = !needsReason && !form.querySelector('#sow-reason').value.trim();
         };
         sowWeek.addEventListener('change', syncSowReason);
         sowOutcome.addEventListener('change', syncSowReason);
         syncSowReason();
+    }
+
+    const otjBasis = form.querySelector('#register-otj-basis');
+    const groupInput = form.querySelector('[data-group-otj-minutes]');
+    const plannedPreview = form.querySelector('[data-planned-otj-preview]');
+    const syncOtj = () => {
+        form.dataset.otjBasis = otjBasis.value;
+        groupInput.hidden = otjBasis.value !== 'mixed';
+        groupInput.querySelector('input').disabled = groupInput.hidden;
+        form.querySelectorAll('[data-individual-otj]').forEach(label => {
+            label.hidden = otjBasis.value !== 'individual';
+        });
+        const plannedMinutes = sowWeek?.selectedOptions[0]?.dataset.otjMinutes;
+        plannedPreview.textContent = otjBasis.value === 'planned' && plannedMinutes
+            ? `Planned eligible OTJ: ${plannedMinutes} minutes. Use actual group minutes if delivery differed.` : '';
+    };
+    if (otjBasis) {
+        otjBasis.addEventListener('change', syncOtj);
+        sowWeek?.addEventListener('change', syncOtj);
+        syncOtj();
     }
 
     // 3. Collapsible ED&P discussion prompt bank ("Suggest two prompts").

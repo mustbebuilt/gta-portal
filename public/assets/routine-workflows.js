@@ -6,7 +6,7 @@ document.querySelectorAll('[data-compact-register]').forEach(form => {
     row.querySelector('input[name$="[arrival]"]').value = form.dataset.start;
     row.querySelector('input[name$="[departure]"]').value = form.dataset.end;
     row.querySelector('input[name$="[otj_confirmed]"]').checked = false;
-    row.querySelector('[data-full-session-status]').textContent = 'Full-session attendance entered. Check any eligible OTJ below.';
+    row.querySelector('[data-full-session-status]').textContent = 'Full-session attendance entered.';
     const details = row.querySelector('details:has(input[name$="[arrival]"])');
     if (details && openDetails) details.open = true;
   };
@@ -57,7 +57,7 @@ document.querySelectorAll('[data-compact-register]').forEach(form => {
     const selected = candidates.filter(({checkbox}) => checkbox.checked);
     selected.forEach(({row}) => setFullSession(row, false));
     update();
-    if (selected.length) status.textContent = 'Attendance entered for ' + selected.length + '. Check eligible OTJ for each apprentice, then save.';
+    if (selected.length) status.textContent = 'Attendance entered for ' + selected.length + '. Review the register before submitting.';
   });
   bulk.hidden = candidates.length === 0;
   update();

@@ -126,7 +126,7 @@ class AttendanceController extends Controller
         $timing = $date ? SessionPlanning::weekly($group, $date)['settings'] ?? null : null;
 
         return [
-            'subjects' => array_values(SessionPlanning::options($members, $group)),
+            'subjects' => array_values(SessionPlanning::options($members, $group, forPlanner: true)),
             'timing' => $timing ? Arr::only($timing, ['start', 'end', 'breaks']) : null,
         ];
     }
@@ -262,7 +262,10 @@ class AttendanceController extends Controller
             ? ($session->planned_subjects ?? []) : [];
 
         $sowCatalogue = \App\Support\SchemeOfWork120::catalogue($session->group, $members);
-        $sowSuggested = \App\Support\SchemeOfWork120::suggestedNext($sowCatalogue, $session->tutor_group_id, $session->id);
+        $sowSuggested = \App\Support\SchemeOfWork120::suggestedNext($sowCatalogue, $session->tutor_group_id, $session->id, $session->session_date->toDateString());
+        $plannedWeeks = array_intersect(array_column($sowCatalogue['weeks'], 'id'), array_column($session->planned_subjects, 'subjectId'));
+        $plannedWeek = reset($plannedWeeks);
+        $sowDefault = $plannedWeek ? \App\Support\SchemeOfWork120::findWeek($sowCatalogue, $plannedWeek) : $sowSuggested;
         $memberProgress = \App\Support\SchemeOfWork120::progressIndicators($members);
 
         return view('attendance.session', [
@@ -281,9 +284,13 @@ class AttendanceController extends Controller
             'sessionMonth' => $month,
             'sowCatalogue' => $sowCatalogue,
             'sowSuggested' => $sowSuggested,
+            'sowDefault' => $sowDefault,
+            'usePlannedOtjByDefault' => isset($sowDefault['planned_otj_minutes'])
+                && (! $session->planned_subjects || (count($session->planned_subjects) === 1 && $plannedWeek))
+                && ! collect($session->history ?? [])->contains(fn ($event) => filled($event['other_subject'] ?? null)),
             'memberProgress' => $memberProgress,
             'reflectionStarts' => \App\Support\BlockReflection::registerStarts(
-                $session, $training['scheme_of_work'] ?? [...($sowSuggested ?? []), 'catalogue' => $sowCatalogue['key']], $members, $r->user()
+                $session, $training['scheme_of_work'] ?? [...($sowDefault ?? []), 'catalogue' => $sowCatalogue['key']], $members, $r->user()
             ),
             'edPrompts' => \App\Support\SchemeOfWork120::edDiscussionPrompts(),
         ]);
@@ -300,7 +307,7 @@ class AttendanceController extends Controller
     {
         abort_unless($this->sessionAllowed($r, $session), 403);
         $nextScope83 = Workday83::registerScope($r->input('next_scope', []));
-        $data = $r->validate(['version' => ['required', 'integer'], 'correction_reason' => ['nullable', 'string', 'max:2000'], 'delivered_learning' => ['nullable', 'string', 'max:10000'], 'marks' => ['required', 'array'], 'marks.*.code' => ['nullable', Rule::in(array_keys(Math::CODES))], 'marks.*.arrival' => ['nullable', 'date_format:H:i'], 'marks.*.departure' => ['nullable', 'date_format:H:i'], 'marks.*.otj_confirmed' => ['nullable', 'boolean'], 'marks.*.minutes' => ['nullable', 'integer', 'min:0'], 'marks.*.comment' => ['nullable', 'string', 'max:2000'], 'marks.*.adjustment' => ['nullable', 'string', 'max:2000'], 'monthly_dev' => ['nullable', 'array']]);
+        $data = $r->validate(['version' => ['required', 'integer'], 'correction_reason' => ['nullable', 'string', 'max:2000'], 'delivered_learning' => ['nullable', 'string', 'max:10000'], 'marks' => ['required', 'array'], 'marks.*.code' => ['nullable', Rule::in(array_keys(Math::CODES))], 'marks.*.arrival' => ['nullable', 'date_format:H:i'], 'marks.*.departure' => ['nullable', 'date_format:H:i'], 'marks.*.otj_confirmed' => ['nullable', 'boolean'], 'marks.*.minutes' => ['nullable', 'integer', 'min:0'], 'marks.*.comment' => ['nullable', 'string', 'max:2000'], 'marks.*.adjustment' => ['nullable', 'string', 'max:2000'], 'monthly_dev' => ['nullable', 'array'], 'otj_basis' => ['nullable', 'in:individual,planned,mixed,none'], 'group_otj_minutes' => ['nullable', 'integer', 'min:1']]);
         $r->validate(array_fill_keys(['training_subjects', 'training_coverage', 'training_confirmed', 'training_custom', 'training_custom_coverage', 'training_note', 'training_exceptions'], ['prohibited']));
         $training = $r->validate([
             'training' => ['sometimes', 'array:vocational,functional_skills,maths,english,themes,exceptions,subjects,topic_exceptions,topic_exceptions_present,sow_week,sow_outcome,sow_reason'],
@@ -367,26 +374,33 @@ class AttendanceController extends Controller
                 $training['topic_exceptions'] = array_map(fn ($topics) => array_intersect_key($topics, $selections), $prior);
             }
             $sowCatalogue = $training !== null ? \App\Support\SchemeOfWork120::catalogue($s->group, $apprentices) : null;
+            $matchedWeek = null;
             if ($training !== null && filled($training['sow_week'] ?? null)) {
-                $sowSuggested = \App\Support\SchemeOfWork120::suggestedNext($sowCatalogue, $s->tutor_group_id, $s->id);
+                $sowSuggested = \App\Support\SchemeOfWork120::suggestedNext($sowCatalogue, $s->tutor_group_id, $s->id, $s->session_date->toDateString());
                 $sowWeekId = (string) $training['sow_week'];
                 $sowOutcome = (string) ($training['sow_outcome'] ?? 'full');
                 $sowReason = trim((string) ($training['sow_reason'] ?? ''));
                 $matchedWeek = $sowWeekId === 'outside' ? null : \App\Support\SchemeOfWork120::findWeek($sowCatalogue, $sowWeekId);
-                if ($sowWeekId !== 'outside' && ! $matchedWeek) {
+                $savedSow = $trainingRecord?->details['scheme_of_work'] ?? [];
+                $sameWeek = $sowWeekId === ($savedSow['week_id'] ?? null);
+                if ($sowWeekId !== 'outside' && ! $matchedWeek && ! $sameWeek) {
                     throw ValidationException::withMessages(['training.sow_week' => 'Choose a valid Scheme of Work block and week for this group.']);
                 }
-                $needsReason = $sowWeekId === 'outside' || ($sowSuggested && $sowWeekId !== $sowSuggested['id']) || $sowOutcome !== 'full';
+                $needsReason = $sowWeekId === 'outside' || (! $sameWeek && $sowSuggested && $sowWeekId !== $sowSuggested['id']) || $sowOutcome !== 'full';
                 if ($needsReason && $sowReason === '') {
                     throw ValidationException::withMessages(['training.sow_reason' => 'Record a short reason when delivery is partial, out of sequence, or outside the scheme of work.']);
                 }
-                $training['scheme_of_work'] = [
+                $weekSnapshot = $sameWeek ? $savedSow : [
                     'week_id' => $sowWeekId,
                     'catalogue' => $sowCatalogue['key'],
                     'block' => $matchedWeek['block'] ?? null,
                     'week' => $matchedWeek['week'] ?? null,
                     'subject' => $matchedWeek['subject'] ?? 'Outside scheme of work',
                     'description' => $matchedWeek['description'] ?? '',
+                    ...array_intersect_key($matchedWeek ?? [], array_flip(['block_week', 'session'])),
+                ];
+                $training['scheme_of_work'] = [
+                    ...$weekSnapshot,
                     'outcome' => $sowOutcome,
                     'reason' => $sowReason !== '' ? $sowReason : null,
                 ];
@@ -401,18 +415,47 @@ class AttendanceController extends Controller
                 $r->validate(['weekly_confirmed' => ['accepted']]);
             }
             $before = $s->marks()->get()->toArray();
+            $basis = $data['otj_basis'] ?? 'individual';
+            $sow = $details['scheme_of_work'] ?? [];
+            $groupMinutes = match ($basis) {
+                'planned' => $matchedWeek['planned_otj_minutes'] ?? null,
+                'mixed' => isset($data['group_otj_minutes']) ? (int) $data['group_otj_minutes'] : null,
+                'none' => 0,
+                default => null,
+            };
+            if ($basis !== 'individual') {
+                $r->validate(['weekly_confirmed' => ['accepted']]);
+                $sessionParts = Math::parts($s->start_time, $s->end_time, $s->start_time, $s->end_time, $s->breaks);
+                $sessionMinutes = array_sum(array_map(fn ($part) => $part[1] - $part[0], $sessionParts));
+                if ($basis === 'planned' && ($groupMinutes === null || $groupMinutes > $sessionMinutes || ($sow['outcome'] ?? null) !== 'full'
+                    || in_array('functional_skills', array_column($details['items'] ?? [], 'area'), true))) {
+                    throw ValidationException::withMessages(['otj_basis' => 'Use actual eligible group minutes if the full scheme of work session was not delivered within the available time, or English or maths was recorded separately.']);
+                }
+                if ($basis === 'mixed' && ($groupMinutes === null || $groupMinutes > $sessionMinutes)) {
+                    throw ValidationException::withMessages(['group_otj_minutes' => 'Enter eligible group minutes within the session time after breaks.']);
+                }
+                if ($groupMinutes > 0 && ! filled($data['delivered_learning'] ?? null) && isset($sow['block']) && ($sow['outcome'] ?? null) === 'full') {
+                    $data['delivered_learning'] = $sow['subject'];
+                }
+            }
+            $vocationalTopics = array_column(array_filter($details['items'] ?? [], fn ($item) => $item['area'] === 'vocational'), 'subjectId');
             $writes = [];
             foreach ($ids as $id) {
                 $v = $data['marks'][$id] ?? [];
                 $code = $v['code'] ?? null;
-                $confirmed = (bool) ($v['otj_confirmed'] ?? false);
+                $attended = in_array($code, ['O', 'T'], true);
+                $confirmed = $basis === 'individual' ? (bool) ($v['otj_confirmed'] ?? false) : ($attended && $groupMinutes > 0);
                 $parts = [];
                 $minutes = null;
-                if ($confirmed && $details && array_diff(array_column($details['items'], 'area'), ['vocational'])
+                if ($basis === 'individual' && $confirmed && $details && array_diff(array_column($details['items'], 'area'), ['vocational'])
                     && ! isset($v['minutes'])) {
                     throw ValidationException::withMessages(['marks.'.$id.'.minutes' => 'Enter eligible OTJ minutes separately for mixed training.']);
                 }
-                if (in_array($code, ['O', 'T'], true)) {
+                if ($attended) {
+                    if ($basis !== 'individual' && $code === 'O' && ! filled($v['arrival'] ?? null) && ! filled($v['departure'] ?? null)) {
+                        $v['arrival'] = substr($s->start_time, 0, 5);
+                        $v['departure'] = substr($s->end_time, 0, 5);
+                    }
                     if (! filled($v['arrival'] ?? null) || ! filled($v['departure'] ?? null) || $v['departure'] <= $v['arrival']) {
                         throw ValidationException::withMessages(['marks' => 'Record actual arrival and departure for attended training.']);
                     }$parts = Math::parts($v['arrival'], $v['departure'], $s->start_time, $s->end_time, $s->breaks);
@@ -422,7 +465,15 @@ class AttendanceController extends Controller
                     if ($confirmed) {
                         if (! filled($data['delivered_learning'] ?? null)) {
                             throw ValidationException::withMessages(['delivered_learning' => 'Record the eligible learning delivered before confirming OTJ.']);
-                        }$proposal = array_sum(array_map(fn ($p) => $p[1] - $p[0], $parts));
+                        }
+                        $attendanceMinutes = array_sum(array_map(fn ($part) => $part[1] - $part[0], $parts));
+                        $proposal = $groupMinutes === null ? $attendanceMinutes : min($groupMinutes, $attendanceMinutes);
+                        $trainingException = ! empty($details['exceptions'][$id]['vocational'])
+                            || array_intersect(array_keys($details['topicExceptions'][$id] ?? []), $vocationalTopics);
+                        if ($basis !== 'individual' && ($code === 'T' || $parts !== $sessionParts || $trainingException)
+                            && (! filled($v['minutes'] ?? null) || ! filled($v['adjustment'] ?? null))) {
+                            throw ValidationException::withMessages(['marks.'.$id.'.minutes' => 'Enter the eligible minutes this apprentice received and give a short reason, including where zero applies.']);
+                        }
                         $minutes = filled($v['minutes'] ?? null) ? (int) $v['minutes'] : $proposal;
                         if ($minutes > $proposal) {
                             throw ValidationException::withMessages(['marks' => 'Confirmed minutes cannot exceed actual eligible attendance.']);
@@ -443,6 +494,8 @@ class AttendanceController extends Controller
                                 throw ValidationException::withMessages(['marks' => 'This time overlaps another confirmed OTJ entry for the apprentice.']);
                             }
                         }
+                    } elseif ($groupMinutes === 0) {
+                        $minutes = 0;
                     }
                 } else {
                     if ($confirmed || (int) ($v['minutes'] ?? 0) > 0) {
@@ -468,7 +521,7 @@ class AttendanceController extends Controller
                     AttendanceMark::updateOrCreate(['training_session_id' => $s->id, 'apprentice_id' => $id], $values);
                 }
                 $h = $s->history ?? [];
-                $h[] = ['event' => 'register_saved', 'by' => $r->user()->id, 'at' => now()->toIso8601String(), 'correction_reason' => $data['correction_reason'] ?? null, 'before_marks' => $before, 'before_delivered' => $s->delivered_learning];
+                $h[] = ['event' => 'register_saved', 'by' => $r->user()->id, 'at' => now()->toIso8601String(), 'correction_reason' => $data['correction_reason'] ?? null, 'before_marks' => $before, 'before_delivered' => $s->delivered_learning, 'otj_basis' => $basis, 'group_otj_minutes' => $groupMinutes];
                 $s->history = $h;
                 $s->delivered_learning = $data['delivered_learning'] ?? null;
                 $s->version++;

@@ -183,10 +183,10 @@ class AttendanceWorkflowTest extends TestCase
             'planned_learning' => 'Previous generic weekly text',
             'breaks' => [['start' => '12:00', 'end' => '13:00']],
         ]]]])->save();
-        $subjects = ['voc-autocare-b1-t3', 'voc-autocare-b1-t4'];
+        $subjects = ['autocare:v44:b1-w1', 'autocare:v44:b1-w2'];
         $this->actingAs($tutor)->get('/sessions?group='.$group->id.'&plan_date=2026-12-01')
             ->assertOk()->assertSee('Subject from the scheme of work')
-            ->assertSee('Using the weekly schedule, 09:00–16:00')->assertSee('Vehicle safety inspection');
+            ->assertSee('Using the weekly schedule, 09:00–16:00')->assertSee('Workshop Safety, Hazards');
         $options = route('attendance.plan-options', ['group' => $group, 'date' => '2026-12-01']);
         $this->getJson($options)->assertOk()->assertJsonPath('timing.start', '09:00')->assertJsonFragment(['subjectId' => $subjects[0]]);
         $data = ['planner' => 'subjects', 'tutor_group_id' => $group->id, 'session_date' => '2026-12-01', 'timing' => 'weekly', 'subjects' => $subjects];
@@ -202,17 +202,17 @@ class AttendanceWorkflowTest extends TestCase
         $this->assertDatabaseCount('attendance_marks', 0);
         $this->assertDatabaseCount('register_training_records', 0);
         $this->get(route('attendance.show', $session))->assertOk()->assertSee('Register opens after the session')
-            ->assertSee('Vehicle safety inspection')->assertSee('Basic brake and tyre condition check');
+            ->assertSee('Workshop Safety, Hazards')->assertSee('Tools, Equipment and Safe Vehicle Support');
         $this->actingAs($this->actor('tutor'))->getJson($options)->assertForbidden();
         $this->post('/sessions', $data)->assertForbidden();
 
         $this->travelTo(Carbon::parse('2026-12-01 17:00'));
         $this->actingAs($tutor)->get(route('attendance.show', $session))->assertOk()
-            ->assertSee('The planned subjects are already selected')->assertSee('Confirm eligible OTJ delivered')->assertSee('Vehicle safety inspection')
-            ->assertSee('Basic brake and tyre condition check');
+            ->assertSee('The planned subjects are already selected')->assertSee('Confirm eligible OTJ delivered')->assertSee('Workshop Safety, Hazards')
+            ->assertSee('Tools, Equipment and Safe Vehicle Support');
         $this->post(route('attendance.save', $session), [
             'version' => $session->version, 'weekly_confirmed' => 1,
-            'delivered_learning' => 'Vehicle safety inspection was delivered.',
+            'delivered_learning' => 'Workshop Safety, Hazards was delivered.',
             'marks' => [$member->id => ['code' => 'O', 'arrival' => '09:00', 'departure' => '16:00']],
             'training' => ['subjects' => [$subjects[0]]],
         ])->assertRedirect()->assertSessionHasNoErrors();

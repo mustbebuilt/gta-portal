@@ -303,7 +303,7 @@ final class ReviewProgress121
             $sow = is_array($details['scheme_of_work'] ?? null) ? $details['scheme_of_work'] : null;
 
             $topicLabel = $sow
-                ? trim('Block '.$sow['block'].' · Week '.$sow['week'].' · '.$sow['subject'])
+                ? trim('Block '.$sow['block'].' · Week '.$sow['week'].(isset($sow['session']) ? ' · Session '.$sow['session'] : '').' · '.$sow['subject'])
                 : ($session->delivered_learning ?: 'Topic not recorded');
             $outcomeKey = $sow['outcome'] ?? null;
             $outcomeLabel = $outcomeKey ? (SchemeOfWork120::OUTCOMES[$outcomeKey] ?? $outcomeKey) : null;
@@ -381,29 +381,34 @@ final class ReviewProgress121
             ];
         }
 
+        $cutoff = filled($afterDate) ? $afterDate : today()->toDateString();
         $completed = $a->tutor_group_id
-            ? array_flip(SchemeOfWork120::completedWeekIds((int) $a->tutor_group_id))
+            ? array_flip(SchemeOfWork120::completedWeekIds((int) $a->tutor_group_id, through: $cutoff))
             : [];
         $remaining = array_values(array_filter($weeks, static fn (array $w): bool => ! isset($completed[$w['id']])));
         $nextTen = array_slice($remaining, 0, 10);
 
-        $cutoff = filled($afterDate) ? $afterDate : today()->toDateString();
-
         // Gather future dates from planned TrainingSessions + published TimetablePlanEntries
         $futureDates = [];
+        $confirmedWeeks = [];
+        $usesMappedWeeks = isset($weeks[0]['planned_otj_minutes']);
         $plannedSessions = TrainingSession::where(fn ($q) => $q->whereJsonContains('members', $a->id)->orWhereJsonContains('members', (string) $a->id))
             ->where('state', '!=', 'Cancelled')
             ->whereDate('session_date', '>', $cutoff)
             ->orderBy('session_date')
             ->limit(25)
-            ->get(['session_date', 'name']);
+            ->get(['session_date', 'name', 'history']);
 
         foreach ($plannedSessions as $s) {
             $d = $s->session_date->toDateString();
-            $futureDates[$d] ??= ['date' => $d, 'source' => $s->name ?: 'Planned session'];
+            $slot = ['date' => $d, 'source' => $s->name ?: 'Planned session'];
+            $futureDates[$d] ??= $slot;
+            foreach ($s->planned_subjects as $subject) {
+                $confirmedWeeks[$subject['subjectId']] ??= $slot;
+            }
         }
 
-        if ($a->tutor_group_id) {
+        if (! $usesMappedWeeks && $a->tutor_group_id) {
             $publishedPlanIds = TimetablePlan::where('state', 'Published')->pluck('id');
             if ($publishedPlanIds->isNotEmpty()) {
                 $entries = TimetablePlanEntry::whereIn('plan_id', $publishedPlanIds)
@@ -426,7 +431,7 @@ final class ReviewProgress121
         $scheduledCount = 0;
         $tbcCount = 0;
         foreach ($nextTen as $index => $week) {
-            $slot = $orderedDates[$index] ?? null;
+            $slot = $usesMappedWeeks ? ($confirmedWeeks[$week['id']] ?? null) : ($orderedDates[$index] ?? null);
             if ($slot !== null) {
                 $scheduledCount++;
             } else {
@@ -436,6 +441,7 @@ final class ReviewProgress121
                 'id' => $week['id'],
                 'block' => $week['block'],
                 'week' => $week['week'],
+                'session' => $week['session'] ?? null,
                 'subject' => $week['subject'],
                 'description' => $week['description'],
                 'confirmed_date' => $slot['date'] ?? null,

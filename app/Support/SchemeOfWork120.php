@@ -51,6 +51,13 @@ final class SchemeOfWork120
         }
 
         $programme = TaskCatalogue::PROGRAMMES[$key];
+        if ($key === 'autocare') {
+            return [
+                'key' => $key,
+                'label' => $programme['name'].' ('.$programme['code'].' v'.$programme['version'].') · Scheme of Work v4.4',
+                'weeks' => self::autocareWeeks(),
+            ];
+        }
         $tasks = TaskCatalogue::tasks($key);
         $byBlock = [];
         foreach ($tasks as $task) {
@@ -84,10 +91,27 @@ final class SchemeOfWork120
         ];
     }
 
-    public static function completedWeekIds(int $tutorGroupId, ?int $excludeSessionId = null): array
+    private static function autocareWeeks(): array
+    {
+        $weeks = json_decode(file_get_contents(resource_path('data/autocare-sow-v4.4.json')), true, 512, JSON_THROW_ON_ERROR);
+
+        return array_map(static function (array $week): array {
+            $session = $week['session'] ?? null;
+
+            return [
+                ...$week,
+                'id' => 'autocare:v44:b'.$week['block'].'-w'.$week['week'].($session ? '-'.strtolower($session) : ''),
+                'description' => '',
+                'label' => 'Block '.$week['block'].' · Week '.$week['week'].($session ? ' · Session '.$session : '').' · '.$week['subject'],
+            ];
+        }, $weeks);
+    }
+
+    public static function completedWeekIds(int $tutorGroupId, ?int $excludeSessionId = null, ?string $through = null): array
     {
         $sessionIds = TrainingSession::where('tutor_group_id', $tutorGroupId)
             ->where('state', '!=', 'Cancelled')
+            ->when($through !== null, fn ($query) => $query->whereDate('session_date', '<=', $through))
             ->when($excludeSessionId !== null, fn ($q) => $q->where('id', '!=', $excludeSessionId))
             ->pluck('id');
         if ($sessionIds->isEmpty()) {
@@ -105,12 +129,12 @@ final class SchemeOfWork120
         return array_keys($completed);
     }
 
-    public static function suggestedNext(array $catalogue, int $tutorGroupId, ?int $excludeSessionId = null): ?array
+    public static function suggestedNext(array $catalogue, int $tutorGroupId, ?int $excludeSessionId = null, ?string $through = null): ?array
     {
         if (! $catalogue['weeks']) {
             return null;
         }
-        $completed = array_flip(self::completedWeekIds($tutorGroupId, $excludeSessionId));
+        $completed = array_flip(self::completedWeekIds($tutorGroupId, $excludeSessionId, $through));
         foreach ($catalogue['weeks'] as $week) {
             if (! isset($completed[$week['id']])) {
                 return $week;

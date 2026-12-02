@@ -134,7 +134,7 @@
                 <tbody>
                     @foreach($upcoming121['weeks'] as $week)
                         <tr>
-                            <th scope="row">Block {{ $week['block'] }} · Week {{ $week['week'] }}</th>
+                            <th scope="row">Block {{ $week['block'] }} · Week {{ $week['week'] }}@if($week['session'] ?? null) · Session {{ $week['session'] }}@endif</th>
                             <td>{{ $week['subject'] }} ·
                                 @if(filled($week['confirmed_date'] ?? null))
                                     {{ $week['confirmed_date'] }}

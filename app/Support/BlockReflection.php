@@ -151,7 +151,7 @@ final class BlockReflection
 
     public static function registerStarts(TrainingSession $session, array $week, Collection $members, User $user): array
     {
-        if ((int) ($week['week'] ?? 0) !== 1 || empty($week['block']) || empty($week['catalogue'])) {
+        if ((int) ($week['block_week'] ?? $week['week'] ?? 0) !== 1 || empty($week['block']) || empty($week['catalogue'])) {
             return [];
         }
 

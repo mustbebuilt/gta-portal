@@ -9,9 +9,20 @@ use Carbon\CarbonImmutable;
 
 final class SessionPlanning
 {
-    public static function options(iterable $members, ?TutorGroup $group): array
+    public static function options(iterable $members, ?TutorGroup $group, bool $forPlanner = false): array
     {
-        $subjects = RegisterTraining::options($members);
+        $sow = SchemeOfWork120::catalogue($group, $members);
+        $mapped = isset($sow['weeks'][0]['planned_otj_minutes']);
+        $subjects = [];
+        if ($mapped) {
+            foreach ($sow['weeks'] as $week) {
+                $subjects[$week['id']] = ['subjectId' => $week['id'], 'label' => $week['label'], 'area' => 'vocational'];
+            }
+            if ($forPlanner) {
+                return $subjects;
+            }
+        }
+        $subjects += RegisterTraining::options($members);
         $groupCatalogue = $group?->programme_id
             ? TaskCatalogue::allocationKey(new Apprentice(['programme_id' => $group->programme_id])) : null;
         $catalogues = collect($members)->map(fn ($member) => TaskCatalogue::allocationKey($member))

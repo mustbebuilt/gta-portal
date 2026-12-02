@@ -1,7 +1,7 @@
 @extends('layout')
 @section('title',$session->name)
 @section('content')
-<link rel="stylesheet" href="{{ asset('assets/register120.css') }}?v=120-layout-1">
+<link rel="stylesheet" href="{{ asset('assets/register120.css') }}?v=128-register-1">
 <header class="page-heading"><div><p class="eyebrow">Apprentice Register</p><h1>{{ $session->group->name }}</h1><p>{{ $session->session_date->format('d M Y') }} · {{ $session->start_time }}–{{ $session->end_time }}</p><span class="status">{{ $session->state }}</span></div><a class="button" href="{{ route('attendance.index', $nextScope83) }}">Back to sessions</a></header>
 @include('learning.errors')
 @include('attendance.register-readiness')
@@ -24,6 +24,9 @@
         <textarea id="correction-reason" name="correction_reason" maxlength="2000" @if($errors->has('correction_reason')) aria-invalid="true" @endif>{{ old('correction_reason') }}</textarea>
     </details>
 @endif
+@php
+    $otjBasis = old('otj_basis', $session->marks->isNotEmpty() ? 'individual' : ($usePlannedOtjByDefault ? 'planned' : 'mixed'));
+@endphp
 @include('attendance.structured-training')
 <section class="panel register120-attendance" aria-labelledby="register-attendance-title">
 <h2 id="register-attendance-title">2. Attendance</h2>
@@ -47,8 +50,8 @@
 @endif
 <button type="button" data-full-session hidden>Attended for the full session</button><p class="muted" data-full-session-status role="status"></p>@if($m)<p class="muted">Recorded: {{$m->arrival??'Time not set'}}–{{$m->departure??'Time not set'}} · OTJ {{$m->otj_confirmed?number_format($m->otj_minutes/60,2).' hours':'Not confirmed'}}</p>@endif
 @php($personErrors83=old('marks.'.$a->id)!==null || $errors->has('marks') || collect($errors->keys())->contains(fn($key)=>str_starts_with($key,'marks.'.$a->id.'.')))
-<details @if($personErrors83)open @endif><summary>Change times, OTJ minutes or notes</summary><div class="form-grid"><div><label for="arrival-{{ $a->id }}">Actual arrival (attended codes)</label><input id="arrival-{{ $a->id }}" name="marks[{{ $a->id }}][arrival]" type="time" value="{{ old('marks.'.$a->id.'.arrival',$m?->arrival) }}"></div><div><label for="departure-{{ $a->id }}">Actual departure (attended codes)</label><input id="departure-{{ $a->id }}" name="marks[{{ $a->id }}][departure]" type="time" value="{{ old('marks.'.$a->id.'.departure',$m?->departure) }}"></div><div><label for="minutes-{{ $a->id }}">Eligible OTJ minutes, if reducing the proposal</label><input id="minutes-{{ $a->id }}" name="marks[{{ $a->id }}][minutes]" type="number" step="1" min="0" value="{{ old('marks.'.$a->id.'.minutes',$m?->otj_confirmed?$m->otj_minutes:null) }}"><p class="muted">Leave blank to use actual attendance less excluded periods. Never rounds up.</p></div><div><label for="adjustment-{{ $a->id }}">Reason for reducing eligible minutes</label><textarea id="adjustment-{{ $a->id }}" name="marks[{{ $a->id }}][adjustment]">{{ old('marks.'.$a->id.'.adjustment',$m?->adjustment) }}</textarea></div><div><label for="comment-{{ $a->id }}">Attendance comment</label><textarea id="comment-{{ $a->id }}" name="marks[{{ $a->id }}][comment]">{{ old('marks.'.$a->id.'.comment',$m?->comment) }}</textarea></div></div></details>
-<label class="check"><input type="checkbox" name="marks[{{ $a->id }}][otj_confirmed]" value="1" @checked(old('marks.'.$a->id) !== null ? old('marks.'.$a->id.'.otj_confirmed') : $m?->otj_confirmed)>Confirm eligible OTJ delivered in paid work time, excluding breaks and ineligible training.</label>
+<details @if($personErrors83)open @endif><summary>Change times, OTJ minutes or notes</summary><div class="form-grid"><div><label for="arrival-{{ $a->id }}">Actual arrival (attended codes)</label><input id="arrival-{{ $a->id }}" name="marks[{{ $a->id }}][arrival]" type="time" value="{{ old('marks.'.$a->id.'.arrival',$m?->arrival) }}"></div><div><label for="departure-{{ $a->id }}">Actual departure (attended codes)</label><input id="departure-{{ $a->id }}" name="marks[{{ $a->id }}][departure]" type="time" value="{{ old('marks.'.$a->id.'.departure',$m?->departure) }}"></div><div><label for="minutes-{{ $a->id }}">Eligible OTJ minutes, if reducing the proposal</label><input id="minutes-{{ $a->id }}" name="marks[{{ $a->id }}][minutes]" type="number" step="1" min="0" value="{{ old('marks.'.$a->id.'.minutes',$m?->otj_confirmed?$m->otj_minutes:null) }}"><p class="muted">For group OTJ, leave blank for full attendance. Enter actual minutes for an exception.</p></div><div><label for="adjustment-{{ $a->id }}">Reason for reducing eligible minutes</label><textarea id="adjustment-{{ $a->id }}" name="marks[{{ $a->id }}][adjustment]">{{ old('marks.'.$a->id.'.adjustment',$m?->adjustment) }}</textarea></div><div><label for="comment-{{ $a->id }}">Attendance comment</label><textarea id="comment-{{ $a->id }}" name="marks[{{ $a->id }}][comment]">{{ old('marks.'.$a->id.'.comment',$m?->comment) }}</textarea></div></div></details>
+<label class="check" data-individual-otj><input type="checkbox" name="marks[{{ $a->id }}][otj_confirmed]" value="1" @checked(old('marks.'.$a->id) !== null ? old('marks.'.$a->id.'.otj_confirmed') : $m?->otj_confirmed)>Confirm eligible OTJ delivered for this apprentice</label>
 <details><summary>Individual training exceptions</summary>
 @if($trainingOptions)
 <div data-topic-exceptions="{{ $a->id }}" data-saved-exceptions="{{ json_encode(old('training.topic_exceptions.'.$a->id, $structuredTraining['topicExceptions'][$a->id] ?? []), JSON_THROW_ON_ERROR) }}"></div>
@@ -68,7 +71,26 @@
 </section>
 <section class="panel" aria-labelledby="register-submit-title">
 <h2 id="register-submit-title">3. Review and submit</h2>
-<label class="check"><input type="checkbox" name="weekly_confirmed" value="1" @checked(old('weekly_confirmed'))> Confirm this register and its recorded training</label>
+<div class="form-grid">
+    <div>
+        <label for="register-otj-basis">Eligible off-the-job training (OTJ)</label>
+        <select id="register-otj-basis" name="otj_basis">
+            @if(isset($sowCatalogue['weeks'][0]['planned_otj_minutes']))
+                <option value="planned" @selected($otjBasis === 'planned')>Full scheme of work session</option>
+            @endif
+            <option value="mixed" @selected($otjBasis === 'mixed')>Enter actual group minutes</option>
+            <option value="none" @selected($otjBasis === 'none')>No eligible OTJ this session</option>
+            <option value="individual" @selected($otjBasis === 'individual')>Record individually</option>
+        </select>
+        <p class="muted" data-planned-otj-preview></p>
+    </div>
+    <div data-group-otj-minutes>
+        <label for="group-otj-minutes">Actual eligible minutes for the group</label>
+        <input id="group-otj-minutes" name="group_otj_minutes" type="number" min="1" step="1" value="{{ old('group_otj_minutes') }}">
+    </div>
+</div>
+<p class="muted">Group minutes apply to full attendance. Open an apprentice’s attendance details for late arrival, early departure, technical courses or missed vocational training.</p>
+<label class="check"><input type="checkbox" name="weekly_confirmed" value="1" @checked(old('weekly_confirmed'))> Confirm this register and the eligible training actually attended in paid work time, excluding breaks and ineligible activities.</label>
 <div class="form-actions">@if($nextRegister83)<button class="primary" name="after_save" value="next">Save and open next register</button>@endif<button @class(['primary'=>!$nextRegister83]) name="after_save" value="stay">{{ $session->regular_week ? 'Submit register' : 'Save actual register' }}</button></div></section>
 </form>
 @elseif($session->state !== 'Cancelled')
@@ -107,6 +129,6 @@
 @endif
 <details class="panel"><summary>Register history</summary>@forelse(array_reverse($session->history??[]) as $h)<p>{{ $h['event'] === 'session_planned_subjects' ? 'Subjects planned' : $h['event'] }} · {{ $h['at'] }} · User {{ $h['by'] }}</p>@if($h['correction_reason']??$h['reason']??null)<p>{{ $h['correction_reason']??$h['reason'] }}</p>@endif
 @empty<p>No register changes recorded.</p>@endforelse</details>
-<script src="{{ asset('assets/routine-workflows.js') }}?v=104" defer></script>
-<script src="{{ asset('assets/register120.js') }}?v=120-news-1" defer></script>
+<script src="{{ asset('assets/routine-workflows.js') }}?v=128-register-1" defer></script>
+<script src="{{ asset('assets/register120.js') }}?v=128-register-1" defer></script>
 @endsection
