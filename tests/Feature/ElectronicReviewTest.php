@@ -6,12 +6,16 @@ use App\Models\Apprentice;
 use App\Models\ElectronicReviewSigner as Signer;
 use App\Models\Employer;
 use App\Models\IndividualDeliveryPlan;
+use App\Models\LearningTask;
+use App\Models\MonthlyScorecard;
 use App\Models\Programme;
 use App\Models\ProgrammeOutcome;
 use App\Models\ProgressReviewDraft as Review;
 use App\Models\Qualification;
 use App\Models\SignedReviewRecord;
+use App\Models\SmartAction;
 use App\Models\TrainingTopic;
+use App\Models\TrainingSession;
 use App\Models\User;
 use App\Support\ApprenticeReminderSources;
 use App\Support\ElectronicReviews as E;
@@ -35,7 +39,7 @@ class ElectronicReviewTest extends TestCase
 {
     use LazilyRefreshDatabase;
 
-    private function fixture(bool $prepare = true): array
+    private function fixture(bool $prepare = true, bool $withTargets = false): array
     {
         Storage::fake('local');
         $admin = User::factory()->create(['role' => 'admin']);
@@ -55,14 +59,51 @@ class ElectronicReviewTest extends TestCase
         $plan = IndividualDeliveryPlan::where('apprentice_id', $a->id)->firstOrFail();
         $grant = EmployerActions::grant($admin, $admin->auth_version, $a, ['user_id' => $employer->id, 'version' => 0, 'identity_reference' => 'Fictional named account checks']);
         $authority = E::saveAuthority($admin, $admin->auth_version, $a, $grant, ['version' => 0, 'authority_reference' => 'PRIVATE-AUTHORITY-REFERENCE', 'expires_on' => today()->addDays(90)->toDateString()]);
+        $target = null;
+        if ($withTargets) {
+            MonthlyScorecard::factory()->create([
+                'apprentice_id' => $a->id, 'month' => today()->subDays(12)->format('Y-m'),
+                'comment' => 'More confident checking brake components',
+            ]);
+            TrainingSession::factory()->create([
+                'members' => [$a->id], 'session_date' => today()->subDays(14),
+                'name' => 'Autocare workshop', 'delivered_learning' => 'Identify braking components',
+            ]);
+            $submitted = now()->subDays(15);
+            LearningTask::factory()->create([
+                'apprentice_id' => $a->id, 'block' => 1, 'reference' => 'b1-t5',
+                'theme' => 'Workshop checks', 'status' => 'Approved', 'submitted_at' => $submitted,
+                'template' => ['kind' => 'impact', 'fields' => [
+                    ['role' => 'apprentice', 'type' => 'score', 'key' => 'start_score_1', 'name' => 'start_score_1'],
+                    ['role' => 'apprentice', 'type' => 'text', 'key' => 'end_new_capability', 'name' => 'end_new_capability'],
+                ]],
+                'submissions' => [[
+                    'submitted_at' => $submitted->toIso8601String(),
+                    'answers' => ['end_new_capability' => 'I can check and record brake disc wear.', 'evidence_references' => 'PRIVATE-REFLECTION-EVIDENCE'],
+                    'decision' => ['status' => 'Approved', 'date' => $submitted->toDateString()],
+                ]],
+            ]);
+            $target = SmartAction::factory()->create([
+                'apprentice_id' => $a->id, 'created_by' => $tutor->id, 'title' => 'Complete the brake inspection worksheet',
+            ]);
+            SmartAction::factory()->create([
+                'apprentice_id' => $a->id, 'created_by' => $tutor->id, 'title' => 'Unshared fictional action',
+            ]);
+        }
         $fields = ['reviewDate' => today()->subDays(10)->toDateString(), 'trainingFrom' => today()->subDays(80)->toDateString(), 'mentor' => $mentor->name, 'tutor' => $tutor->name, 'employerRep' => $employer->name, 'method' => 'Face to face', 'attendance' => 'Present', 'judgement' => 'On track', 'learning' => 'Fictional recorded training', 'progressDiscussion' => 'Progress checked against sources', 'previousCheck' => 'Existing action plan checked', 'previousNotes' => 'Recorded previous targets checked', 'planChange' => 'No', 'planChangeNotes' => 'No change agreed', 'newNeeds' => 'No', 'sharedSupport' => 'PRIVATE-SUPPORT-NEVER-SHARE', 'summary' => 'Fictional three-way discussion', 'absence' => 'Not applicable', 'trainingChecked' => 1, 'targetsAgreed' => 1, 'providerPrepared' => 1, 'safetyAnswer'=>'no'];
+        if ($withTargets) {
+            $fields['format83'] = 'simple83';
+            $fields['checked83'] = 1;
+            $fields['safetyAnswer'] = 'yes';
+            $fields['safetyFollowup'] = 'PRIVATE-INCIDENT-REFERENCE';
+        }
         $this->actingAs($tutor)->post('/apprentices/'.$a->id.'/reviews', ['fields' => $fields])->assertSessionHasNoErrors();
         $review = Review::where('apprentice_id', $a->id)->firstOrFail();
         $this->post('/apprentices/'.$a->id.'/reviews/'.$review->id.'/ready', ['version' => 1, 'confirmed' => 1])->assertSessionHasNoErrors();
         $review->refresh();
         $p = $prepare ? E::prepare($tutor, $tutor->auth_version, $review, ['version' => $review->version, 'authority_id' => $authority->id, 'expires_on' => today()->addDays(20)->toDateString()]) : null;
 
-        return compact('a', 'admin', 'checker', 'tutor', 'mentor', 'learner', 'employer', 'grant', 'authority', 'plan', 'review', 'p', 'e');
+        return compact('a', 'admin', 'checker', 'tutor', 'mentor', 'learner', 'employer', 'grant', 'authority', 'plan', 'review', 'p', 'e', 'target');
     }
 
     public function test_short_review_uses_existing_three_party_signing_without_private_support_or_legacy_packet_changes(): void
@@ -96,6 +137,95 @@ class ElectronicReviewTest extends TestCase
         $record=E::confirm($f['checker'],$f['checker']->auth_version,$packet,$packet->version,'Fictional independent check of the shorter record');
         $this->assertTrue(E::recordIntact($packet->fresh(),$record));
         $this->assertDatabaseCount('signed_review_records',1);
+    }
+
+    public function test_review_sign_off_shows_next_action_for_each_account(): void
+    {
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-11-30 10:00:00'));
+        $f = $this->fixture(false, withTargets: true);
+        $review = $f['review'];
+        $tutor = $f['tutor'];
+        $staffReview = $this->actingAs($tutor)->get(route('reviews.edit', [$f['a'], $review]))->assertOk();
+        $prepare = route('electronic-reviews.prepare-form', $review);
+
+        $this->actingAs($tutor)->get($prepare)->assertOk()->assertSee('Prepare private preview');
+        $this->post($prepare, [
+            'version' => $review->version, 'authority_id' => $f['authority']->id,
+            'expires_on' => today()->addDays(14)->toDateString(), 'action_ids' => [$f['target']->id],
+        ])->assertSessionHasNoErrors()->assertRedirect();
+        $f['p'] = \App\Models\ElectronicReviewPacket::where('active_review_id', $review->id)->firstOrFail();
+        $url = route('electronic-reviews.show', $f['p']);
+        $this->get($url)->assertOk()->assertSee('Check and release for signatures');
+        $this->actingAs($f['learner'])->get($url)->assertForbidden();
+        $this->actingAs($tutor)->post(route('electronic-reviews.release', $f['p']), [
+            'version' => $f['p']->version, 'sharing_checked' => 1,
+        ])->assertSessionHasNoErrors();
+
+        $this->actingAs($f['learner'])->get(route('experience.home'))->assertSee($url, false);
+        $learnerReview = $this->get($url)->assertOk()->assertSee('Your signature is needed')->assertSee('0 of 3 signed')
+            ->assertSee('Sign as Apprentice')->assertDontSee('PRIVATE-SUPPORT-NEVER-SHARE')
+            ->assertSee('reviews121.css', false)
+            ->assertSeeInOrder(['1. Progress', '2. Discussion', '3. Targets', '4. Finish'])
+            ->assertSee('Fictional recorded training')
+            ->assertSee('Fictional three-way discussion')
+            ->assertSee($f['target']->title)
+            ->assertSee('Progress at a glance')
+            ->assertSee('Apprenticeship journey')
+            ->assertSee('I can check and record brake disc wear.')
+            ->assertDontSee('PRIVATE-REFLECTION-EVIDENCE')
+            ->assertSee('Upcoming teaching (next 10 Scheme of Work weeks)')
+            ->assertSee('Date TBC')
+            ->assertSee('Identify braking components')
+            ->assertSee('More confident checking brake components')
+            ->assertSee('<summary>Supporting figures</summary>', false)
+            ->assertDontSee('Review period and supporting figures')
+            ->assertSee('Accidents, injuries and near misses')
+            ->assertSee('I checked the progress figures and current plan')
+            ->assertSee('class="r121-review-fields" disabled', false)
+            ->assertDontSee('name="after_save"', false)
+            ->assertDontSee('PRIVATE-INCIDENT-REFERENCE')
+            ->assertDontSee('Fictional source plan')
+            ->assertDontSee('Unshared fictional action');
+        $reviewHeadings = [
+            'Progress at a glance', 'Apprenticeship journey', 'Training since the last review and what’s next',
+            'What can they do now?', 'Monthly tutor snapshots',
+            'Review meeting', 'SMART targets', '4. Finish',
+        ];
+        $staffReview->assertSeeInOrder($reviewHeadings);
+        $learnerReview->assertSeeInOrder($reviewHeadings);
+        $this->post(route('electronic-reviews.respond', $f['p']), $this->data($f, $f['learner']))->assertSessionHasNoErrors();
+        $this->get($url)->assertOk()->assertSee('Your signature is recorded')->assertDontSee('Sign the review');
+
+        $this->actingAs($tutor)->get(route('electronic-reviews.index'))->assertOk()
+            ->assertSee('Waiting for Employer representative and Learning & Progress Mentor')->assertSee($url, false);
+        MonthlyScorecard::where('apprentice_id', $f['a']->id)->update(['comment' => 'Later monthly update']);
+        $this->actingAs($f['employer'])->get(route('employer-actions.index'))->assertSee($url, false);
+        $this->get($url)->assertOk()->assertSee('Sign as Employer representative')->assertSee('1 of 3 signed')
+            ->assertSee('More confident checking brake components')->assertDontSee('Later monthly update');
+        $this->post(route('electronic-reviews.respond', $f['p']), $this->data($f, $f['employer']))->assertSessionHasNoErrors();
+
+        $this->actingAs($f['mentor'])->get(route('electronic-reviews.index', ['filter' => 'mine']))
+            ->assertSee('Your signature is needed')->assertSee($url, false);
+        $this->get($url)->assertOk()
+            ->assertSee('Sign as Learning & Progress Mentor')->assertSee('2 of 3 signed');
+        $this->post(route('electronic-reviews.respond', $f['p']), $this->data($f, $f['mentor']))->assertSessionHasNoErrors();
+        $this->actingAs($tutor)->get($url)->assertOk()->assertSee('Waiting for the independent staff check')
+            ->assertDontSee('Confirm review and retain PDF');
+        $this->assertNull(SignedReviews::cycle($f['a'])['next_due']);
+
+        $this->actingAs($f['checker'])->get($url)->assertOk()->assertSee('Confirm review and retain PDF');
+        $this->post(route('electronic-reviews.confirm', $f['p']), [
+            'version' => $f['p']->fresh()->version, 'content_checked' => 1, 'identity_checked' => 1,
+            'signatures_checked' => 1, 'check_reference' => 'Fictional check reference',
+        ])->assertSessionHasNoErrors();
+        $this->actingAs($f['learner'])->get($url)->assertOk()->assertSee('Review complete');
+        $this->get(route('electronic-reviews.pdf', $f['p']))->assertOk()->assertDownload();
+        $this->assertSame('2027-01-29', SignedReviews::cycle($f['a'])['next_due']);
+        $stored = $f['p']->fresh()->snapshot['document']['review_sections'];
+        $this->assertCount(10, $stored['snapshot']['sow_upcoming']['weeks']);
+        $this->assertSame('Yes', $stored['safety_answer']);
+        $this->assertStringNotContainsString('PRIVATE-INCIDENT-REFERENCE', json_encode($stored));
+        $this->travelBack();
     }
 
     private function invalid(callable $fn): void

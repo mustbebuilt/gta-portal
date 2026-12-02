@@ -5,7 +5,7 @@
     $upcoming121 = $snapshot['sow_upcoming'] ?? null;
 @endphp
 
-@if(!empty($meters))
+@if(!empty($meters) || ($withReviewFigures ?? false))
 <section class="panel" aria-labelledby="r121-progress-title">
 <h2 id="r121-progress-title">Progress at a glance</h2>
 <div class="r121-meters">
@@ -13,9 +13,13 @@
         @php($pct = $meter['percent'] !== null ? max(0, min(100, (float) $meter['percent'])) : 0)
         <article class="r121-meter-card">
             <p class="r121-meter-label">{{ $meter['label'] }}</p>
+            @if($forPdf ?? false)
+                <p><strong>{{ $meter['value_label'] }}</strong></p>
+            @else
             <div class="r121-ring r121-ring--{{ $meter['tone'] }}" style="--r121-pct: {{ $pct }};" role="img" aria-label="{{ $meter['label'] }}: {{ $meter['value_label'] }} ({{ $meter['status'] }})">
                 <span class="r121-ring__val">{{ $meter['value_label'] }}</span>
             </div>
+            @endif
             <div class="r121-meter-meta">
                 <span class="r121-meter-status r121-meter-status--{{ $meter['tone'] }}">{{ $meter['status'] }}</span>
                 <p class="r121-meter-detail">{{ $meter['detail'] }}</p>
@@ -23,6 +27,9 @@
         </article>
     @endforeach
 </div>
+@if($withReviewFigures ?? false)
+    @include('reviews.progress-figures')
+@endif
 </section>
 @endif
 

@@ -1,0 +1,61 @@
+.signoff-people {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+    gap: .75rem;
+    list-style: none;
+    padding: 0;
+}
+
+.signoff-people li {
+    display: grid;
+    justify-items: start;
+    align-content: start;
+    gap: .25rem;
+    min-width: 0;
+    border: 1px solid currentColor;
+    border-radius: .625rem;
+    padding: .75rem;
+    overflow-wrap: anywhere;
+}
+
+.signoff-status {
+    padding: .2rem .55rem;
+    border-radius: .5rem;
+    font-weight: 700;
+    color: #604111;
+    background: #fff1cd;
+}
+
+.signoff-status[data-signer-state="Signed"] {
+    color: #165332;
+    background: #e5f5e9;
+}
+
+.signoff-status[data-signer-state="Declined"] {
+    color: #8a2431;
+    background: #ffe8ec;
+}
+
+.signoff-reason {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+#participant-record,
+#staff-check {
+    scroll-margin-top: 5rem;
+}
+
+#participant-record .panel,
+#participant-record .work-row {
+    overflow-wrap: anywhere;
+}
+
+#participant-record [id^="shared-review-"] {
+    scroll-margin-top: 5rem;
+}
+
+.signoff-answer {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}

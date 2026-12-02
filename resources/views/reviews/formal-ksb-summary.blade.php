@@ -1,5 +1,5 @@
 @if(array_key_exists('formal_ksb_results', $snapshot))
-    <details>
+    <details @if($forPdf ?? false) open @endif>
         <summary>Formal knowledge, skills and behaviours assessments</summary>
         @if($snapshot['formal_ksb_results'] === null)
             <p>An approved programme mapping is needed to record formal results.</p>
@@ -13,7 +13,7 @@
             @endforelse
             </ul>
         @endif
-        @if(!$review->exists || $review->state === 'Draft')
+        @if(!($forParticipant ?? false) && (!$review->exists || $review->state === 'Draft'))
             @if(\App\Support\LearningAccess::manager(auth()->user()) || \App\Support\LearningAccess::tutor(auth()->user(), $apprentice))
                 <p><a href="{{ route('reviews.ksb.index', $apprentice) }}">Record or check formal KSB results</a></p>
             @endif

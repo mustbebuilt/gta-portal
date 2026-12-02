@@ -214,7 +214,11 @@ class ElectronicReviews
                 }$actions[] = collect($row)->only('id', 'title', 'owner', 'status', 'due_date', 'completion_date')->all();
             }
             $document = ['reference' => $a->reference, 'apprentice_name' => $a->first_name.' '.$a->last_name, 'employer' => $a->employerLabel(), 'review_id' => $r->id, 'review_version' => $r->version, 'fields' => collect($r->fields)->only(array_keys(self::FIELDS))->all(), 'actions' => $actions, 'excluded' => 'Restricted support needs/summary, questionnaires, careers, private feedback, evidence files and internal source snapshots are not included.'];
-            if (($r->fields['format83']??null)==='simple83') $document['layout83']='simple83';
+            if (($r->fields['format83'] ?? null) === 'simple83') {
+                $document['layout83'] = 'simple83';
+                $document['review_sections'] = ParticipantReviewSections::capture($a, $r);
+                $document['excluded'] = 'Restricted support and incident details, private evidence and internal references are kept in their own records.';
+            }
             $s = ['document' => $document, 'binding' => $binding, 'expires_on' => $d['expires_on'], 'intent' => self::INTENT, 'declaration_version' => 'gta-participant-review-1'];
             $p = Packet::create(['id' => (string) Str::uuid(), 'apprentice_id' => $a->id, 'progress_review_draft_id' => $r->id, 'active_review_id' => $r->id, 'prepared_by' => $actor->id, 'snapshot' => $s, 'snapshot_hash' => self::digest($s), 'expires_on' => $d['expires_on']]);
             foreach ($binding['participants'] as $role => $person) {

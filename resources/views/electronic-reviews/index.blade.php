@@ -1,8 +1,49 @@
 @extends('layout')
-@section('title','Review signing')
+@section('title', 'Review signing')
 @section('content')
-<header class="page-heading"><div><p class="eyebrow">Participant review records</p><h1>Review signing</h1><p>Read and respond to your review record. All three participants sign the same released content; an independent staff check follows.</p></div></header>
-<form method="get"><label>Show<select name="filter">@foreach(['open'=>'Open','mine'=>'Waiting for me','all'=>'All','Draft'=>'Private drafts','Released'=>'Released','All signed'=>'Waiting for staff check','Checked'=>'Checked','Declined'=>'Declined','Withdrawn'=>'Withdrawn'] as $key=>$label)<option value="{{ $key }}" @selected($filter===$key)>{{ $label }}</option>@endforeach</select></label><button>Apply filter</button></form>
-@forelse($rows  as $p)<section class="panel"><h2><a href="{{ route('electronic-reviews.show',$p) }}">{{ $p->apprentice->reference }} · {{ $p->apprentice->first_name }} {{ $p->apprentice->last_name }}</a></h2><p>Review {{ $p->progress_review_draft_id }} · {{ $p->state }} · Response window ends {{ $p->expires_on->format('d M Y') }} @if(!$p->checked_at&&$p->expires_on->lt(today())) · Expired @endif</p></section>@empty<section class="panel"><p>No matching participant review records are available to your current account.</p></section>@endforelse
+<header class="page-heading">
+    <div><h1>Review signing</h1><p>See who needs to sign and which reviews need a staff check.</p></div>
+</header>
+<form method="get" class="toolbar">
+    <label>Show
+        <select name="filter">
+            @foreach(['open'=>'Open', 'mine'=>'Waiting for me', 'all'=>'All', 'Draft'=>'Private drafts', 'Released'=>'Waiting for signatures', 'All signed'=>'Waiting for staff check', 'Checked'=>'Checked', 'Declined'=>'Declined', 'Withdrawn'=>'Withdrawn'] as $key => $label)
+                <option value="{{ $key }}" @selected($filter === $key)>{{ $label }}</option>
+            @endforeach
+        </select>
+    </label>
+    <button>Apply filter</button>
+</form>
+<section class="panel" aria-label="Reviews">
+    @forelse($rows as $packet)
+        @php
+            $expired = in_array($packet->state, ['Draft', 'Released', 'All signed'], true) && $packet->expires_on->lt(today());
+            $waiting = $packet->signers->where('state', 'Pending');
+            $mySignature = $waiting->contains('user_id', auth()->id());
+            $waitingFor = collect(\App\Support\ElectronicReviews::ROLES)->only($waiting->pluck('role')->all())->join(', ', ' and ');
+        @endphp
+        <article class="work-row">
+            <div>
+                <h2><a href="{{ route('electronic-reviews.show', $packet) }}">{{ $packet->apprentice->first_name }} {{ $packet->apprentice->last_name }}</a></h2>
+                <p>{{ $packet->apprentice->reference }} · Review {{ $packet->progress_review_draft_id }}</p>
+                @if($expired)
+                    <p><strong>Signing window expired</strong> · {{ $packet->expires_on->format('d M Y') }}</p>
+                @elseif($packet->state === 'Released')
+                    <p><strong>{{ $mySignature ? 'Your signature is needed' : 'Waiting for '.$waitingFor }}</strong> · Sign by {{ $packet->expires_on->format('d M Y') }}</p>
+                @else
+                    <p><strong>{{ match ($packet->state) {
+                        'Draft' => 'Ready to check and release',
+                        'All signed' => 'Waiting for independent staff check',
+                        'Checked' => 'Review complete',
+                        'Declined' => 'GTA needs to review a declined signature',
+                        default => $packet->state,
+                    } }}</strong></p>
+                @endif
+            </div>
+        </article>
+    @empty
+        <p>No reviews match this view.</p>
+    @endforelse
+</section>
 {{ $rows->links() }}
 @endsection

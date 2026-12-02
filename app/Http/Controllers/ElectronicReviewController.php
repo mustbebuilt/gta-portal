@@ -38,11 +38,12 @@ class ElectronicReviewController extends Controller
         if ($filter === 'open') {
             $q->whereIn('state', ['Draft', 'Released', 'All signed', 'Declined']);
         } elseif ($filter === 'mine') {
-            $q->where('state', 'Released')->whereHas('signers', fn ($q) => $q->where('user_id', $r->user()->id)->where('state', 'Pending'));
+            $q->where('state', 'Released')->whereDate('expires_on', '>=', today()->toDateString())
+                ->whereHas('signers', fn ($q) => $q->where('user_id', $r->user()->id)->where('state', 'Pending'));
         } elseif ($filter !== 'all') {
             $q->where('state', $filter);
         }
-        $rows = $q->with('apprentice:id,reference,first_name,last_name')->orderByDesc('created_at')->orderByDesc('id')->get()->filter(fn ($p) => E::visible($r->user(), $p))->values();
+        $rows = $q->with(['apprentice:id,reference,first_name,last_name', 'signers:id,packet_id,role,state,user_id'])->orderByDesc('created_at')->orderByDesc('id')->get()->filter(fn ($p) => E::visible($r->user(), $p))->values();
         $page = Paginator::resolveCurrentPage();
 
         return $this->page('index', ['rows' => new LengthAwarePaginator($rows->forPage($page, 25), $rows->count(), 25, $page, ['path' => $r->url(), 'query' => $r->except('page')]), 'filter' => $filter]);
@@ -123,7 +124,21 @@ class ElectronicReviewController extends Controller
             }
         }
 
-        return $this->page('show', ['packet' => $packet, 'document' => $packet->snapshot['document'], 'signers' => $signers, 'own' => $signers->firstWhere('user_id', $r->user()->id), 'staff' => $staff, 'manager' => LearningAccess::manager($r->user()), 'current' => in_array($packet->state, ['Draft', 'Released', 'All signed'], true) ? E::current($packet) : null, 'events' => $events]);
+        $own = $signers->firstWhere('user_id', $r->user()->id);
+        $manager = LearningAccess::manager($r->user());
+        $current = in_array($packet->state, ['Draft', 'Released', 'All signed'], true) ? E::current($packet) : null;
+
+        return $this->page('show', [
+            'packet' => $packet,
+            'document' => $packet->snapshot['document'],
+            'signers' => $signers,
+            'own' => $own,
+            'staff' => $staff,
+            'manager' => $manager,
+            'current' => $current,
+            'canCheck' => $manager && $packet->prepared_by !== $r->user()->id && ! $own,
+            'events' => $events,
+        ]);
     }
 
     public function release(Request $r, Packet $packet)

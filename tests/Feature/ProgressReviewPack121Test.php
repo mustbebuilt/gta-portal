@@ -81,7 +81,7 @@ class ProgressReviewPack121Test extends TestCase
             'capability' => 'I can check and record brake disc wear.', 'status' => 'Awaiting marking',
         ]], $snapshot['block_reflections']);
         $this->actingAs($tutor)->get(route('reviews.create', $apprentice))->assertOk()
-            ->assertSee('What the apprentice can do now')->assertSee('I can check and record brake disc wear.')
+            ->assertSee('What can they do now?')->assertSee('I can check and record brake disc wear.')
             ->assertDontSee('Private evidence reference');
         $task->update(['answers' => ['end_new_capability' => 'Unsubmitted edit']]);
         $this->assertSame($snapshot['block_reflections'], ReviewSnapshot::capture($apprentice, $period)['block_reflections']);

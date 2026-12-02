@@ -13,7 +13,7 @@
                 }
             }
         @endphp
-        <details @if(!empty($needsSupportAreas)) open @endif>
+        <details @if(($forPdf ?? false) || !empty($needsSupportAreas)) open @endif>
             <summary>
                 {{ $monthly['month'] }} · Recorded
                 @if(!empty($needsSupportAreas))

@@ -17,7 +17,7 @@
 <p>Task/topic completion and qualification achievement are separate measures.</p>
 @php($approvedReflections = collect($snapshot['block_reflections'] ?? [])->where('status', 'Approved'))
 @if($approvedReflections->isNotEmpty())
-<h3>What the apprentice can do now</h3>
+<h3>What can they do now?</h3>
 @foreach($approvedReflections as $reflection)
 <p><strong>Block {{ $reflection['block'] }} · {{ $reflection['title'] }}</strong> · {{ $reflection['capability'] }}</p>
 @endforeach

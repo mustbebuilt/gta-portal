@@ -1,17 +1,174 @@
 @extends('layout')
-@section('title','Participant review sign-off')
+@section('title', 'Review sign-off')
+@push('styles')
+<link rel="stylesheet" href="{{ asset('assets/reviews121.css') }}?v=121-review-layout-1">
+<link rel="stylesheet" href="{{ asset('assets/review-signoff.css') }}?v=2">
+@endpush
 @section('content')
-<header class="page-heading"><div><p class="eyebrow">Review {{ $packet->progress_review_draft_id }}</p><h1>Participant review sign-off</h1><p>{{ $packet->state }} · Response window ends {{ $packet->expires_on->format('d M Y') }}</p></div></header>
-<a class="button" href="{{ route('electronic-reviews.index',['filter'=>'all']) }}">Back to review signing</a>@include('electronic-reviews.errors')
-@if($current===false)<p class="errors" role="status">This record expired or its source, account or authority changed. GTA must reconcile it before any further signing or confirmation.</p>@endif
-@if($packet->state==='Withdrawn')<p class="errors" role="status">Withdrawn. Previous decisions and any original PDF remain historical evidence; this record is not a current completed review reference.</p>@elseif($packet->state==='Declined')<p class="test-notice">A participant declined this record. GTA must resolve the issue and withdraw/reissue it; earlier decisions will be retained.</p>@elseif($packet->state==='All signed')<p class="test-notice">All three participants signed. An independent staff check is still required; the review cycle has not yet changed.</p>@endif
-@include('electronic-reviews.document')
-<section class="panel"><h2>Participant decisions</h2>@foreach($signers  as $s)<p><strong>{{ \App\Support\ElectronicReviews::ROLES[$s->role] }} · {{ $s->expected_name }}</strong> · {{ $s->state }} @if($s->attested_at) · {{ $s->attested_at->format('d M Y H:i') }} @endif</p>
-@if($s->state==='Declined'&&($staff||$own?->id===$s->id))<p style="white-space:pre-wrap">{{ $s->attestation['private_reason']??'' }}</p>@endif @endforeach</section>
-@if($staff&&$packet->state==='Draft'&&$current)<section class="panel"><h2>Release this exact record</h2><form method="post" action="{{ route('electronic-reviews.release',$packet) }}">@csrf<input type="hidden" name="version" value="{{ $packet->version }}"><label><input type="checkbox" name="sharing_checked" value="1" required>I checked every field and selected action above is appropriate to share with the three named participants.</label><button class="primary">Release to participant accounts</button></form><p>No message is sent by this action. Participants open Review signing after signing in.</p></section>@endif
-@if($own&&$own->state==='Pending'&&$packet->state==='Released'&&$current)<section class="panel"><h2>Your decision as {{ \App\Support\ElectronicReviews::ROLES[$own->role] }}</h2><p>{{ \App\Support\ElectronicReviews::INTENT }}</p><p>You can decline if this record needs correcting. GTA can read your reason; it is not shown to the other participants.</p><form method="post" action="{{ route('electronic-reviews.respond',$packet) }}">@csrf<input type="hidden" name="version" value="{{ $own->version }}"><input type="hidden" name="document_hash" value="{{ $packet->snapshot_hash }}"><label>Type your full name as recorded above<input name="typed_name" required maxlength="255" autocomplete="name"></label><label>Confirm your current sign-in password<input type="password" name="current_password" required autocomplete="current-password"></label><label>Private reason if declining<textarea name="reason" rows="3" maxlength="2000"></textarea></label><label><input type="checkbox" name="confirmed" value="1" required>I read this participant record and confirm this is my own decision.</label><div class="toolbar"><button class="primary" name="decision" value="Signed">Sign this participant record</button><button name="decision" value="Declined">Decline and ask GTA to review</button></div></form></section>@endif
-@if($manager&&$packet->state==='All signed'&&$current)<section class="panel"><h2>Independent staff check</h2><p>A different administrator/CEO from the preparer and participants must complete this check.</p><form method="post" action="{{ route('electronic-reviews.confirm',$packet) }}">@csrf<input type="hidden" name="version" value="{{ $packet->version }}"><label><input type="checkbox" name="content_checked" value="1" required>I checked the actual meeting, shared content and current delivery-plan source.</label><label><input type="checkbox" name="identity_checked" value="1" required>I checked all three named participants and current employer signing authority.</label><label><input type="checkbox" name="signatures_checked" value="1" required>I checked the three decisions against this exact record.</label><label>Private check/evidence reference<textarea name="check_reference" required rows="3" maxlength="4000"></textarea></label><button class="primary">Confirm checked review and retain PDF</button></form></section>@endif
-@if($packet->checked_at)<section class="panel"><h2>Retained review evidence</h2><p>Independently checked {{ $packet->checked_at->format('d M Y H:i') }}. The original file records that check; the current status is {{ $packet->state }}.</p><a class="button" href="{{ route('electronic-reviews.pdf',$packet) }}">Download original checked PDF</a></section>@endif
-@if($staff&&$packet->state!=='Withdrawn'&&(!$packet->checked_at||$manager))<details class="panel"><summary>Withdraw for correction or authority change</summary><form method="post" action="{{ route('electronic-reviews.withdraw',$packet) }}">@csrf<input type="hidden" name="version" value="{{ $packet->version }}"><label>Private reason<textarea name="reason" required maxlength="2000"></textarea></label><button>Withdraw this participant record</button></form><p>Signatures and original evidence are retained. Reopen/correct the private review separately, then prepare a new record. A checked withdrawal removes its current review-cycle reference.</p></details>@endif
-@if($staff)<details class="panel"><summary>Private record history</summary>@foreach($events  as $e)<p>{{ $e->created_at }} · {{ str_replace('_',' ',$e->event) }} · {{ $e->actor_name }} · Version {{ $e->record_version }}</p>@if($e->private_note)<p style="white-space:pre-wrap">{{ $e->private_note }}</p>@endif @endforeach</details>@endif
+@php
+    $fullReview = $document['review_sections'] ?? null;
+    $roles = \App\Support\ElectronicReviews::ROLES;
+    $canRespond = $own?->state === 'Pending' && $packet->state === 'Released' && $current;
+    $showCheck = $canCheck && $packet->state === 'All signed' && $current;
+    $canRelease = $staff && $packet->state === 'Draft' && $current;
+    $awaiting = $signers->where('state', 'Pending')->pluck('role')->map(fn ($role) => $roles[$role])->join(', ', ' and ');
+    $signed = $signers->where('state', 'Signed')->count();
+@endphp
+
+<div class="r121-review">
+<a class="r121-back" href="{{ route('electronic-reviews.index', ['filter' => 'all']) }}">← Review signing</a>
+@include('reviews.heading', [
+    'apprenticeName' => $document['apprentice_name'],
+    'programmeName' => $fullReview['programme'] ?? null,
+    'groupName' => $fullReview['group'] ?? null,
+    'reference' => $document['reference'],
+    'employerName' => $document['employer'],
+    'employerRepresentative' => $document['fields']['employerRep'] ?? null,
+    'learningMentor' => $document['fields']['mentor'] ?? null,
+    'tutorName' => $document['fields']['tutor'] ?? null,
+])
+@include('electronic-reviews.errors')
+
+<section class="panel r121-next" aria-labelledby="signoff-status">
+    @if($current === false)
+        <h2 id="signoff-status">GTA needs to check this record</h2>
+        @if($packet->expires_on->lt(today()))
+            <p>The signing window ended on {{ $packet->expires_on->format('d M Y') }}.</p>
+        @else
+            <p>The review, a participant’s account or the employer’s signing authority needs checking before signing can continue.</p>
+        @endif
+    @elseif($packet->state === 'Withdrawn')
+        <h2 id="signoff-status">Withdrawn</h2>
+        <p>Withdrawn. Previous decisions and any original PDF are retained for the record.</p>
+    @elseif($packet->state === 'Declined')
+        <h2 id="signoff-status">GTA needs to review a declined signature</h2>
+        <p>GTA can check the reason and issue a corrected review if needed.</p>
+    @elseif($packet->state === 'Checked')
+        <h2 id="signoff-status">Review complete</h2>
+        <p>Independently checked {{ $packet->checked_at?->format('d M Y H:i') }}.</p>
+        <a class="button primary" href="{{ route('electronic-reviews.pdf', $packet) }}">Download checked review PDF</a>
+    @elseif($packet->state === 'All signed')
+        <h2 id="signoff-status">Waiting for the independent staff check</h2>
+        <p>All three participants have signed. An administrator or the CEO who did not prepare or sign the review must check it before the next review date is updated.</p>
+        @if($showCheck)
+            <a class="button primary" href="#participant-record">Read the review to check</a>
+        @endif
+    @elseif($canRelease)
+        <h2 id="signoff-status">Check and release for signatures</h2>
+        <p>Read the record below to check what the three named participants will see. They can then sign in any order by {{ $packet->expires_on->format('d M Y') }}.</p>
+        <a class="button primary" href="#participant-record">Read the record to share</a>
+    @elseif($canRespond)
+        <h2 id="signoff-status">Your signature is needed</h2>
+        <p>Read the review below, then sign or ask GTA to correct it by {{ $packet->expires_on->format('d M Y') }}.</p>
+        <a class="button primary" href="#participant-record">Read the review</a>
+    @else
+        <h2 id="signoff-status">{{ $own?->state === 'Signed' ? 'Your signature is recorded' : 'Waiting for signatures' }}</h2>
+        <p>Waiting for {{ $awaiting }} · Sign by {{ $packet->expires_on->format('d M Y') }}</p>
+    @endif
+
+    <details @if(!$fullReview || $packet->state === 'Declined') open @endif>
+    <summary>{{ $signed }} of {{ $signers->count() }} signed</summary>
+    <ul class="signoff-people">
+        @foreach($roles as $role => $label)
+            @php($signer = $signers->firstWhere('role', $role))
+            <li>
+                <strong>{{ $label }}</strong>
+                <span>{{ $signer->expected_name }}@if($own?->id === $signer->id) (you)@endif</span>
+                <span class="signoff-status" data-signer-state="{{ $signer->state }}">{{ $signer->state === 'Pending' ? 'Awaiting signature' : $signer->state }}</span>
+                @if($signer->attested_at)
+                    <small>{{ $signer->attested_at->format('d M Y H:i') }}</small>
+                @endif
+                @if($signer->state === 'Declined' && ($staff || $own?->id === $signer->id))
+                    <p class="signoff-reason">{{ $signer->attestation['private_reason'] ?? '' }}</p>
+                @endif
+            </li>
+        @endforeach
+    </ul>
+    </details>
+</section>
+
+@if($fullReview)
+    @include('electronic-reviews.full-review')
+@elseif($canRelease || $canRespond || $showCheck)
+    @include('electronic-reviews.document')
+@else
+    <details class="panel">
+        <summary>Read the participant review</summary>
+        @include('electronic-reviews.document')
+    </details>
+@endif
+
+@if($canRelease)
+    <section class="panel" aria-labelledby="release-title">
+        <h2 id="release-title">Release for signatures</h2>
+        <form method="post" action="{{ route('electronic-reviews.release', $packet) }}">
+            @csrf
+            <input type="hidden" name="version" value="{{ $packet->version }}">
+            <label class="check"><input type="checkbox" name="sharing_checked" value="1" required>I checked that the record and selected actions are appropriate to share with the three named participants.</label>
+            <button class="primary">Release to participant accounts</button>
+        </form>
+        <p>Participants sign in to view and sign. Releasing the review sends no email or text.</p>
+    </section>
+@endif
+
+@if($canRespond)
+    <section class="panel" aria-labelledby="respond-title">
+        <h2 id="respond-title">Sign as {{ $roles[$own->role] }}</h2>
+        <p>{{ \App\Support\ElectronicReviews::INTENT }}</p>
+        <form method="post" action="{{ route('electronic-reviews.respond', $packet) }}">
+            @csrf
+            <input type="hidden" name="version" value="{{ $own->version }}">
+            <input type="hidden" name="document_hash" value="{{ $packet->snapshot_hash }}">
+            <label>Type your full name as shown above<input name="typed_name" required maxlength="255" autocomplete="name"></label>
+            <label>Confirm your current sign-in password<input type="password" name="current_password" required autocomplete="current-password"></label>
+            <label class="check"><input type="checkbox" name="confirmed" value="1" required>I read this review and confirm this is my own decision.</label>
+            <button class="primary" name="decision" value="Signed">Sign the review</button>
+            <details @if(old('decision') === 'Declined' || $errors->has('reason')) open @endif>
+                <summary>Ask GTA to correct this review</summary>
+                <label>What needs correcting? Only GTA can see this reason.<textarea name="reason" rows="3" maxlength="2000">{{ old('reason') }}</textarea></label>
+                <button name="decision" value="Declined">Decline and ask GTA to review</button>
+            </details>
+        </form>
+    </section>
+@endif
+
+@if($showCheck)
+    <section class="panel" id="staff-check" aria-labelledby="check-title">
+        <h2 id="check-title">Independent staff check</h2>
+        <form method="post" action="{{ route('electronic-reviews.confirm', $packet) }}">
+            @csrf
+            <input type="hidden" name="version" value="{{ $packet->version }}">
+            <label class="check"><input type="checkbox" name="content_checked" value="1" required>I checked the actual meeting, shared content and current delivery-plan source.</label>
+            <label class="check"><input type="checkbox" name="identity_checked" value="1" required>I checked all three named participants and current employer signing authority.</label>
+            <label class="check"><input type="checkbox" name="signatures_checked" value="1" required>I checked the three decisions against this exact record.</label>
+            <label>Private check reference<textarea name="check_reference" required rows="3" maxlength="4000"></textarea></label>
+            <button class="primary">Confirm review and retain PDF</button>
+        </form>
+    </section>
+@endif
+@if($packet->state === 'Withdrawn' && $packet->checked_at)
+    <p><a href="{{ route('electronic-reviews.pdf', $packet) }}">Download original checked PDF</a></p>
+@endif
+@if($staff && $packet->state !== 'Withdrawn' && (!$packet->checked_at || $manager))
+    <details class="panel">
+        <summary>Withdraw for correction or authority change</summary>
+        <form method="post" action="{{ route('electronic-reviews.withdraw', $packet) }}">
+            @csrf
+            <input type="hidden" name="version" value="{{ $packet->version }}">
+            <label>Private reason<textarea name="reason" required maxlength="2000"></textarea></label>
+            <button>Withdraw this participant record</button>
+        </form>
+        <p>Signatures and original evidence are retained. Reopen and correct the private review separately, then prepare a new record. Withdrawing a checked review removes it from the current review cycle.</p>
+    </details>
+@endif
+@if($staff)
+    <details class="panel">
+        <summary>Private record history</summary>
+        @foreach($events as $event)
+            <p>{{ $event->created_at }} · {{ str_replace('_', ' ', $event->event) }} · {{ $event->actor_name }} · Version {{ $event->record_version }}</p>
+            @if($event->private_note)<p class="signoff-reason">{{ $event->private_note }}</p>@endif
+        @endforeach
+    </details>
+@endif
+</div>
 @endsection
