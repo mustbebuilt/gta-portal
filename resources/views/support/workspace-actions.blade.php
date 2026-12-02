@@ -48,7 +48,7 @@
     @endforeach
     @foreach($sharedActions->where('state','Open') as $action)
         @php($code = $concerns->firstWhere('id', $action->support_concern_id)?->code)
-        @php($openActions->push(['title'=>$action->details['summary'] ?? 'Follow-up action', 'marker'=>$code, 'team'=>\App\Support\SupportRegister71::leadTeam($code, $action->details['lead_team'] ?? null), 'measure'=>$action->details['measure'] ?? null, 'owner'=>$action->owner?->name, 'due'=>$action->due_date->toDateString(), 'route'=>route('support-register71.complete-action',$action)]))
+        @php($openActions->push(['id'=>$action->id, 'title'=>$action->details['summary'] ?? 'Follow-up action', 'marker'=>$code, 'team'=>\App\Support\SupportRegister71::leadTeam($code, $action->details['lead_team'] ?? null), 'measure'=>$action->details['measure'] ?? null, 'owner'=>$action->owner?->name, 'due'=>$action->due_date->toDateString(), 'route'=>route('support-register71.complete-action',$action)]))
     @endforeach
     @foreach($plans->where('status','Active') as $plan)
         @foreach($plan->activities ?? [] as $activity)
@@ -59,7 +59,7 @@
         @endforeach
     @endforeach
     @forelse($openActions->sortBy(fn ($action) => $action['due'] ?? '9999-12-31') as $action)
-        <div class="support-item">
+        <div class="support-item" @isset($action['id']) id="support-action-{{ $action['id'] }}" @endisset>
             <p><strong>{{ $action['title'] }}</strong>
                 @if($action['due'] && $action['due'] < today()->toDateString()) <span class="status red">Overdue</span> @endif
             </p>

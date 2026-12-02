@@ -507,6 +507,7 @@ Route::middleware(['auth', ActiveAccount::class, RequireSecondFactor::class, Req
     Route::post('/staff-support-permissions/{target}', [SupportPermissionController::class, 'save'])->name('support.permissions.save');
     Route::get('/support', [SupportController::class, 'worklist'])->name('support.worklist');
     Route::get('/support/weekly-early-warnings', [WeeklyRetentionController::class, 'index'])->name('weekly-retention.index');
+    Route::post('/support/weekly-early-warnings/{check}/attendance-action', [WeeklyRetentionController::class, 'createAttendanceAction'])->name('weekly-retention.attendance-action');
     Route::post('/support/weekly-early-warnings/{check}/reviewed', [WeeklyRetentionController::class, 'reviewed'])->name('weekly-retention.reviewed');
     Route::get('/weekly-training-reminders', [WeeklyRetentionController::class, 'reminders'])->name('weekly-retention.reminders');
     Route::get('/apprentices/{apprentice}/support', [SupportController::class, 'index'])->name('support.index');

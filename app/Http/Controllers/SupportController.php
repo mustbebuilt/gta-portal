@@ -9,6 +9,7 @@ use App\Models\SupportSharedAction71;
 use App\Models\SupportPlan;
 use App\Models\TeachingInstruction;
 use App\Models\User;
+use App\Support\AttendanceSupportHandoff;
 use App\Support\EmployerAttendance;
 use App\Support\ExecutiveAccess;
 use App\Support\LearningAccess as Access;
@@ -151,7 +152,9 @@ class SupportController extends Controller
         $concerns = $concerns->groupBy('apprentice_id');
         $plans = $plans->groupBy('apprentice_id');
         $markerChoice = $filters['marker'] ?? null;
-        $rows = $people->sortBy([['last_name','asc'], ['first_name','asc'], ['id','asc']])->map(function ($person) use ($concerns, $markers, $schedules, $shared, $plans, $by, $today, $markerChoice) {
+        $attendanceWarnings = $markerChoice === null && $request->routeIs('support.worklist')
+            ? AttendanceSupportHandoff::forMeeting($people) : collect();
+        $rows = $people->sortBy([['last_name','asc'], ['first_name','asc'], ['id','asc']])->map(function ($person) use ($concerns, $markers, $schedules, $shared, $plans, $by, $today, $markerChoice, $attendanceWarnings) {
             $cases = $concerns->get($person->id, collect());
             $open = $cases->where('status', '!=', 'Closed');
             $codes = $open->pluck('code')->filter()->merge($markers->get($person->id, collect())->pluck('code'))->unique();
@@ -187,11 +190,13 @@ class SupportController extends Controller
                 }
             }
 
-            return ['person' => $person, 'open' => $open, 'codes' => $codes, 'due' => $due, 'unlinked' => $unlinked,
+            $warning = $attendanceWarnings->get($person->id);
+
+            return ['person' => $person, 'attendance_warning' => $warning, 'open' => $open, 'codes' => $codes, 'due' => $due, 'unlinked' => $unlinked,
                 'next_action' => $actions->sortBy(fn ($action) => $action['due'] ?? '9999-12-31')->first(),
-                'needs_review' => $due->isNotEmpty() || $unlinked->isNotEmpty(), 'overdue' => $overdue,
+                'needs_review' => $due->isNotEmpty() || $unlinked->isNotEmpty() || $warning !== null, 'overdue' => $overdue,
                 'first_review' => $first->isNotEmpty(), 'oldest_review' => $oldest,
-                'has_markers' => $reviewable->isNotEmpty() || $unlinked->isNotEmpty()];
+                'has_markers' => $reviewable->isNotEmpty() || $unlinked->isNotEmpty() || $warning !== null];
         })->when(isset($filters['marker']), fn ($rows) => $rows->filter(fn ($row) => $row['codes']->contains($filters['marker'])));
 
         $dueCount = $rows->where('needs_review', true)->count();

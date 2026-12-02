@@ -353,6 +353,7 @@ final class SupportRegister71
                 ...(!empty($data['measure']) ? ['measure' => $data['measure']] : []),
                 ...(!empty($data['target_template']) ? ['template' => $data['target_template']] : []),
                 ...(!empty($data['lead_team']) ? ['lead_team' => $data['lead_team']] : []),
+                ...(!empty($data['attendance_warning']) ? ['attendance_warning' => $data['attendance_warning']] : []),
                 'outcome' => null,
             ];
             $action->history = [[

@@ -87,7 +87,10 @@ class ReviewSnapshot
             'next_due'=>$meeting ? Carbon::parse($meeting)->addDays(70)->toDateString() : null,
         ];
 
+        $attendanceFollowup = AttendanceSupportHandoff::reviewStatus($a, $trainingFrom, $meeting);
+
         return ['review_summary' => $reviewSummary,
+            ...($attendanceFollowup ? ['staff_attendance_followup' => $attendanceFollowup] : []),
             'employer_context' => ReviewProgress121::employerContext($a),
             'progress_meters' => ReviewProgress121::meters($reviewSummary, $otj['summary'], $plan),
             'journey_summary' => ReviewProgress121::journey($a, $tasks, $plan),

@@ -8,6 +8,36 @@
     <h2>{{ $apprentice->first_name }} {{ $apprentice->last_name }} · {{ $apprentice->reference }}</h2>
     <p>{{ $selected['due']->count() }} {{ \Illuminate\Support\Str::plural('review', $selected['due']->count()) }} due · {{ $selected['unlinked']->count() }} to check · {{ $remaining }} {{ \Illuminate\Support\Str::plural('apprentice', $remaining) }} after this one</p>
 </section>
+@if($warning = $selected['attendance_warning'])
+<section class="panel">
+    <h2>Attendance follow-up</h2>
+    <p>Two consecutive missed training sessions.</p>
+    <ul>
+        @foreach($warning->evidence['attendance'] as $row)
+            <li>{{ \Carbon\Carbon::parse($row['date'])->format('j M Y') }}</li>
+        @endforeach
+    </ul>
+    @if(\App\Support\LearningAccess::training(auth()->user(), $apprentice))
+        <p><a href="{{ route('attendance.apprentice', $apprentice) }}">Open source attendance</a></p>
+    @endif
+    <form method="post" action="{{ route('weekly-retention.attendance-action', $warning) }}">
+        @csrf
+        <label>What needs to happen? <input name="summary" value="{{ old('summary') }}" maxlength="2000" required></label>
+        <label>How will we know it’s done? <input name="measure" value="{{ old('measure') }}" maxlength="1000" required></label>
+        <div class="form-grid">
+            <label>Owner <select name="owner_id" required>
+                <option value="">Choose owner</option>
+                @foreach($owners as $owner)
+                    <option value="{{ $owner->id }}" @selected((int) old('owner_id', auth()->id()) === $owner->id)>{{ $owner->name }}</option>
+                @endforeach
+            </select></label>
+            <label>Due date <input type="date" name="due_date" value="{{ old('due_date') }}" required></label>
+        </div>
+        <label class="check"><input type="checkbox" name="share_status" value="1" @checked(old('share_status'))> Include the due date and status in staff progress reviews</label>
+        <button class="primary">Save attendance action</button>
+    </form>
+</section>
+@endif
 @include('support.marker-reviews', ['inMeeting' => true])
 @include('support.workspace-actions')
 <p><a href="{{route('support.index',$apprentice)}}">Full support record and history</a></p>

@@ -1,6 +1,6 @@
 <?php
 namespace App\Http\Controllers;
-use App\Support\{AssignmentChecks,MyResponsibilities};
+use App\Support\{AssignmentChecks,AttendanceSupportHandoff,MyResponsibilities};
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Str;
@@ -20,7 +20,7 @@ class MyResponsibilitiesController extends Controller
         })->values();
         $page=min((int)($data['page']??1),max(1,(int)ceil($filtered->count()/20)));
         $rows=new LengthAwarePaginator($filtered->slice(($page-1)*20,20)->values(),$filtered->count(),20,$page,['path'=>$request->url(),'query'=>$request->except('page')]);
-        return response()->view('responsibilities.index',['rows'=>$rows,'roles'=>$summary['roles'],'counts'=>$summary['counts'],'total'=>$summary['total'],'selectedRole'=>$role,'search'=>$search])
+        return response()->view('responsibilities.index',['rows'=>$rows,'roles'=>$summary['roles'],'counts'=>$summary['counts'],'total'=>$summary['total'],'selectedRole'=>$role,'search'=>$search,'attendanceActions'=>AttendanceSupportHandoff::ownedBy($request->user())])
             ->header('Cache-Control','no-store, private');
     }
 }

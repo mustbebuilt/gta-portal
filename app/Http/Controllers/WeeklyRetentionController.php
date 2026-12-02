@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Apprentice;
 use App\Models\WeeklyRetentionCheck;
 use App\Models\WeeklyRetentionReminder;
+use App\Support\AttendanceSupportHandoff;
 use App\Support\SupportAccess;
 use App\Support\WeeklyRetention;
 use Illuminate\Http\Request;
@@ -40,6 +41,22 @@ class WeeklyRetentionController extends Controller
 
         return response()->view('support.weekly-retention-reminders', compact('reminders'))
             ->header('Cache-Control', 'no-store, private');
+    }
+
+    public function createAttendanceAction(Request $request, WeeklyRetentionCheck $check)
+    {
+        abort_unless(SupportAccess::team($request->user(), $check->apprentice), 403);
+        $data = $request->validate([
+            'summary' => ['required', 'string', 'max:2000'],
+            'measure' => ['required', 'string', 'max:1000'],
+            'owner_id' => ['required', 'integer'],
+            'due_date' => ['required', 'date_format:Y-m-d'],
+            'share_status' => ['sometimes', 'accepted'],
+        ]);
+        AttendanceSupportHandoff::create($request->user(), $check, $data);
+
+        return redirect()->to(route('support.index', ['apprentice' => $check->apprentice, 'area' => 'actions']).'#support-actions')
+            ->with('status', 'Attendance follow-up saved.');
     }
 
     public function reviewed(Request $request, WeeklyRetentionCheck $check)

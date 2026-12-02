@@ -13,7 +13,7 @@
     $currentPlan = $plans->where('status', '!=', 'Closed')->sortByDesc('id')->first();
     $planConcerns = $concerns->filter(fn ($concern) => $concern->code && !in_array($concern->code, ['IM18', 'IM19', 'IM27', 'IM28', 'IM32', 'IM33'], true));
     $oldForm = (string) old('_support_form');
-    $openActionArea = session('support_record_area') === 'actions'
+    $openActionArea = request()->query('area') === 'actions' || session('support_record_area') === 'actions'
         || request()->filled('target_marker')
         || $oldForm === route('support-register71.add-action')
         || preg_match('~/(?:complete-action|follow-up)$|/support-register/actions/[^/]+/complete$~', $oldForm);

@@ -62,6 +62,9 @@
                 <div class="register-badges">
                     @foreach($row['codes'] as $code)<span class="register-marker" title="{{ $codes[$code] ?? $code }}" aria-label="{{ $code }} {{ $codes[$code] ?? '' }}">{{ $code }} · {{ $codes[$code] ?? 'Marker' }}</span>@endforeach
                 </div>
+                @if($row['attendance_warning'])
+                    <p class="muted">Two consecutive missed training sessions</p>
+                @endif
                 <span class="register-status {{ $row['overdue'] ? 'is-overdue' : ($row['needs_review'] ? 'is-attention' : 'is-positive') }}">{{ $row['overdue'] ? 'Review overdue' : ($row['first_review'] ? 'First review' : ($row['needs_review'] ? 'Needs review' : 'No review due')) }}</span>
             </div>
             <div class="register-action">

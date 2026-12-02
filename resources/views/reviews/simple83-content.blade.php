@@ -47,6 +47,12 @@
 <p>Keep private support and incident details in their restricted records.</p>
 </section>
 <section class="panel" id="review-3"><span id="review-5"></span><h2>SMART targets</h2>
+@if(!$forParticipant && !empty($snapshot['staff_attendance_followup']))
+    <h3>Attendance follow-up (staff only)</h3>
+    @foreach($snapshot['staff_attendance_followup'] as $followup)
+        <p>Due {{ \Carbon\Carbon::parse($followup['due'])->format('j M Y') }} · {{ $followup['status'] }}</p>
+    @endforeach
+@endif
 @if($editable)<p>Open targets carry forward from the Action Plan. Review their owners and dates before agreeing any changes.</p>@endif
 @forelse(collect($targets)->where('status','!=','Completed') as $target)<article class="work-row"><div><h3>{{$target['title']}}</h3>@if(($target['relevance']??null)===\App\Models\SmartAction::OTJ_CATCHUP)<span class="badge">OTJ catch-up</span>@endif<p>{{$target['owner']}} · Due {{$target['due_date']??'Not set'}} · {{$target['status']}}</p></div></article>@empty<p>No unfinished targets recorded.</p>@endforelse
 @if($editable && \App\Support\LearningAccess::training(auth()->user(), $apprentice))
