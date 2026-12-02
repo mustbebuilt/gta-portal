@@ -44,6 +44,11 @@ class LearningTaskController extends Controller
         $focusBlock = $nextTask?->block ?? $tasks->firstWhere('status', 'Awaiting marking')?->block
             ?? $tasks->first(fn ($task) => $task->status !== 'Approved')?->block ?? $tasks->first()?->block;
 
+        $manage = Access::manager($r->user());
+        $approvedPlan = $manage && $status === null && $tasks->isNotEmpty()
+            ? \App\Support\DeliveryPlan::approved($apprentice)
+            : null;
+
         return view('learning.index', [
             'apprentice' => $apprentice,
             'tasks' => $tasks,
@@ -53,7 +58,10 @@ class LearningTaskController extends Controller
             'nextTask' => $nextTask,
             'focusBlock' => $focusBlock,
             'releaseStates' => BlockRelease::states($tasks),
-            'manage' => Access::manager($r->user()),
+            'manage' => $manage,
+            'canPreviewDeadlines' => $approvedPlan !== null && $tasks->contains(
+                fn (LearningTask $task) => \App\Support\DeliveryPlan::deadline($task, $approvedPlan) !== null
+            ),
             'blockControl' => LearningBlockControl::where('apprentice_id', $apprentice->id)->first(),
         ]);
     }

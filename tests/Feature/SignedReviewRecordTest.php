@@ -5,6 +5,8 @@ use App\Models\Apprentice;
 use App\Models\ManagementPack;
 use App\Models\ProgressReviewDraft;
 use App\Models\SignedReviewRecord;
+use App\Models\TrainingSession;
+use App\Models\TutorGroup;
 use App\Support\PrivateEvidence;
 use App\Support\SignedReviews;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
@@ -58,6 +60,45 @@ class SignedReviewRecordTest extends TestCase
         $this->actingAs($ceo)->post('/signed-review-records/'.$record->id.'/confirm',$this->checks($record))->assertSessionHasErrors('version');
         $this->assertDatabaseCount('signed_review_events',2);
         if($dir=getenv('GTA_QA_EXPORT_DIR')){$pdf=$this->get('/apprentices/'.$a->id.'/reviews/'.$r->id.'/draft.pdf')->assertOk();file_put_contents($dir.'/review-for-external-signing.pdf',$pdf->getContent());}
+    }
+
+    public function test_register_correction_updates_current_otj_but_preserves_checked_review(): void
+    {
+        Storage::fake('local');
+        [$a, $admin, $ceo, $tutor] = $this->approvedFixture();
+        $mentor = $this->newActor('mentor');
+        $a->update(['mentor_id' => $mentor->id]);
+        $group = TutorGroup::factory()->create(['tutor_id' => $tutor->id, 'programme_id' => $a->programme_id]);
+        $session = TrainingSession::factory()->create([
+            'tutor_group_id' => $group->id, 'members' => [$a->id],
+            'session_date' => today()->subDays(12), 'start_time' => '09:00', 'end_time' => '16:00',
+            'breaks' => [['start' => '12:00', 'end' => '13:00']],
+        ]);
+        $marks = [
+            'version' => $session->version, 'delivered_learning' => 'Fictional brake inspection practice',
+            'marks' => [$a->id => ['code' => 'O', 'arrival' => '09:00', 'departure' => '16:00', 'otj_confirmed' => 1]],
+        ];
+        $save = route('attendance.save', $session);
+        $this->actingAs($tutor)->post($save, $marks)->assertSessionHasNoErrors();
+        $review = $this->readyReview($a, $tutor, $mentor, 10);
+        $before = $review->source_snapshot;
+        $this->assertSame(360, $before['review_summary']['period_otj_minutes']);
+        $record = $this->uploadCopy($a, $review, $admin);
+        $this->actingAs($ceo)->post('/signed-review-records/'.$record->id.'/confirm', $this->checks($record))
+            ->assertSessionHasNoErrors();
+        $this->assertNotNull($record->fresh()->checked_at);
+        $pdf = route('reviews.signed.download', $record);
+
+        $marks['version'] = $session->fresh()->version;
+        $marks['correction_reason'] = 'Checked the original arrival record.';
+        $marks['marks'][$a->id]['arrival'] = '10:00';
+        $this->actingAs($tutor)->post($save, $marks)->assertSessionHasNoErrors();
+        $this->get(route('otj.show', $a))->assertOk()->assertSee('5.00');
+        $current = $this->get(route('reviews.create', $a))->assertOk()->viewData('snapshot');
+        $this->assertSame(300, $current['otj_position']['recorded_minutes']);
+        $frozen = $this->get(route('reviews.edit', [$a, $review]))->assertOk()->viewData('snapshot');
+        $this->assertSame($before, $frozen);
+        $this->get($pdf)->assertOk()->assertDownload();
     }
 
     public function test_required_checks_signer_identity_dates_and_frozen_state_are_enforced(): void

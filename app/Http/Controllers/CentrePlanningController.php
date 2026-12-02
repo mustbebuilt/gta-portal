@@ -1,7 +1,7 @@
 <?php
 namespace App\Http\Controllers;
-use App\Models\{User,TutorGroup,TimetableRoom as Room,TimetablePlan as Plan,TimetablePlannerAccess as Access,TimetablePlanEntry as Entry,TrainingSession,TimetableDeliveryRecord};
-use App\Support\{CentrePlanning as P,CentreTimetable as T,LearningAccess,OccurrenceRegisters,RegisterCreation,RegisterFollowup,ReviewedImports,WeeklyRegisters};
+use App\Models\{Apprentice,User,TutorGroup,TimetableRoom as Room,TimetablePlan as Plan,TimetablePlannerAccess as Access,TimetablePlanEntry as Entry,TrainingSession,TimetableDeliveryRecord};
+use App\Support\{CentrePlanning as P,CentreTimetable as T,LearningAccess,OccurrenceRegisters,RegisterCreation,RegisterFollowup,ReviewedImports,SessionPlanning,WeeklyRegisters};
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -144,6 +144,7 @@ class CentrePlanningController extends Controller {
          $regularRegisters = TrainingSession::whereIn('tutor_group_id', $groups->keys())
              ->whereIn('regular_week', $weeks)->get(['tutor_group_id', 'regular_week'])
              ->keyBy(fn (TrainingSession $record) => $record->tutor_group_id.':'.$record->regular_week);
+         $subjectsByGroup = [];
          foreach ($entries as $entry) {
              $group = $groups->get($entry->group_id);
              $overlaps = OccurrenceRegisters::overlaps($entry, $nearby);
@@ -151,13 +152,20 @@ class CentrePlanningController extends Controller {
              $future = $plan->state === 'Published' && \Carbon\Carbon::parse($entry->work_date->toDateString().' '.$entry->start_time, config('app.timezone'))->gt(now());
              $defaults = $group ? OccurrenceRegisters::weeklyDefaults($entry, $group) : null;
              $weeklyCollision = $defaults && $regularRegisters->has($entry->group_id.':'.$defaults['week']);
+             $canCreate = $current && $future && $overlaps->isEmpty() && !$entry->link_proof && !$entry->training_session_id
+                 && !$weeklyCollision && $group && RegisterCreation::allowed($r->user(), $group);
+             if ($canCreate && !isset($subjectsByGroup[$group->id])) {
+                 $subjectsByGroup[$group->id] = SessionPlanning::mappedSubjects(
+                     Apprentice::where('tutor_group_id', $group->id)->get(), $group
+                 );
+             }
              $actions[$entry->work_date->toDateString()] = [
                  'entry' => $entry,
                  'session' => $session,
                  'overlaps' => $overlaps->filter(fn ($record) => RegisterFollowup::canOpen($r->user(), $record)),
                  'review' => !$session && (!$current || $overlaps->isNotEmpty() || $entry->link_proof || $entry->training_session_id || $weeklyCollision),
-                 'canCreate' => $current && $future && $overlaps->isEmpty() && !$entry->link_proof && !$entry->training_session_id
-                     && !$weeklyCollision && $group && RegisterCreation::allowed($r->user(), $group),
+                 'canCreate' => $canCreate,
+                 'mappedSubjects' => $canCreate ? $subjectsByGroup[$group->id] : [],
                  'canLink' => $session && $future && !$entry->link_proof && !$session->marks_exists && !filled($session->delivered_learning),
                  'needsLinkReview' => $entry->link_proof && !P::linkCurrent($entry, $plan),
                  'defaults' => $defaults['settings'] ?? null,

@@ -14,8 +14,19 @@
             <input type="hidden" name="version" value="{{ $p->version }}">
             <input type="hidden" name="_register_entry" value="{{ $entry->id }}">
             @if($defaults)<p>Learning and breaks are filled from the weekly register schedule for this date.</p>@endif
+            @if($action['mappedSubjects'])
+                <label>Scheme of work block and week
+                    <select name="planned_subject_id">
+                        <option value="">Use the planned learning below</option>
+                        @foreach($action['mappedSubjects'] as $subject)
+                            <option value="{{ $subject['subjectId'] }}" @selected($editing && old('planned_subject_id') === $subject['subjectId'])>{{ $subject['label'] }}</option>
+                        @endforeach
+                    </select>
+                </label>
+                <p class="muted">A selected teaching week supplies the planned learning for the register and the expected date for Progress Reviews.</p>
+            @endif
             <label>Planned learning
-                <textarea name="planned_learning" maxlength="10000" required>{{ $editing ? old('planned_learning') : ($defaults['planned_learning'] ?? '') }}</textarea>
+                <textarea name="planned_learning" maxlength="10000" @required(!$action['mappedSubjects'])>{{ $editing ? old('planned_learning') : ($defaults['planned_learning'] ?? '') }}</textarea>
             </label>
             @foreach($breaks as $i => $break)
                 <div class="form-grid">

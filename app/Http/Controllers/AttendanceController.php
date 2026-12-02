@@ -182,10 +182,7 @@ class AttendanceController extends Controller
                 'start_time' => $timing['start'],
                 'end_time' => $timing['end'],
             ], $breaks);
-            $session->history = [[
-                'event' => 'session_planned_subjects', 'at' => now()->toIso8601String(),
-                'by' => $actor->id, 'subjects' => $subjects, 'other_subject' => $data['other_subject'] ?? null,
-            ]];
+            $session->history = [SessionPlanning::plannedSubjectsEvent($actor, $subjects, $data['other_subject'] ?? null)];
             $session->regular_week = $weekly['week'] ?? null;
             $session->save();
 

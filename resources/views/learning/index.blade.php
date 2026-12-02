@@ -24,6 +24,9 @@
         <a class="button primary" href="{{ route('tasks.show', $nextTask) }}">{{ $nextTask->status === 'Referred' ? 'Make your task changes' : 'Open next task' }}</a>
     @endif
     <p><strong>{{ $approved }} of {{ $all }} tasks approved</strong></p>
+    @if($canPreviewDeadlines)
+        <p><a href="{{ route('delivery.show', $apprentice) }}#task-deadlines">Preview unset task deadlines from the training plan</a></p>
+    @endif
     @if(($counts['Awaiting marking'] ?? 0) || ($counts['Referred'] ?? 0))
         <p>{{ $counts['Awaiting marking'] ?? 0 }} with the tutor for marking · {{ $counts['Referred'] ?? 0 }} returned for changes</p>
     @endif
