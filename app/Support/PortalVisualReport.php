@@ -5,7 +5,7 @@ use Illuminate\Http\Request;
 use Carbon\Carbon;
 class PortalVisualReport
 {
- public static function capture(Request $r):array
+ public static function capture(Request $r, bool $offerNarrowing = false):array
  {
   $u=PortalActions::actor($r->user());abort_unless(in_array($u->role,['admin','ceo','tutor','apprentice'],true),403);
   if($u->role==='apprentice'){abort_unless(ApprenticeExperience::profile($u),409,'Ask GTA to check your single linked apprentice profile.');}
@@ -21,7 +21,14 @@ class PortalVisualReport
    $data['apprentice'] = $person->id;
   }
   if($data['apprentice']??null){abort_unless((clone$scope)->exists(),404);}
-  abort_if((clone $scope)->count() > 200, 422, 'This report covers more than 200 records, including any historic records in the selection. Choose a tutor group or an apprentice.');
+  $count = (clone $scope)->count();
+  if ($count > 200) {
+   abort_unless($offerNarrowing, 422, 'Narrow the report to at most 200 apprentices.');
+   $groups = \App\Models\TutorGroup::query()->whereIn('id', Apprentice::visibleTo($u)
+    ->whereNotNull('tutor_group_id')->select('tutor_group_id'))->orderBy('name')->get(['id', 'name']);
+   return ['narrowing' => true, 'count' => $count, 'groups' => $groups,
+    'group' => $data['group'] ?? null, 'from' => $from, 'to' => $to];
+  }
   $people = $scope->with('programmeRecord')->orderBy('last_name')->get();
   $ids = $people->pluck('id')->all();
   $tasks = LearningTask::whereIn('apprentice_id', $ids)

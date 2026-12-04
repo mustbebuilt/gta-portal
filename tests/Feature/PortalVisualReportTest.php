@@ -65,7 +65,16 @@ class PortalVisualReportTest extends TestCase
   [$u,$a]=$this->f();$this->actingAs($u)->get('/visual-reports')->assertOk();$this->get('/visual-reports.pdf')->assertOk();foreach(['learning_tasks','progress_review_drafts','support_plans','portal_operations_events']as$table){$this->assertDatabaseCount($table,0);}
  }
  public function test_large_report_requires_narrower_authorised_scope():void{
-  [$u]=$this->f();Apprentice::factory()->count(200)->create();$this->actingAs($u)->get('/visual-reports')->assertUnprocessable();
+  [$u,$apprentice]=$this->f();
+  $group=TutorGroup::factory()->create(['name'=>'Fictional allocated group']);
+  $apprentice->update(['tutor_group_id'=>$group->id]);
+  Apprentice::factory()->count(200)->create();
+  $this->actingAs($u)->get('/visual-reports')->assertOk()
+   ->assertHeader('Cache-Control','no-store, private')->assertSee('Choose a smaller report')
+   ->assertSee('201 apprentice records')->assertSee($group->name)->assertDontSee('Download full PDF');
+  $this->get('/visual-reports?group='.$group->id)->assertOk()->assertSee('Download full PDF');
+  $this->get('/visual-reports.pdf')->assertUnprocessable();
+  $this->getJson('/visual-reports')->assertUnprocessable();
  }
  public function test_chart_svg_escapes_labels_and_has_a_zero_axis():void{
   $svg=C::svg(['title'=>'<script>alert(1)</script>','type'=>'bars','rows'=>[['label'=>'<img onerror=alert(1)>','value'=>5]]]);$this->assertStringNotContainsString('<script>',$svg);$this->assertStringContainsString('&lt;script&gt;',$svg);$this->assertStringContainsString('>0</text>',$svg);

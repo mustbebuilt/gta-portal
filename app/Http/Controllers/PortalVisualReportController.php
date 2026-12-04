@@ -25,7 +25,7 @@ class PortalVisualReportController extends Controller
     private function respond(Request $request, bool $pdf)
     {
         try {
-            $report = PortalVisualReport::capture($request);
+            $report = PortalVisualReport::capture($request, offerNarrowing: ! $pdf && ! $request->expectsJson());
         } catch (ValidationException|HttpException $error) {
             if ($request->expectsJson() || ($error instanceof HttpException && $error->getStatusCode() !== 422)) {
                 throw $error;
@@ -34,9 +34,15 @@ class PortalVisualReportController extends Controller
             return $this->recover($request, $error instanceof ValidationException ? $error->validator->errors()->first() : $error->getMessage());
         }
 
-        return $pdf
-            ? PortalPdf::response('pdf.visual-report', compact('report'), 'GTA-Portal-Report-'.today()->toDateString())
-            : response()->view('visual-reports.index', compact('report'))->header('Cache-Control', 'private, no-store')->header('Referrer-Policy', 'no-referrer');
+        if ($pdf) {
+            return PortalPdf::response('pdf.visual-report', compact('report'), 'GTA-Portal-Report-'.today()->toDateString());
+        }
+
+        $view = isset($report['narrowing']) ? 'visual-reports.narrow' : 'visual-reports.index';
+
+        return response()->view($view, compact('report'))
+            ->header('Cache-Control', 'private, no-store')
+            ->header('Referrer-Policy', 'no-referrer');
     }
 
     private function recover(Request $request, string $message)
