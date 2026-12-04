@@ -105,35 +105,44 @@ class DashboardController extends Controller
             $scope = collect([$a]);
         }
         $ids = $scope->pluck('id');
+        $scopeById = $scope->keyBy('id');
         // Dashboard and operational reports need decision metadata, not complete task instructions, answers or evidence history.
         // This projection is used only for read responses; task forms and writes fetch their original records.
-        $tasks = LearningTask::with('apprentice')
-            ->whereIn('apprentice_id', $ids)
+        $tasks = LearningTask::whereIn('apprentice_id', $ids)
             ->get(['id', 'apprentice_id', 'reference', 'block', 'title', 'theme', 'status', 'due_date', 'submitted_at', 'template->kind as summary_kind', 'template->catalogueId as summary_catalogue']);
         foreach ($tasks as $task) {
             $attributes = $task->getAttributes();
             $attributes['template'] = json_encode(['kind' => $task->summary_kind ?? 'source-pending', 'catalogueId' => $task->summary_catalogue ?? 'autocare'], JSON_THROW_ON_ERROR);
             unset($attributes['summary_kind'], $attributes['summary_catalogue']);
             $task->setRawAttributes($attributes, true);
+            if ($person = $scopeById->get($task->apprentice_id)) {
+                $task->setRelation('apprentice', $person);
+            }
         }
         $topics = TrainingTopic::whereIn('apprentice_id', $ids)->get();
         $qualifications = Qualification::whereIn('apprentice_id', $ids)->get();
         $actions = SmartAction::with([
             'task' => fn ($q) => $q->select('id', 'apprentice_id', 'reference', 'block', 'title', 'status', 'due_date', 'submitted_at'),
-            'apprentice',
         ])->whereIn('apprentice_id', $ids)->get();
-        $metrics = ['apprentices' => $scope->count(), 'approved' => $tasks->where('status', 'Approved')->count(), 'tasks' => $tasks->count(), 'awaiting' => $tasks->where('status', 'Awaiting marking')->count(), 'overdue_marking' => $tasks->filter(fn ($t) => $t->markingOverdue())->count(), 'marking_date_checks' => $tasks->filter(fn ($t) => $t->status === 'Awaiting marking' && ! $t->submitted_at)->count(), 'overdue_actions' => $actions->filter(fn ($a) => $a->overdue())->count(), 'qualifications_achieved' => $qualifications->filter(fn ($q) => $q->achieved())->count(), 'qualifications_overdue' => $qualifications->filter(fn ($q) => $q->position() === 'Overdue')->count(), 'qualification_date_checks' => $qualifications->filter(fn ($q) => $q->position() === 'Date check')->count()];
+        foreach ($actions as $action) {
+            if ($person = $scopeById->get($action->apprentice_id)) {
+                $action->setRelation('apprentice', $person);
+            }
+        }
+        $waitingTasks = $tasks->where('status', 'Awaiting marking');
+        $metrics = ['apprentices' => $scope->count(), 'approved' => $tasks->where('status', 'Approved')->count(), 'tasks' => $tasks->count(), 'awaiting' => $waitingTasks->count(), 'overdue_marking' => $waitingTasks->filter(fn ($t) => $t->markingOverdue())->count(), 'marking_date_checks' => $waitingTasks->filter(fn ($t) => ! $t->submitted_at)->count(), 'overdue_actions' => $actions->filter(fn ($a) => $a->overdue())->count(), 'qualifications_achieved' => $qualifications->filter(fn ($q) => $q->achieved())->count(), 'qualifications_overdue' => $qualifications->filter(fn ($q) => $q->position() === 'Overdue')->count(), 'qualification_date_checks' => $qualifications->filter(fn ($q) => $q->position() === 'Date check')->count()];
 
         $tutorMarking = [];
         if ($r->user()->role !== 'apprentice') {
+            $waitingByApprentice = $waitingTasks->groupBy('apprentice_id');
             foreach ($scope->groupBy(fn ($a) => $a->tutor_id ?? 'unassigned') as $key => $people) {
-                $waiting = $tasks->whereIn('apprentice_id', $people->pluck('id'))->where('status', 'Awaiting marking');
+                $waiting = $people->flatMap(fn ($p) => $waitingByApprentice->get($p->id, collect()));
                 $overdue = $waiting->filter(fn ($t) => $t->markingOverdue());
                 $checks = $waiting->filter(fn ($t) => ! $t->submitted_at || $t->submitted_at->gt(now()))->count();
                 $tutorMarking[] = ['name' => $people->first()->tutor?->name ?? 'Main tutor not assigned', 'caseload' => $people->count(), 'waiting' => $waiting->count(), 'overdue' => $overdue->count(), 'checks' => $checks, 'oldest' => $waiting->whereNotNull('submitted_at')->min('submitted_at')?->format('d M Y H:i'), 'waiting_percent' => $waiting->count() && ! $checks ? round(100 * $overdue->count() / $waiting->count(), 1) : null, 'affected_apprentices' => $overdue->pluck('apprentice_id')->unique()->count()];
             }
         }
 
-        return ['tutorMarking' => $tutorMarking, 'attendanceLedger' => $includeAttendance?AttendanceLedger::forIds($ids->all()):null, 'outcomeContexts' => Access::manager($r->user()) ? ProgrammeOutcome::whereIn('apprentice_id', $ids)->get()->keyBy('apprentice_id') : collect(), 'apprentices' => $scope, 'visible' => $visible, 'groups' => $groups, 'metrics' => $metrics, 'tasks' => $tasks, 'topics' => $topics, 'qualifications' => $qualifications, 'actions' => $actions, 'manager' => Access::manager($r->user())];
+        return ['tutorMarking' => $tutorMarking, 'attendanceLedger' => $includeAttendance?AttendanceLedger::forIds($ids->all()):null, 'outcomeContexts' => Access::manager($r->user()) ? ProgrammeOutcome::whereIn('apprentice_id', $ids)->get()->keyBy('apprentice_id') : collect(), 'apprentices' => $scope, 'apprenticesById' => $scopeById, 'visible' => $visible, 'groups' => $groups, 'metrics' => $metrics, 'tasks' => $tasks, 'topics' => $topics, 'qualifications' => $qualifications, 'actions' => $actions, 'manager' => Access::manager($r->user())];
     }
 }

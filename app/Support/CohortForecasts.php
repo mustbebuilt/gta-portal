@@ -1,11 +1,13 @@
 <?php
 namespace App\Support;
 use App\Models\{User,Apprentice,LearningTask,ProgrammeOutcome,CohortForecast as Forecast};
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 class CohortForecasts {
  public const BASES=['Staff estimate','Employer-supported estimate','Approved plan reference'];
  public static function allowed(User $u,Apprentice $a):bool {return $u->active&&!AccountLifecycle::blocked($u)&&(LearningAccess::manager($u)||LearningAccess::tutor($u,$a));}
- public static function source(Apprentice $a):array {$outcome=ProgrammeOutcome::where('apprentice_id',$a->id)->first();$context=collect($outcome?->context??[])->only(['status','achievement','endDate','achievementDate','sourceRef'])->all();$plan=DeliveryPlan::approved($a);return ['hash'=>ReviewedImports::hash(['identity'=>$a->only(['id','programme_id','tutor_id','start_date','planned_end_date','version']),'outcome'=>$context,'plan'=>$plan,'tasks'=>LearningTask::where('apprentice_id',$a->id)->orderBy('id')->get(['id','status','version','due_date','submitted_at','template'])->map(fn($t)=>$t->only(['id','status','version','due_date','submitted_at'])+['kind'=>$t->template['kind']??'source-pending'])->all()]),'context'=>$context,'approved_plan'=>$plan];}
+ public static function source(Apprentice $a):array {$outcome=ProgrammeOutcome::where('apprentice_id',$a->id)->first();$plan=DeliveryPlan::approved($a);$tasks=LearningTask::where('apprentice_id',$a->id)->orderBy('id')->get(['id','status','version','due_date','submitted_at','template->kind as template_kind']);return self::sourceFromPreloaded($a,$outcome,$plan,$tasks);}
+ public static function sourceFromPreloaded(Apprentice $a,?ProgrammeOutcome $outcome,?array $plan,Collection $tasks):array {$context=collect($outcome?->context??[])->only(['status','achievement','endDate','achievementDate','sourceRef'])->all();return ['hash'=>ReviewedImports::hash(['identity'=>$a->only(['id','programme_id','tutor_id','start_date','planned_end_date','version']),'outcome'=>$context,'plan'=>$plan,'tasks'=>$tasks->map(fn($t)=>$t->only(['id','status','version','due_date','submitted_at'])+['kind'=>$t->template_kind??$t->template['kind']??'source-pending'])->all()]),'context'=>$context,'approved_plan'=>$plan];}
  public static function fields(Forecast $f):array {return $f->only(['apprentice_id','version','source_hash']);}
  public static function intact(Forecast $f):bool {try{return $f->details['fields']===self::fields($f)&&in_array($f->details['basis'],self::BASES,true);}catch(\Throwable){return false;}}
  public static function current(Forecast $f,array $source):bool {try{return self::intact($f)&&$f->source_hash===$source['hash']&&$f->details['review_on']>=today()->toDateString()&&$f->details['target_date']>=today()->toDateString()&&in_array($source['context']['status']??null,['Active','Break in learning'],true)&&filled($source['context']['sourceRef']??null);}catch(\Throwable){return false;}}

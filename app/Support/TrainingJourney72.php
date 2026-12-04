@@ -323,27 +323,107 @@ final class TrainingJourney72
         }
 
         $apprentices = $query->orderBy('last_name')->orderBy('first_name')->get();
+        $ids = $apprentices->pluck('id')->all();
+        $today = today()->toDateString();
+        $marksByApprentice = $ids
+            ? AttendanceMark::with([
+                'session' => fn ($q) => $q->select('id', 'name', 'session_date', 'start_time', 'end_time', 'state', 'version', 'members', 'delivered_learning', 'tutor_group_id'),
+                'session.group:id,name',
+            ])->whereIn('apprentice_id', $ids)->get()->groupBy('apprentice_id')
+            : collect();
+        $allSessionIds = $marksByApprentice->flatten(1)->pluck('training_session_id')->unique()->values()->all();
+        $recordsBySession = $allSessionIds
+            ? RegisterTrainingRecord::whereIn('training_session_id', $allSessionIds)->get()->keyBy('training_session_id')
+            : collect();
+        $secureTopicsByApprentice = $ids
+            ? \App\Models\TrainingTopic::whereIn('apprentice_id', $ids)->where('planned_hours', 0)->get(['apprentice_id', 'subject', 'level', 'topic'])->groupBy('apprentice_id')
+            : collect();
+
         $rows = [];
         $totals = ['apprentices' => $apprentices->count(), 'with_overdue' => 0, 'total_overdue' => 0, 'total_delivered' => 0, 'with_legacy' => 0];
 
-        foreach ($apprentices as $a) {
-            $data = self::forApprentice($a);
-            if ($data['counts']['overdue'] > 0) {
-                $totals['with_overdue']++;
-                $totals['total_overdue'] += $data['counts']['overdue'];
+        ReportRead85::run($apprentices, function () use ($apprentices, $today, $marksByApprentice, $recordsBySession, $secureTopicsByApprentice, &$rows, &$totals): void {
+            foreach ($apprentices as $a) {
+                $marks = $marksByApprentice->get($a->id, collect());
+                $legacyCount = 0;
+                $staleCount = 0;
+                $sources = [];
+
+                foreach ($marks as $mark) {
+                    $session = $mark->session;
+                    if (! $session || $session->state === 'Cancelled') {
+                        continue;
+                    }
+                    $rec = $recordsBySession->get($session->id);
+                    $attended = in_array($mark->code, ['O', 'T'], true);
+
+                    if (! $rec) {
+                        if ($attended) {
+                            $legacyCount++;
+                        }
+
+                        continue;
+                    }
+
+                    if ($rec->register_version !== $session->version && $attended) {
+                        $staleCount++;
+                    }
+
+                    if ($attended && $session->session_date->toDateString() <= $today && $session->ended() && in_array($a->id, RegisterFollowup::roster($session)['ids'], true)) {
+                        $items = $rec->details['items'] ?? [];
+                        $exceptions = $rec->details['exceptions'][$a->id] ?? [];
+                        $topicExceptions = $rec->details['topicExceptions'][$a->id] ?? [];
+                        $exception = fn ($item) => $topicExceptions[$item['subjectId']] ?? $exceptions[$item['area']] ?? null;
+                        $sources[] = [
+                            'id' => $session->id,
+                            'date' => $session->session_date->toDateString(),
+                            'group' => $session->group?->name,
+                            'tutor' => $rec->recorded_by,
+                            'items' => $items,
+                            'marks' => [[
+                                'id' => $a->id,
+                                'code' => $mark->code,
+                                'missed' => array_column(array_filter($items, fn ($item) => $exception($item) === 'missed'), 'subjectId'),
+                                'partial' => array_column(array_filter($items, fn ($item) => $exception($item) === 'partial'), 'subjectId'),
+                            ]],
+                            'confirmed' => true,
+                            'register_version' => $session->version,
+                            'delivery_register_version' => $rec->register_version,
+                        ];
+                    }
+                }
+
+                $receipts = TrainingCoverage::receipts((string) $a->id, $sources, $today);
+                $plan = DeliveryPlan::approved($a);
+                $requirements = $plan ? PlanCurriculum::requirements($plan) : [];
+                $secure = $secureTopicsByApprentice->get($a->id, collect())->map(fn ($topic) => PlanCurriculum::keyForTopic($topic))->all();
+                $requirements = array_filter($requirements, fn ($topic) => ! in_array($topic['subjectId'], $secure, true));
+                $journey = TrainingCoverage::journey($requirements, $receipts, $today);
+
+                $counts = ['delivered' => 0, 'overdue' => 0, 'partial' => 0, 'due' => 0, 'planned' => 0, 'unscheduled' => 0];
+                foreach ($journey as $row) {
+                    if (isset($counts[$row['state']])) {
+                        $counts[$row['state']]++;
+                    }
+                }
+
+                if ($counts['overdue'] > 0) {
+                    $totals['with_overdue']++;
+                    $totals['total_overdue'] += $counts['overdue'];
+                }
+                $totals['total_delivered'] += $counts['delivered'];
+                if ($legacyCount > 0) {
+                    $totals['with_legacy']++;
+                }
+                $rows[] = [
+                    'apprentice' => $a,
+                    'counts' => $counts,
+                    'receipt_count' => count($receipts),
+                    'legacy_count' => $legacyCount,
+                    'stale_count' => $staleCount,
+                ];
             }
-            $totals['total_delivered'] += $data['counts']['delivered'];
-            if (count($data['legacy_sessions']) > 0) {
-                $totals['with_legacy']++;
-            }
-            $rows[] = [
-                'apprentice' => $a,
-                'counts' => $data['counts'],
-                'receipt_count' => count($data['receipts']),
-                'legacy_count' => count($data['legacy_sessions']),
-                'stale_count' => count($data['stale_sessions']),
-            ];
-        }
+        });
 
         return ['rows' => $rows, 'totals' => $totals];
     }
