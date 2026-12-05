@@ -5,14 +5,26 @@
 @if(request()->routeIs('support.index'))
 <link rel="stylesheet" href="{{ asset('assets/support-record-progress.css') }}?v=2">
 @endif
-<script src="{{ asset('assets/friendly-theme117-boot.js') }}?v=117"></script><link rel="stylesheet" href="{{ asset('assets/friendly-theme117.css') }}?v=132"><link rel="stylesheet" href="{{ asset('assets/report-measures118.css') }}?v=118"><link rel="stylesheet" href="{{ asset('assets/home120.css') }}?v=120"><script src="{{ asset('assets/friendly-theme117.js') }}?v=117" defer></script><script src="{{ asset('assets/home120.js') }}?v=120" defer></script>@stack('styles')</head>
-<body data-portal-theme="117" class="theme117 {{ request()->routeIs('login')?'signin-page':'portal-page' }}"><a class="skip-link" href="#main-content">Skip to main content</a><div class="shell">
-<aside class="sidebar"><div class="home120-sidebar-head"><a class="brand" href="{{ auth()->check() ? route('home.index') : url('/') }}"><img src="{{ asset('assets/gta-logo.jpg') }}?v=53" width="48" height="48" alt="GTA"><span>GTA Portal<br><small>Learning and progress</small></span></a>@auth<button type="button" class="home120-menu-toggle" aria-controls="portal-navigation" aria-expanded="false">Menu</button>@endauth</div>
-@auth @include('navigation.menu') @endauth
-@if(app()->environment('local', 'testing', 'staging'))
-    <p class="release">{{ app()->environment('staging') ? 'Staging' : 'Local development' }}<br>{{ config('portal_release.build') }}</p>
-@endif</aside>
-<div class="workspace"><header class="topbar">@auth @can('viewAny',\App\Models\Apprentice::class)<form class="theme117-search" action="{{route('apprentices.index')}}" method="get"><label class="sr-only" for="theme117-search">Find an apprentice</label><input type="search" id="theme117-search" name="search" placeholder="Find an apprentice" value="{{request()->routeIs('apprentices.index')?request('search'):''}}"><button type="submit">Search</button></form>@endcan @endauth<span class="theme117-account">{{ auth()->user()?->name ?? 'GTA sign in' }} @auth<small>{{ \App\Support\PortalLanguage::role(auth()->user()->role) }}</small>@endauth</span><div class="toolbar"><button type="button" id="theme-toggle">Dark mode</button>@auth<form action="{{ route('logout') }}" method="post">@csrf<button>Sign out</button></form>@endauth</div></header>
+<script src="{{ asset('assets/friendly-theme117-boot.js') }}?v=117"></script><link rel="stylesheet" href="{{ asset('assets/friendly-theme117.css') }}?v=132"><link rel="stylesheet" href="{{ asset('assets/report-measures118.css') }}?v=118"><link rel="stylesheet" href="{{ asset('assets/home120.css') }}?v=120"><script src="{{ asset('assets/friendly-theme117.js') }}?v=117" defer></script><script src="{{ asset('assets/home120.js') }}?v=121" defer></script>
+@stack('styles')
+<link rel="stylesheet" href="{{ asset('assets/gta-blueprint.css') }}?v=2">
+<link rel="stylesheet" href="{{ asset('assets/gta-blueprint-components.css') }}?v=1">
+</head>
+<body data-portal-theme="117" @class(['theme117', 'gta-blueprint', 'gta-guest' => auth()->guest(), 'signin-page' => request()->routeIs('login'), 'portal-page' => !request()->routeIs('login')])>
+<a class="skip-link" href="#main-content">Skip to main content</a>
+<div class="shell">
+    @unless(request()->routeIs('login'))
+        @include('navigation.topbar')
+    @endunless
+    @auth
+        <aside class="sidebar">
+            @include('navigation.menu')
+            @if(app()->environment('local', 'testing', 'staging'))
+                <p class="release">{{ app()->environment('staging') ? 'Staging' : 'Local development' }}<br>{{ config('portal_release.build') }}</p>
+            @endif
+        </aside>
+    @endauth
+    <div class="workspace">
 <main id="main-content" tabindex="-1">@if(app()->environment('local','testing'))<div class="test-notice">Local development environment — do not enter real apprentice data.</div>@endif
 @if(session('status'))<div class="notice" role="status">{{ session('status') }}</div>@endif
 @if(auth()->user()?->role==='ceo'&&\App\Support\ExecutiveAccess::enabled(request()))<div class="errors" role="status">CEO emergency override is on for this session. Uses are recorded. <a href="{{ route('executive.index') }}" @if(request()->routeIs('executive.*'))aria-current="page"@endif>Review or end override</a></div>@endif
@@ -23,4 +35,4 @@
         <p><a class="button" href="{{ $workTodayUrl }}">{{ auth()->user()->role === 'apprentice' ? 'Back to your next steps' : 'Back to Work today' }}</a></p>
     @endif
 @endif
-@yield('content')<footer><p><a href="{{ route('privacy.public') }}">Privacy information and contact</a></p></footer></main></div></div></body></html>
+@yield('content')<footer><p><a href="{{ \App\Support\PortalPrivacy::STATEMENT_URL }}" target="_blank" rel="noopener noreferrer">{{ \App\Support\PortalPrivacy::STATEMENT_LABEL }}</a> · <a href="{{ route('terms.public') }}">Terms of Use</a> · <a href="{{ route('privacy.public') }}">Privacy information and contact</a></p></footer></main></div></div></body></html>

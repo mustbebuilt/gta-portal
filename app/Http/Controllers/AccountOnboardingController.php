@@ -55,7 +55,7 @@ class AccountOnboardingController extends Controller
         Gate::authorize('manage-directories');
         $data = $request->validate(['search' => ['nullable', 'string', 'max:120'], 'state' => ['nullable', 'in:all,unverified,verified,inactive']]);
         $state = $data['state'] ?? 'unverified'; $search = trim($data['search'] ?? '');
-        $users = User::whereIn('role', DirectoryCatalog::STAFF_ROLES)
+        $users = User::whereIn('role', DirectoryCatalog::MANAGED_STAFF_ROLES)
             ->when($search !== '', fn ($q) => $q->where(function ($q) use ($search) { $q->where('name', 'like', '%'.$search.'%')->orWhere('email', 'like', '%'.$search.'%'); }))
             ->when($state === 'unverified', fn ($q) => $q->where('active', true)->whereNull('email_verified_at'))
             ->when($state === 'verified', fn ($q) => $q->where('active', true)->whereNotNull('email_verified_at'))
@@ -79,7 +79,7 @@ class AccountOnboardingController extends Controller
         } catch (TransportExceptionInterface) {
             return back()->withErrors(['onboarding' => 'The invitation could not be prepared. No new link was saved.']);
         }
-        return back()->with('status', 'Invitation prepared. The previous invitation was replaced. Check the test inbox; delivery is not guaranteed.');
+        return back()->with('status', 'Invitation sent. Any previous invitation link has been replaced.');
     }
     public function revoke(Request $request, User $user): RedirectResponse
     {
@@ -87,7 +87,7 @@ class AccountOnboardingController extends Controller
         DB::transaction(function () use ($request, $user) {
             $rows = User::whereIn('id', [$request->user()->id, $user->id])->orderBy('id')->lockForUpdate()->get()->keyBy('id');
             $actor = $rows[$request->user()->id]; $target = $rows[$user->id];
-            abort_unless($actor->active && in_array($actor->role, ['admin', 'ceo'], true) && $actor->auth_version === $request->session()->get('auth_version') && in_array($target->role, DirectoryCatalog::STAFF_ROLES, true), 403);
+            abort_unless($actor->active && in_array($actor->role, ['admin', 'ceo'], true) && $actor->auth_version === $request->session()->get('auth_version') && in_array($target->role, DirectoryCatalog::MANAGED_STAFF_ROLES, true), 403);
             $count = DB::table('account_onboarding_tokens')->where('user_id', $target->id)->where('purpose', 'invite')->delete();
             if ($count) { AccountOnboarding::audit($target, $actor->id, 'invite_revoked'); }
         });

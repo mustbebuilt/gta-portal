@@ -27,7 +27,7 @@ class AccountOnboarding
         return self::available() && $user->active && ! $user->email_verified_at
             && (! app()->environment('staging') || in_array(strtolower(trim($user->email)), self::recipients(), true))
             && User::whereRaw('LOWER(email) = ?', [strtolower(trim($user->email))])->count() === 1
-            && (($purpose === 'learner_invite' && $user->role === 'apprentice' && ApprenticeOnboarding::inviteProfile($user)) || $purpose === 'verify' || ($purpose === 'invite' && in_array($user->role, DirectoryCatalog::STAFF_ROLES, true)) || ($purpose === 'employer_invite' && $user->role === 'employer'));
+            && (($purpose === 'learner_invite' && $user->role === 'apprentice' && ApprenticeOnboarding::inviteProfile($user)) || $purpose === 'verify' || ($purpose === 'invite' && in_array($user->role, DirectoryCatalog::MANAGED_STAFF_ROLES, true)) || ($purpose === 'employer_invite' && $user->role === 'employer'));
     }
     public static function audit(User $user, ?int $actor, string $event): void
     {

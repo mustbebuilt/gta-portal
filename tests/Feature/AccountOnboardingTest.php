@@ -85,7 +85,7 @@ class AccountOnboardingTest extends TestCase
     public function test_verified_inactive_ambiguous_and_privileged_accounts_cannot_receive_staff_invites(): void
     {
         $u=$this->pilot();$admin=User::factory()->create(['role'=>'admin']);Notification::fake();$this->actingAs($admin);
-        foreach([['active',false],['email_verified_at',now()],['role','admin'],['role','ceo'],['role','apprentice'],['role','employer']]as[$key,$value]){$original=$u->$key;$u->$key=$value;$u->save();$this->postPilot('/staff-onboarding/'.$u->id.'/invite',['record_version'=>1])->assertForbidden();$u->$key=$original;$u->save();\Illuminate\Support\Facades\RateLimiter::clear('onboarding:'.hash('sha256',$admin->id.'|127.0.0.1'));}Notification::assertNothingSent();
+        foreach([['active',false],['email_verified_at',now()],['role','ceo'],['role','apprentice'],['role','employer']]as[$key,$value]){$original=$u->$key;$u->$key=$value;$u->save();$this->postPilot('/staff-onboarding/'.$u->id.'/invite',['record_version'=>1])->assertForbidden();$u->$key=$original;$u->save();\Illuminate\Support\Facades\RateLimiter::clear('onboarding:'.hash('sha256',$admin->id.'|127.0.0.1'));}Notification::assertNothingSent();
     }
     public function test_queue_search_status_filters_pagination_privacy_and_no_token_disclosure(): void
     {

@@ -2,7 +2,11 @@
 @section('title','Dashboard')
 @section('content')
 @include('support.weekly-retention-banner')
-<header class="page-heading"><h1>{{ auth()->user()->role==='apprentice'?'Your dashboard':'Dashboard' }}</h1></header>
+@if($staffOverview)
+    @include('dashboard.gta-overview')
+@else
+    <header class="page-heading"><h1>Your dashboard</h1></header>
+@endif
 @include('setup68.home-actions')
 
 <p class="muted">{{ $metrics['apprentices'] }} apprentices in this view</p>

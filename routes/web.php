@@ -96,14 +96,18 @@ use App\Http\Controllers\TrainingPlanController;
 use App\Http\Controllers\WeeklyRegisterController;
 use App\Http\Controllers\WeeklyRetentionController;
 use App\Http\Controllers\WorkplaceSupportSharingController;
+use App\Http\Controllers\PortalTermsController;
 use App\Http\Middleware\ActiveAccount;
 use App\Http\Middleware\RequirePrivacyAcknowledgement;
 use App\Http\Middleware\RequireSecondFactor;
+use App\Http\Middleware\RequireTermsAcceptance;
 use App\Support\ReportDirectory;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/privacy-information', [PortalPrivacyController::class, 'public'])->name('privacy.public');
+Route::get('/terms', [PortalTermsController::class, 'showPublic'])->name('terms.public');
+Route::get('/terms/locked', [PortalTermsController::class, 'locked'])->name('terms.locked');
 Route::get('/', fn (Request $r) => $r->user() ? SessionController::destination($r, $r->user()) : redirect()->route('login'));
 Route::middleware('guest')->group(function () {
     Route::get('/apprentice-invitation/{user}/{token}', [ApprenticeOnboardingController::class, 'acceptForm'])->whereNumber('user')->where('token', '[A-Za-z0-9]{64}')->name('apprentice-invitation.accept');
@@ -123,7 +127,12 @@ Route::middleware('guest')->group(function () {
     Route::post('/login', [SessionController::class, 'store'])->name('login.store');
 });
 Route::get('/accessibility', fn () => view('accessibility.index'))->name('accessibility.index');
-Route::middleware(['auth', ActiveAccount::class, RequireSecondFactor::class, RequirePrivacyAcknowledgement::class])->group(function () {
+Route::middleware(['auth', ActiveAccount::class, RequireSecondFactor::class, RequireTermsAcceptance::class, RequirePrivacyAcknowledgement::class])->group(function () {
+    Route::get('/terms/review', [PortalTermsController::class, 'gate'])->name('terms.gate');
+    Route::post('/terms/accept', [PortalTermsController::class, 'accept'])->name('terms.accept');
+    Route::get('/terms/decline', [PortalTermsController::class, 'declineConfirm'])->name('terms.decline.confirm');
+    Route::post('/terms/decline', [PortalTermsController::class, 'decline'])->name('terms.decline');
+    Route::post('/terms/reopen/{user}', [PortalTermsController::class, 'reopen'])->whereNumber('user')->name('terms.reopen');
     Route::get('/home', [\App\Http\Controllers\PortalHomeController::class, 'index'])->name('home.index');
     Route::get('/visual-reports', [PortalVisualReportController::class, 'index'])->name('visual-reports.index');
     Route::get('/visual-reports.pdf', [PortalVisualReportController::class, 'pdf'])->name('visual-reports.pdf');

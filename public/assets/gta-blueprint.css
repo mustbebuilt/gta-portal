@@ -1,0 +1,182 @@
+/* GTA Portal Design Blueprint: original staff dashboard palette and shared shell. */
+body.gta-blueprint {
+    --gta-charcoal: #10141d;
+    --gta-header: #171c29;
+    --gta-brand-accent: #7059d3;
+    --gta-steel-blue: #254c6a;
+    --gta-background: #f4f5f8;
+    --gta-text-primary: #202b3d;
+    --gta-text-secondary: #64748b;
+    --theme117-divider: #dfe3ec;
+    --gta-surface: #ffffff;
+    --gta-link: #254c6a;
+    --gta-link-hover: #203e56;
+    --gta-focus: var(--gta-brand-accent);
+    --gta-button-background: var(--gta-steel-blue);
+    --gta-button-hover: #203e56;
+    --gta-button-text: #ffffff;
+    --gta-notice: #dbeafe;
+    --gta-error-background: #fee2e2;
+    --gta-error-text: #b91c1c;
+    --theme117-blue-bg: #dbeafe;
+    --gta-status-blue: #1d4ed8;
+    --theme117-green-bg: #dcfce7;
+    --theme117-amber-bg: #fef3c7;
+    --theme117-red-bg: #fee2e2;
+    --green: #15803d;
+    --achieved: var(--green);
+    --amber: #b45309;
+    --red: #b91c1c;
+    /* Rebind aliases on this element so inherited variables use the original palette. */
+    --bg: var(--gta-background);
+    --panel: var(--gta-surface);
+    --text: var(--gta-text-primary);
+    --muted: var(--gta-text-secondary);
+    --line: var(--theme117-divider);
+    --accent: var(--gta-link);
+    --soft: var(--gta-notice);
+    --danger: var(--red);
+    --gta-operational-button: var(--gta-button-background);
+    --gta-operational-hover: var(--gta-button-hover);
+    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+}
+
+html[data-theme="dark"] body.gta-blueprint {
+    --gta-charcoal: #0a0d14;
+    --gta-header: #111622;
+    --gta-brand-accent: #9277f0;
+    --gta-steel-blue: #4077a3;
+    --gta-background: #131722;
+    --gta-text-primary: #e7eaf2;
+    --gta-text-secondary: #94a3b8;
+    --theme117-divider: #283245;
+    --gta-surface: #1b2130;
+    --gta-link: #93c5fd;
+    --gta-link-hover: #bfdbfe;
+    --gta-button-background: #93c5fd;
+    --gta-button-hover: #bfdbfe;
+    --gta-button-text: #111622;
+    --gta-notice: #172d54;
+    --gta-error-background: #401418;
+    --gta-error-text: #fca5a5;
+    --theme117-blue-bg: #172d54;
+    --gta-status-blue: #93c5fd;
+    --theme117-green-bg: #143823;
+    --theme117-amber-bg: #3d240d;
+    --theme117-red-bg: #401418;
+    --green: #86efac;
+    --amber: #fde68a;
+    --red: #fca5a5;
+}
+
+.gta-blueprint .shell {
+    display: grid;
+    grid-template-columns: 240px minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    overflow: visible;
+}
+
+.gta-blueprint .shell > .topbar {
+    grid-column: 1 / -1;
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    min-height: 66px;
+    padding: 12px 24px;
+    background: var(--gta-charcoal);
+    color: #fff;
+    border-color: #ffffff14;
+    gap: 14px;
+}
+
+.gta-blueprint .topbar .brand { color: #fff; margin: 0; padding: 0; gap: 14px; font-size: 16px; }
+.gta-blueprint .topbar .brand span { color: #fff; }
+.gta-blueprint .topbar .brand img { width: 42px; height: 42px; padding: 2px; border-radius: 6px; }
+.gta-blueprint .topbar .brand small { display: block; color: #a0aec0; font-size: 11px; }
+.gta-blueprint .topbar .theme117-account small { color: #cbd5e1; }
+.gta-blueprint .topbar .toolbar { width: auto; }
+.gta-blueprint .topbar button {
+    border-color: #ffffff33;
+    background: transparent;
+    color: #fff;
+}
+.gta-blueprint .topbar button:hover { background: #ffffff1a; color: #fff; }
+
+.gta-blueprint .sidebar {
+    --gta-selected: var(--gta-brand-accent);
+    --gta-menu-surface: var(--gta-header);
+    --gta-surface: var(--gta-header);
+    --panel: var(--gta-header);
+    --soft: #ffffff14;
+    --line: #ffffff22;
+    background: var(--gta-header); color: #cbd5e1; padding: 20px 12px; border: 0; }
+.gta-blueprint .sidebar :is(.navigation-shortcuts, .navigation-group-links) { grid-template-columns: 1fr; gap: 6px; }
+.gta-blueprint .sidebar :is(.navigation-shortcuts a, .navigation-group-links a, .navigation-help, summary) {
+    flex-direction: row;
+    justify-content: flex-start;
+    text-align: left;
+    color: #cbd5e1;
+    font-size: 13px;
+    padding: 10px 14px;
+    border-radius: 6px;
+}
+.gta-blueprint .sidebar :is(a, summary):hover { color: #fff; background: #ffffff14; }
+.gta-blueprint .sidebar nav.grouped-navigation a[aria-current="page"] {
+    color: #fff;
+    background: var(--gta-brand-accent);
+    font-weight: 600;
+    box-shadow: none;
+    border-color: transparent;
+}
+html[data-theme="dark"] .gta-blueprint .sidebar nav.grouped-navigation a[aria-current="page"] { color: #111622; }
+.gta-blueprint .sidebar .navigation-more > summary { background: var(--gta-header); }
+.gta-blueprint .sidebar :is(.navigation-section h2, summary small, .release) { color: #a0aec0; }
+.gta-blueprint main { width: 100%; max-width: 1400px; padding: 28px; }
+
+.gta-blueprint .gta-overview-heading h1 { font-size: 22px; font-weight: 700; letter-spacing: normal; margin: 0; }
+.gta-blueprint .gta-overview-heading p { font-size: 13px; margin: 4px 0 0; }
+.gta-blueprint .gta-overview-stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+    gap: 16px;
+    margin: 0 0 24px;
+}
+.gta-blueprint .gta-overview-stats div { padding: 18px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.gta-blueprint .gta-overview-stats dt { color: var(--muted); text-transform: uppercase; font-size: 11px; font-weight: 600; letter-spacing: .5px; }
+.gta-blueprint .gta-overview-stats dd { margin: 4px 0 0; font-size: 26px; line-height: 1.2; font-weight: 700; color: var(--gta-link); }
+.gta-blueprint .gta-overview-stats .pending { color: var(--amber); }
+.gta-blueprint .gta-overview-stats .late { color: var(--red); }
+.gta-blueprint .gta-overview-stats .approved { color: var(--green); }
+.gta-blueprint .gta-marking-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+.gta-blueprint .gta-marking-heading h2 { margin: 0; font-size: 16px; font-weight: 700; }
+.gta-blueprint .gta-marking-heading p { margin: 0; font-size: 12px; }
+.gta-blueprint .gta-marking-heading a { font-size: 13px; font-weight: 600; }
+.gta-blueprint .gta-marking-recent .table-scroll { border: 0; border-radius: 0; }
+.gta-blueprint .gta-marking-recent :is(th, td) { font-size: 13px; padding: 12px; }
+.gta-blueprint .gta-marking-recent tbody th { background: transparent; color: var(--text); }
+.gta-blueprint .gta-marking-recent .status { border-radius: 9999px; padding: 4px 10px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; }
+
+@media (max-width: 1099px) {
+    .gta-blueprint .shell { display: block; }
+    .gta-blueprint .topbar .brand { font-size: 14px; }
+    .gta-blueprint .topbar .brand small { display: none; }
+    .gta-blueprint .topbar .home120-menu-toggle { display: inline-flex; }
+    .gta-blueprint .sidebar.home120-collapsible {
+        position: fixed;
+        top: var(--gta-drawer-top, 66px);
+        bottom: 0;
+        left: 0;
+        width: min(260px, 100vw);
+        overflow-y: auto;
+        z-index: 40;
+        box-shadow: 4px 0 16px #0005;
+    }
+    .gta-blueprint .sidebar.home120-collapsible[data-menu-open="false"] { display: none; }
+    .gta-blueprint main { padding: 18px; }
+}
+@media print {
+    body.gta-blueprint { background: #fff; color: #000; color-scheme: light; }
+    .gta-blueprint .shell { display: block; }
+    .gta-blueprint main { padding: 0; }
+    .gta-blueprint .gta-marking-recent .table-scroll table { min-width: 0; }
+}

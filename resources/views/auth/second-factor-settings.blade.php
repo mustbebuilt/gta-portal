@@ -14,8 +14,8 @@
 <section class="panel"><h2>Add this setup key to your authenticator</h2><p>Choose a time-based account in your authenticator app. Enter this key manually; name the account GTA Portal ({{ auth()->user()->email }}). Use six digits and a thirty-second period if asked. Keep this key private.</p><p><code id="mfa-setup-key">{{ $secret }}</code></p><p>Setup expires fifteen minutes after it starts. Two-step sign-in remains off until a code is confirmed.</p>
 <form method="post" action="{{ route('second-factor.change') }}">@csrf<input type="hidden" name="action" value="confirm"><label for="mfa-confirm-password">Current password</label><input id="mfa-confirm-password" type="password" name="current_password" autocomplete="current-password" required><label for="mfa-confirm-code">Six-digit authenticator code</label><input id="mfa-confirm-code" name="code" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required><button class="primary">Confirm and turn on</button></form></section>
 @else
-<section class="panel"><h2>Two-step sign-in is off</h2><p>This is an optional staging pilot. Before starting, have an authenticator app ready and a private place to save your recovery codes. No email or SMS code is sent.</p>
+<section class="panel"><h2>Two-step sign-in is off</h2><p>Before starting, have an authenticator app ready and a private place to save your recovery codes. No email or SMS code is sent.</p>
 @if($mayEnrol)<form method="post" action="{{ route('second-factor.change') }}">@csrf<input type="hidden" name="action" value="start"><label for="mfa-start-password">Current password</label><input id="mfa-start-password" type="password" name="current_password" autocomplete="current-password" required><button class="primary">Start setup</button></form>@endif</section>
 @endif
-<p>If both your phone and recovery codes are lost, contact GTA's administrator. Password reset does not remove two-step sign-in. This pilot has no administrator bypass or reset button.</p>
+<p>If both your phone and recovery codes are lost, contact GTA's administrator. Password reset does not remove two-step sign-in.</p>
 @endsection

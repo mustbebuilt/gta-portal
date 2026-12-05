@@ -15,6 +15,7 @@ use App\Models\TutorGroup;
 use App\Support\AttendanceLedger;
 use App\Support\JourneyEvents;
 use App\Support\LearningAccess as Access;
+use App\Support\MarkingReminders;
 use App\Support\PortalPdf;
 use App\Support\Workday83;
 use Illuminate\Http\Request;
@@ -59,8 +60,20 @@ class DashboardController extends Controller
         $weeklyReminderCount = in_array($r->user()->role, ['tutor', 'apprentice'], true)
             ? \App\Support\WeeklyRetention::currentReminderCount($r->user(), $data['apprentices']->pluck('id')->all())
             : 0;
+        $staffOverview = null;
+        if (MarkingReminders::allowed($r->user())) {
+            $staffOverview = [
+                'recent' => $data['tasks']->where('status', 'Awaiting marking')
+                    ->filter(fn (LearningTask $task) => ! MarkingReminders::dateCheck($task))
+                    ->sortByDesc('submitted_at')->take(5),
+                'approvedCases' => CaseStudy::where('status', 'Approved')
+                    ->when(! $data['manager'], fn ($query) => $query->where('author_id', $r->user()->id))
+                    ->count(),
+            ];
+        }
+
         return view('dashboard.index',$data+['priorities'=>$priorities,'priorityFilter'=>$filter,'priorityList'=>$list,'reviewSummary'=>$reviewSummary,'registerSummary'=>$registerSummary,'weeklyReminderCount'=>$weeklyReminderCount,
-            'workType'=>$type, 'workTypes'=>$types, 'workCounts'=>$workCounts, 'workScope'=>$workScope]);
+            'workType'=>$type, 'workTypes'=>$types, 'workCounts'=>$workCounts, 'workScope'=>$workScope, 'staffOverview'=>$staffOverview]);
     }
 
     public function report(Request $r): View

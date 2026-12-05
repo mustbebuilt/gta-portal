@@ -9,12 +9,35 @@ class AccountOnboardingLink extends Notification
     public function toMail(object $notifiable): MailMessage
     {
         $invite = $this->purpose === 'invite';
-        if ($this->purpose === 'learner_invite') { return (new MailMessage)->subject('GTA staging apprentice invitation')->line('Controlled staging invitation. Set your own apprentice password using this link within 60 minutes. Opening it does not change your account.')->action('Set my apprentice password', $this->link)->line('If unexpected, ignore this invitation and contact GTA. Never share your password.'); }
-        if($this->purpose==='employer_invite'){return (new MailMessage)->subject('GTA staging employer invitation')->line('Controlled staging invitation. Set your own password for your employer login. This link expires after 60 minutes; workplace authority is checked separately by GTA.')->action('Set employer password',$this->link)->line('If unexpected, ignore this invitation and contact GTA.');}
-        return (new MailMessage)->subject($invite ? 'GTA staging staff invitation' : 'GTA staging email verification')
-            ->line('This is a controlled GTA staging account test. The link expires after 60 minutes.')
-            ->line($invite ? 'Set your own password for the existing staff account. Your assigned role will stay the same.' : 'Sign in to your existing account, then confirm this email address.')
+        $staging = app()->environment('staging');
+        $prefix = $staging ? 'Staging: ' : '';
+        $privacy = 'GTA Privacy Statement: '.\App\Support\PortalPrivacy::STATEMENT_URL;
+
+        if ($this->purpose === 'learner_invite') {
+            return (new MailMessage)
+                ->subject($prefix.'Set up your GTA Portal apprentice account')
+                ->line('Set your own apprentice password using this link within 60 minutes. Opening the link does not change your account.')
+                ->action('Set my apprentice password', $this->link)
+                ->line($privacy)
+                ->line('If you did not expect this invitation, ignore it and contact GTA. Never share your password.');
+        }
+
+        if ($this->purpose === 'employer_invite') {
+            return (new MailMessage)
+                ->subject($prefix.'Set up your GTA Portal employer account')
+                ->line('Set your own password for your GTA Portal employer login. This link expires after 60 minutes; workplace authority is confirmed separately by GTA.')
+                ->action('Set employer password', $this->link)
+                ->line($privacy)
+                ->line('If you did not expect this invitation, ignore it and contact GTA.');
+        }
+
+        return (new MailMessage)
+            ->subject($prefix.($invite ? 'Set up your GTA Portal staff account' : 'Confirm your GTA Portal email address'))
+            ->line($invite
+                ? 'Set your own password for your GTA Portal staff account. Your assigned role will stay the same. This link expires after 60 minutes.'
+                : 'Sign in to your GTA Portal account, then confirm this email address. This link expires after 60 minutes.')
             ->action($invite ? 'Set up staff password' : 'Confirm email address', $this->link)
+            ->line($privacy)
             ->line('Opening the link does not change your account. If you did not expect it, ignore it and contact your GTA administrator.');
     }
 }

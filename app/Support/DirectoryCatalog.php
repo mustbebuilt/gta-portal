@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Model;
 class DirectoryCatalog
 {
     public const STAFF_ROLES = ['tutor', 'functional_skills_tutor', 'mentor', 'careers_adviser', 'inclusion_lead', 'inclusion_member', 'manager', 'staff'];
+    public const MANAGED_STAFF_ROLES = ['admin', ...self::STAFF_ROLES];
 
     public static function singular(string $kind): string
     {
@@ -27,7 +28,7 @@ class DirectoryCatalog
     {
         return match ($kind) {
             'employers' => Employer::query(), 'programmes' => Programme::query(), 'groups' => TutorGroup::query(),
-            'staff' => User::whereIn('role', self::STAFF_ROLES), default => abort(404),
+            'staff' => User::whereIn('role', self::MANAGED_STAFF_ROLES), default => abort(404),
         };
     }
 
@@ -41,7 +42,7 @@ class DirectoryCatalog
     public static function fields(string $kind, ?Model $record = null): array
     {
         $active = ['1' => 'Active', '0' => 'Inactive'];
-        $roles = ['tutor' => 'Tutor / trainer', 'functional_skills_tutor' => 'Maths / English tutor', 'mentor' => 'Learning & Progress Mentor', 'careers_adviser' => 'Careers adviser', 'inclusion_lead' => 'Inclusion lead', 'inclusion_member' => 'Inclusion team member', 'manager' => 'Manager', 'staff' => 'Staff'];
+        $roles = ['admin' => 'Administrator', 'tutor' => 'Tutor / trainer', 'functional_skills_tutor' => 'Maths / English tutor', 'mentor' => 'Learning & Progress Mentor', 'careers_adviser' => 'Careers adviser', 'inclusion_lead' => 'Inclusion lead', 'inclusion_member' => 'Inclusion team member', 'manager' => 'Manager', 'staff' => 'Staff'];
         $groups = $kind === 'groups' ? [
             'programme_id' => ['Programme', self::options(Programme::query(), $record?->programme_id)],
             'tutor_id' => ['Group tutor', self::options(User::where('role', 'tutor'), $record?->tutor_id)],

@@ -1,0 +1,147 @@
+/* Original GTA visual conventions applied to the existing portal components. */
+.gta-blueprint.gta-guest .shell { grid-template-columns: minmax(0, 1fr); }
+.gta-blueprint.gta-guest .topbar > .toolbar { margin-inline-start: auto; }
+.gta-blueprint.gta-guest:not(.signin-page) main { max-width: 70rem; margin-inline: auto; }
+.gta-blueprint.gta-guest .login { width: min(100%, 36rem); margin-inline: auto; }
+.gta-blueprint.gta-guest .gta-access-message { max-width: 42rem; margin: 2rem auto; }
+
+body.gta-blueprint.signin-page .shell { display: block; }
+body.gta-blueprint.signin-page main { max-width: none; padding: 0; }
+body.gta-blueprint.signin-page .portal-signin { background: var(--bg); color: var(--text); }
+body.gta-blueprint.signin-page .signin-form { background: var(--panel); border-color: var(--line); color: var(--text); }
+body.gta-blueprint.signin-page .signin-submit {
+    background: var(--gta-button-background);
+    border-color: var(--gta-button-background);
+    color: var(--gta-button-text);
+}
+body.gta-blueprint.signin-page .signin-submit:hover { background: var(--gta-button-hover); }
+
+.gta-blueprint #main-content :is(.page-heading, .p66-heading, .r121-heading) h1,
+.gta-blueprint #main-content > h1 {
+    font-size: 22px;
+    font-weight: 700;
+    line-height: 1.25;
+    letter-spacing: normal;
+    color: var(--text);
+}
+.gta-blueprint #main-content :is(.page-heading, .p66-heading, .r121-heading) p:not(.eyebrow) {
+    font-size: 13px;
+    color: var(--muted);
+}
+.gta-blueprint #main-content .panel > h2,
+.gta-blueprint #main-content .panel > header h2 {
+    font-size: 16px;
+    font-weight: 700;
+    line-height: 1.4;
+}
+
+.gta-blueprint #main-content :is(.panel, .home120-areas a, .report-card, .visual-chart, .p66-chart, .p66-metric, .register120-ed-card, .register120-topic-area, .timetable120-day, .timetable120-session, .support-area-tile) {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    color: var(--text);
+    min-width: 0;
+}
+.gta-blueprint #main-content :is(.home120-areas a, .home120-chart-bar):hover {
+    background: var(--bg);
+    color: var(--accent);
+}
+.gta-blueprint #main-content .home120-card--feature {
+    border-inline-start: 3px solid var(--gta-brand-accent);
+}
+.gta-blueprint #main-content :is(.report-card, .p66-metric, .metric) {
+    border-radius: 8px;
+    padding: 18px;
+    font-variant-numeric: tabular-nums;
+}
+.gta-blueprint #main-content :is(.report-card h3, .p66-metric > span:first-child, .metric small) {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: .5px;
+    color: var(--muted);
+}
+.gta-blueprint #main-content :is(.report-card strong, .metric strong, .p66-metric > strong) {
+    font-size: 26px;
+    font-weight: 700;
+    color: var(--accent);
+}
+
+.gta-blueprint #main-content :is(.table-scroll, .planning-scroll, .p66-table-scroll) {
+    max-width: 100%;
+    overflow-x: auto;
+}
+.gta-blueprint #main-content :is(.table-scroll, .p66-table-scroll) :is(th, td) {
+    border-color: var(--line);
+    font-size: 13px;
+}
+.gta-blueprint #main-content :is(.table-scroll, .p66-table-scroll) thead th {
+    color: var(--muted);
+    background: var(--bg);
+}
+.gta-blueprint #main-content :is(input, select, textarea, button, .button, summary) {
+    border-radius: 6px;
+}
+.gta-blueprint :is(a, button, input, select, textarea, summary, [tabindex="0"]):focus-visible {
+    outline: 3px solid var(--gta-focus);
+    outline-offset: 3px;
+}
+
+/* Keep status meanings aligned between registers, reviews, reports and worklists. */
+.gta-blueprint #main-content :is(.status, .report-rag, .r121-pill, .r121-meter-status) {
+    border-radius: 9999px;
+    padding: 4px 10px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .5px;
+    text-transform: uppercase;
+}
+.gta-blueprint #main-content :is(.status.green, .status.achieved, .report-rag-green, .r121-meter-status--green, .r121-pill--attended) {
+    background: var(--theme117-green-bg);
+    color: var(--green);
+}
+.gta-blueprint #main-content :is(.status.amber, .status.warn, .report-rag-amber, .r121-meter-status--amber, .r121-pill--catchup) {
+    background: var(--theme117-amber-bg);
+    color: var(--amber);
+}
+.gta-blueprint #main-content :is(.status.red, .status.overdue, .report-rag-red, .r121-meter-status--red, .r121-pill--missed, .r121-pill--support) {
+    background: var(--theme117-red-bg);
+    color: var(--red);
+}
+.gta-blueprint #main-content .status.blue {
+    background: var(--theme117-blue-bg);
+    color: var(--gta-status-blue);
+}
+.gta-blueprint #main-content :is(.status.neutral, .r121-pill--unmarked, .r121-pill--tbc, .r121-meter-status--neutral) {
+    background: var(--bg);
+    color: var(--muted);
+}
+
+/* Review-specific cards historically used fixed light colours. */
+.gta-blueprint #main-content :is(.r121-context-bar, .r121-meter-card, .r121-stop, .r121-training .r121-section, .r121-suggested-item) {
+    background: var(--panel);
+    border-color: var(--line);
+    border-radius: 8px;
+    color: var(--text);
+}
+.gta-blueprint #main-content :is(.r121-context-bar dd, .r121-meter-label, .r121-ring__val, .r121-stop strong) { color: var(--text); }
+.gta-blueprint #main-content :is(.r121-context-bar dt, .r121-meter-detail, .r121-stop small) { color: var(--muted); }
+.gta-blueprint #main-content .r121-ring {
+    background: conic-gradient(var(--r121-color) calc(var(--r121-pct) * 1%), var(--line) 0);
+}
+.gta-blueprint #main-content .r121-ring::after { background: var(--panel); }
+.gta-blueprint #main-content .r121-ring--green { --r121-color: var(--green); }
+.gta-blueprint #main-content .r121-ring--amber { --r121-color: var(--amber); }
+.gta-blueprint #main-content .r121-ring--red { --r121-color: var(--red); }
+.gta-blueprint #main-content .r121-ring--neutral { --r121-color: var(--muted); }
+.gta-blueprint #main-content .r121-stop--current { border-color: var(--gta-brand-accent); }
+
+@media (max-width: 600px) {
+    .gta-blueprint #main-content :is(.panel, .gta-overview-stats div) { padding: 16px; }
+    .gta-blueprint #main-content .r121-context-bar,
+    .gta-blueprint #main-content .r121-meters { grid-template-columns: minmax(0, 1fr); }
+}
+@media print {
+    body.gta-blueprint #main-content { max-width: none; margin: 0; padding: 0; }
+    body.gta-blueprint #main-content :is(.table-scroll, .p66-table-scroll) { overflow: visible; }
+}

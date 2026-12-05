@@ -10,6 +10,15 @@
     };
     setOpen(false);
 
+    const banner = toggle.closest('.topbar');
+    if (banner) {
+        const alignDrawer = () => {
+            sidebar.style.setProperty('--gta-drawer-top', banner.offsetHeight + 'px');
+        };
+        alignDrawer();
+        new ResizeObserver(alignDrawer).observe(banner);
+    }
+
     toggle.addEventListener('click', () => setOpen(toggle.getAttribute('aria-expanded') !== 'true'));
     sidebar.addEventListener('click', (event) => {
         if (event.target.closest('#portal-navigation a')) setOpen(false);

@@ -15,6 +15,7 @@ class SensitiveAccess85
         $name = $request->route()?->getName() ?? '';
         if ($request->user() && $request->isMethod('GET') && $response->getStatusCode() === 200
             && (str_starts_with($name, 'support.') || str_starts_with($name, 'support-register')
+                || str_ends_with($name, '.pdf') || $request->filled('export')
                 || preg_match('/(?:evidence|download|export)/i', $name))) {
             $records = [];
             foreach ($request->route()->parameters() as $key => $value) {

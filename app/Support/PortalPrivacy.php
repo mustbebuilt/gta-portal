@@ -4,6 +4,8 @@ use App\Models\{User,PortalPrivacyState as State,PortalPrivacyNotice as Notice,P
 use Illuminate\Support\Facades\{DB,Crypt};
 use Illuminate\Support\Str;
 class PortalPrivacy {
+ public const STATEMENT_LABEL = 'GTA Privacy Statement';
+ public const STATEMENT_URL = 'https://324df2bf-f7cf-4cd8-b33c-8df7c56b794a.filesusr.com/ugd/a9152c_bf05fe005dbf4d21a961d37e99faa648.pdf';
  public const CHECKS=['controller_contact','data_categories','purposes','lawful_bases','special_category','staff_monitoring','database_engine_provider','database_region','files_region','backup_region_retention','supplier_dpa_subprocessors_transfers','legacy_ionos_copies','retention_holds','rights_alternatives_review'];
  public static function event(User $u,string $event,string $key,array $data):void {DB::table('portal_privacy_events')->insert(['actor_id'=>$u->id,'event'=>$event,'subject_key'=>$key,'payload'=>Crypt::encryptString(json_encode($data,JSON_THROW_ON_ERROR)),'created_at'=>now()]);}
  public static function fields(State $s):array {return ['id'=>(int)$s->id,'revision'=>$s->revision,'current_notice_id'=>$s->current_notice_id,'enabled'=>$s->enabled];}
