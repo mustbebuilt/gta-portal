@@ -113,6 +113,7 @@ class GuidedSetup68Controller extends Controller
         }$input = $r->input('data', []);
         abort_unless(is_array($input), 422);
         if ($step === 4 && $r->input('action') === 'save_plan_dates') {
+            \App\Support\SetupEvidence68::validateFromRequest($r, 4);
             $d = Setup::savePlanDates($r->user(), (int) $r->session()->get('auth_version'), $draft, $r->integer('version'), $input);
             \App\Support\SetupEvidence68::storeFromRequest($r, $d, 4, $r->user());
 
@@ -158,6 +159,7 @@ return $this->page($r, $draft, 4, ['batch' => $batch, 'batch_calculation' => Rpl
                 $input = [...$current, ...$input, 'remaining_confirmed' => $r->boolean('data.remaining_confirmed')];
             }
         }
+        \App\Support\SetupEvidence68::validateFromRequest($r, $step);
         $d = Setup::save($r->user(), (int) $r->session()->get('auth_version'), $draft, $r->integer('version'), $step, $input);
         \App\Support\SetupEvidence68::storeFromRequest($r, $d, $step, $r->user());
         $d->refresh();

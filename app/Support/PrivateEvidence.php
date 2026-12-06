@@ -10,9 +10,70 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class PrivateEvidence
 {
+    public const ALLOWED_EXTENSIONS = ['pdf', 'docx', 'png', 'jpg', 'jpeg', 'txt'];
+
     public static function rules(): array
     {
-        return ['required', 'file', 'mimes:pdf,docx,png,jpg,jpeg,txt', 'extensions:pdf,docx,png,jpg,jpeg,txt', 'max:20480'];
+        return [
+            'required',
+            'file',
+            'extensions:pdf,docx,png,jpg,jpeg,txt',
+            'max:20480',
+            static function (string $attribute, mixed $value, \Closure $fail): void {
+                if (! $value instanceof UploadedFile || ! $value->isValid()) {
+                    return;
+                }
+                if (! self::matchesAllowedType($value)) {
+                    $fail('The :attribute field must be a file of type: pdf, docx, png, jpg, jpeg, txt.');
+                }
+            },
+        ];
+    }
+
+    public static function matchesAllowedType(UploadedFile $file): bool
+    {
+        $ext = strtolower($file->getClientOriginalExtension());
+        if (! in_array($ext, self::ALLOWED_EXTENSIONS, true)) {
+            return false;
+        }
+        if ($ext === 'docx') {
+            return self::isValidDocx($file);
+        }
+
+        return ! \Illuminate\Support\Facades\Validator::make(
+            ['file' => $file],
+            ['file' => ['mimes:pdf,png,jpg,jpeg,txt']]
+        )->fails();
+    }
+
+    public static function isValidDocx(UploadedFile $file): bool
+    {
+        if (strtolower($file->getClientOriginalExtension()) !== 'docx') {
+            return false;
+        }
+        $mime = strtolower((string) $file->getMimeType());
+        if ($mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
+            return true;
+        }
+        // Linux libmagic frequently reports genuine OOXML .docx files as application/zip or application/octet-stream.
+        // Confirm OOXML Word structure read-only without extracting anything.
+        if (! in_array($mime, ['application/zip', 'application/x-zip-compressed', 'application/octet-stream'], true)) {
+            return false;
+        }
+        $path = $file->getRealPath();
+        if (! is_string($path) || $path === '' || ! class_exists(\ZipArchive::class)) {
+            return false;
+        }
+        $zip = new \ZipArchive();
+        if ($zip->open($path, \ZipArchive::RDONLY) !== true) {
+            return false;
+        }
+        try {
+            return $zip->locateName('[Content_Types].xml') !== false
+                && $zip->locateName('word/document.xml') !== false;
+        } finally {
+            $zip->close();
+        }
     }
 
     public static function diskName(?array $entry = null): string
