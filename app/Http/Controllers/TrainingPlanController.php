@@ -51,7 +51,16 @@ class TrainingPlanController extends Controller
     {
         abort_unless(Access::training($r->user(), $apprentice), 403);
         $row = Workspace::where('apprentice_id', $apprentice->id)->first();
-        if ($row?->setup_rpl !== null) { return view('setup68.training-plan',['apprentice'=>$apprentice,'plan'=>\App\Support\DeliveryPlan::approved($apprentice),'position'=>Access::manager($r->user())?Source::position($row):null,'setup'=>Access::manager($r->user())?\App\Models\ApprenticeSetupDraft68::where('apprentice_id',$apprentice->id)->first():null]); }
+        if ($row?->setup_rpl !== null) {
+            return view('setup68.training-plan', [
+                'apprentice' => $apprentice,
+                'plan' => \App\Support\DeliveryPlan::approved($apprentice),
+                'position' => Access::manager($r->user()) ? Source::position($row) : null,
+                'setup' => Access::manager($r->user()) ? \App\Models\ApprenticeSetupDraft68::where('apprentice_id', $apprentice->id)->first() : null,
+                'functionalSkills' => \App\Support\FunctionalSkillsSetup82::current($apprentice->id),
+                'topics' => TrainingTopic::where('apprentice_id', $apprentice->id)->orderBy('subject')->orderBy('level')->orderBy('topic')->get(),
+            ]);
+        }
 
         if (TaskCatalogue::keyFor($apprentice) !== 'autocare') {
             return view('plans.source-pending', compact('apprentice'));

@@ -74,6 +74,22 @@ class FunctionalSkillsPatchTest extends TestCase
             ->assertSee('GCSE English Grade 5 (verified at interview)')
             ->assertSee($catalogue[$mathsTopicId]['topic'])
             ->assertSee($catalogue[$englishTopicId]['topic']);
+
+        // Also verify Guided Setup approved training-plan view (setup68.training-plan) shows the same Functional Skills section
+        \App\Models\TrainingPlanWorkspace::create([
+            'apprentice_id' => $apprentice->id,
+            'source_hash' => \App\Support\TrainingPlanSource::hash(),
+            'proposal' => [],
+            'rpl' => [],
+            'setup_rpl' => ['mode' => 'none', 'remaining_confirmed' => true],
+        ]);
+        $setupPlan = $this->signIn($admin)->get('/apprentices/'.$apprentice->id.'/training-plan')->assertOk();
+        $setupPlan->assertSee('Functional Skills required')
+            ->assertSee('Functional Skills qualification target: Level 2')
+            ->assertSee('Exempt – maintaining skills')
+            ->assertSee('GCSE English Grade 5 (verified at interview)')
+            ->assertSee($catalogue[$mathsTopicId]['topic'])
+            ->assertSee($catalogue[$englishTopicId]['topic']);
     }
 
     public function test_check3_missing_english_diagnostic_asks_for_missing_result_while_maths_proceeds_to_topic_planning(): void
