@@ -114,6 +114,7 @@ class GuidedSetup68Controller extends Controller
         abort_unless(is_array($input), 422);
         if ($step === 4 && $r->input('action') === 'save_plan_dates') {
             $d = Setup::savePlanDates($r->user(), (int) $r->session()->get('auth_version'), $draft, $r->integer('version'), $input);
+            \App\Support\SetupEvidence68::storeFromRequest($r, $d, 4, $r->user());
 
             return to_route('setup68.show', [$d, in_array($r->integer('next'), [6, 7], true) ? 7 : 4])->with('status', 'Training Plan dates saved for setup confirmation.');
         }
@@ -158,6 +159,8 @@ return $this->page($r, $draft, 4, ['batch' => $batch, 'batch_calculation' => Rpl
             }
         }
         $d = Setup::save($r->user(), (int) $r->session()->get('auth_version'), $draft, $r->integer('version'), $step, $input);
+        \App\Support\SetupEvidence68::storeFromRequest($r, $d, $step, $r->user());
+        $d->refresh();
         $next = $r->integer('next') ?: $step;
         if ($step === 1 && Setup::matches($d->payload['details'] ?? [], $d->apprentice_id)) {
             $next = 1;
@@ -182,6 +185,15 @@ return $this->page($r, $draft, 4, ['batch' => $batch, 'batch_calculation' => Rpl
         }
 
         return to_route('setup68.show', [$d, $next, ...$returnFilters])->with('status', $status);
+    }
+
+    public function downloadEvidence(Request $r, Draft $draft, string $field, string $fileId)
+    {
+        $this->allow($r);
+        $entry = \App\Support\SetupEvidence68::findEntry($draft, $field, $fileId);
+        abort_unless($entry && \App\Support\PrivateEvidence::exists($entry), 404);
+
+        return \App\Support\PrivateEvidence::download($entry);
     }
 
     private function rplEntry(Request $request, Draft $draft): array

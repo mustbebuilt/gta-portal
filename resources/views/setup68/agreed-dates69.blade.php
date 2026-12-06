@@ -38,11 +38,12 @@
         </div>
     @endif
     @if($step === 4 && $draft->state === 'Draft')
-        <form method="post" action="{{ route('setup68.save', [$draft, 4]) }}">
+        <form method="post" enctype="multipart/form-data" action="{{ route('setup68.save', [$draft, 4]) }}">
             @csrf
             <input type="hidden" name="version" value="{{ $draft->version }}">
             <label for="agreed-plan-source">{{ $timetable ? 'Agreed timetable reference' : 'Agreed Training Plan reference and revision' }}</label>
             <input id="agreed-plan-source" name="data[source]" required maxlength="250" value="{{ old('data.source', $dateRecord['source'] ?? '') }}">
+            @include('setup68.evidence-upload', ['field' => 'agreed_plan_source'])
             @if(!$timetable)
             <label for="agreed-hours">Agreed core OTJ hours after RPL</label>
             <input id="agreed-hours" name="data[agreed_hours]" type="number" step="any" min="0.01" max="10000" required value="{{ old('data.agreed_hours', $dateRecord['agreed_hours'] ?? '') }}">

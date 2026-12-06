@@ -13,7 +13,7 @@
     @include('setup68.employer-search')
 @endif
 @if($draft->state==='Draft'&&$step<7)
-<form id="step-form" method="post" action="{{route('setup68.save', [$draft, $step, ...($step === 4 ? $ksbFilters : ($step === 5 && $employerSearch !== '' ? ['employer_search' => $employerSearch] : []))])}}">@csrf<input type="hidden" name="version" value="{{$draft->version}}">
+<form id="step-form" method="post" enctype="multipart/form-data" action="{{route('setup68.save', [$draft, $step, ...($step === 4 ? $ksbFilters : ($step === 5 && $employerSearch !== '' ? ['employer_search' => $employerSearch] : []))])}}">@csrf<input type="hidden" name="version" value="{{$draft->version}}">
 <section class="panel">
 @if($step===1)
 <p>Existing matches appear after saving.</p><div class="setup-grid">@foreach(['reference'=>'Learner reference *','first_name'=>'First name *','last_name'=>'Last name *','email'=>'Email address'] as $field=>$label)<div><label for="{{$field}}">{{$label}}</label><input id="{{$field}}" name="data[{{$field}}]" value="{{old('data.'.$field,$p['details'][$field]??'')}}" type="{{$field==='email'?'email':'text'}}" maxlength="{{$field==='email'?254:100}}"></div>@endforeach</div>

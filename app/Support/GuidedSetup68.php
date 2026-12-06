@@ -423,8 +423,9 @@ class GuidedSetup68
                 }
             }
         }
-        if (($r['mode'] ?? null) === 'applies' && (! filled($e['agreement_ref'] ?? null) || empty($e['agreement_verified']) || ($e['agreement_binding'] ?? null) !== Rpl68::hash([self::employerKey($e), $e['record_version'] ?? null, $r, $e['agreement_ref'] ?? null]))) {
-            $add(5, 'Verify the employer agreement reference against this linked employer and RPL revision.', 'agreement');
+        $hasEmployerRple = filled($e['agreement_ref'] ?? null) || ! empty($p['evidence_files']['employer_rple']);
+        if (($r['mode'] ?? null) === 'applies' && (! $hasEmployerRple || empty($e['agreement_verified']) || ($e['agreement_binding'] ?? null) !== Rpl68::hash([self::employerKey($e), $e['record_version'] ?? null, $r, $e['agreement_ref'] ?? null]))) {
+            $add(5, 'Verify the Employer RPLE Assessment Reference or uploaded documents against this linked employer and RPL revision.', 'agreement');
         }
         $dates = $t ? RplPlanDates69::step6Dates($t->template, $p['programme'] ?? [], $r, $calc, $p['plan_dates69'] ?? []) : null;
 

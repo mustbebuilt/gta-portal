@@ -13,6 +13,7 @@ Route::prefix('apprentice-setup')->name('setup68.')->group(function () {
     Route::post('/{draft}/submit', [Setup68Controller::class, 'submit'])->whereUuid('draft')->name('submit');
     Route::post('/{draft}/confirm', [Setup68Controller::class, 'confirm'])->whereUuid('draft')->name('confirm');
     Route::post('/{draft}/reopen', [Setup68Controller::class, 'reopen'])->whereUuid('draft')->name('reopen');
+    Route::get('/{draft}/evidence/{field}/{fileId}', [Setup68Controller::class, 'downloadEvidence'])->whereUuid('draft')->whereUuid('fileId')->name('evidence.download');
 });
 
 Route::get('/employer-setup', [EmployerSetup68Controller::class, 'show'])->name('employer68.show');

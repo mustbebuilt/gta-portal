@@ -48,6 +48,7 @@
         <summary>Record assessed prior learning</summary>
         <label for="assessment">Completed assessment reference</label>
         <input id="assessment" name="data[assessment_ref]" value="{{ old('data.assessment_ref', $p['rpl']['assessment_ref'] ?? '') }}" maxlength="1000">
+        @include('setup68.evidence-upload', ['field' => 'rpl_assessment'])
         @if($ksbs)
             <div data-rpl-tools hidden>
                 <label for="rpl-ksb">Choose a KSB</label>
