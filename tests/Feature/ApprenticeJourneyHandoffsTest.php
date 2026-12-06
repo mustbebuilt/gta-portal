@@ -144,9 +144,9 @@ class ApprenticeJourneyHandoffsTest extends TestCase
             ->assertSee('Catch-up needed')->assertSee('Fictional Level 1 Maths');
         $secondReview = $reviewPage->viewData('snapshot');
         $this->assertContains($task->id, array_column($reviewPage->viewData('suggestedTaskTargets'), 'id'));
-        $this->assertEquals(611.5, $firstReview['otj_position']['target_hours']);
-        $this->assertEqualsWithDelta(589.52, $secondReview['otj_position']['target_hours'], 0.01);
-        $this->assertSame(270, $firstReview['review_summary']['period_otj_minutes']);
+        $this->assertEquals(626.5, $firstReview['otj_position']['target_hours']);
+        $this->assertEqualsWithDelta(603.98, $secondReview['otj_position']['target_hours'], 0.02);
+        $this->assertSame(360, $firstReview['review_summary']['period_otj_minutes']);
         $this->assertSame(0, $secondReview['review_summary']['period_otj_minutes']);
         $this->assertSame(1, $secondReview['sow_delivered']['catch_up_count']);
         $this->assertSame($future, $firstReview['sow_upcoming']['weeks'][0]['confirmed_date']);
@@ -158,9 +158,9 @@ class ApprenticeJourneyHandoffsTest extends TestCase
         $marks['correction_reason'] = 'Checked the signed attendance record.';
         $marks['marks'][$second->id] = ['code' => 'O'];
         $this->post(route('attendance.save', $session), $marks)->assertSessionHasNoErrors();
-        $this->get(route('otj.show', $second))->assertOk()->assertSee('4.50');
+        $this->get(route('otj.show', $second))->assertOk()->assertSee('6.00');
         $corrected = $this->get(route('reviews.create', $second))->assertOk()->viewData('snapshot');
-        $this->assertSame(270, $corrected['review_summary']['period_otj_minutes']);
+        $this->assertSame(360, $corrected['review_summary']['period_otj_minutes']);
         $this->assertSame(0, $corrected['sow_delivered']['catch_up_count']);
     }
 

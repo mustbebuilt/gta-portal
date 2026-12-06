@@ -63,7 +63,7 @@ class TrainingPlanController extends Controller
             $code = $reference['ksbs'][0]['code'];
         }
 
-        return view('plans.workspace', ['apprentice' => $apprentice, 'reference' => $reference, 'baseline' => Source::load('programme-baseline'), 'manage' => $manage, 'proposal' => $row?->proposal ?? [], 'version' => $row?->version ?? 0, 'sourceOk' => ! $row || $row->source_hash === Source::hash(), 'rpl' => $manage ? $row?->rpl ?? [] : [], 'position' => $manage ? Source::position($row) : null, 'history' => $manage ? $row?->history ?? [] : [], 'reviews' => $manage ? $row?->reviews ?? [] : [], 'selected' => $code, 'topics' => TrainingTopic::where('apprentice_id', $apprentice->id)->orderBy('subject')->get(), 'qualifications' => Qualification::where('apprentice_id', $apprentice->id)->get()]);
+        return view('plans.workspace', ['apprentice' => $apprentice, 'reference' => $reference, 'baseline' => Source::load('programme-baseline'), 'manage' => $manage, 'proposal' => $row?->proposal ?? [], 'version' => $row?->version ?? 0, 'sourceOk' => ! $row || $row->source_hash === Source::hash(), 'rpl' => $manage ? $row?->rpl ?? [] : [], 'position' => $manage ? Source::position($row) : null, 'history' => $manage ? $row?->history ?? [] : [], 'reviews' => $manage ? $row?->reviews ?? [] : [], 'selected' => $code, 'topics' => TrainingTopic::where('apprentice_id', $apprentice->id)->orderBy('subject')->get(), 'qualifications' => Qualification::where('apprentice_id', $apprentice->id)->get(), 'functionalSkills' => \App\Support\FunctionalSkillsSetup82::current($apprentice->id)]);
     }
 
     public function proposal(Request $r, Apprentice $apprentice): RedirectResponse
