@@ -33,7 +33,7 @@ final class ReportHeadlines
 
         $items = [
             self::item('Attendance', $attendance['percent'] ?? null, $attendanceUrl,
-                $attendance === null ? 'Saved register rosters need checking'
+                $attendance === null ? 'Apprentice lists on saved registers need checking'
                     : $attendance['attended'].' of '.$attendance['expected'].' expected sessions · '.$from.' to '.$to,
                 'attendance', $attendance['expected'] ?? null),
             self::item('Awaiting marking', $waiting->count(), $operationsUrl.'#report-marking',

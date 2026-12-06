@@ -206,7 +206,7 @@ class AttendanceController extends Controller
             throw ValidationException::withMessages(['tutor_group_id' => 'This group has no apprentices. Assign members first.']);
         }
         if (! Access::manager($r->user()) && $members->contains(fn ($a) => $a->tutor_id !== $r->user()->id)) {
-            throw ValidationException::withMessages(['tutor_group_id' => 'Some group members have a different main tutor. An administrator must check this roster.']);
+            throw ValidationException::withMessages(['tutor_group_id' => 'Some group members have a different main tutor. An administrator must check the apprentice list.']);
         }
         $breaks = array_values(array_filter($data['breaks'] ?? [], fn ($b) => filled($b['start'] ?? null) || filled($b['end'] ?? null)));
         foreach ($breaks as $b) {
@@ -222,7 +222,7 @@ class AttendanceController extends Controller
             abort_unless($locked->active && $this->groupAllowed($r, $locked), 403);
             $current = Apprentice::where('tutor_group_id', $group->id)->orderBy('id')->lockForUpdate()->get();
             if ($current->isEmpty() || (! Access::manager($r->user()) && $current->contains(fn ($a) => $a->tutor_id !== $r->user()->id))) {
-                throw ValidationException::withMessages(['tutor_group_id' => 'The roster changed. Check the group before planning.']);
+                throw ValidationException::withMessages(['tutor_group_id' => 'The apprentice list changed. Check the group before planning.']);
             }
             $first = null;
             for ($week = 0; $week < ($data['repeat_weeks'] ?? 1); $week++) {
@@ -244,7 +244,7 @@ class AttendanceController extends Controller
     {
         if (! RegisterFollowup::roster($session)['shape']) {
             abort_unless(Access::manager($r->user()), 403);
-            abort(422, 'The saved roster needs an administrator source check before this register can open.');
+            abort(422, 'An administrator must check the saved apprentice list before this register can open.');
         }
         abort_unless($this->sessionAllowed($r, $session), 403);
 
@@ -334,7 +334,7 @@ class AttendanceController extends Controller
         $monthly = array_filter($selection['development'] ?? [], static fn (array $entry): bool => (bool) ($entry['enabled'] ?? false));
         foreach (array_keys($monthly) as $id) {
             if (! is_int($id) || $id <= 0) {
-                throw ValidationException::withMessages(['development' => 'A snapshot was supplied for someone outside this roster.']);
+                throw ValidationException::withMessages(['development' => 'A snapshot was supplied for an apprentice who is not on this register.']);
             }
             $prefix = 'development.'.$id.'.';
             $areas = array_keys(ApprenticeReviewData::DEVELOPMENT_AREAS);
@@ -358,10 +358,10 @@ class AttendanceController extends Controller
             sort($ids);
             $apprentices = Apprentice::whereIn('id', $ids)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
             if (array_diff(array_keys($monthly), $apprentices->keys()->all())) {
-                throw ValidationException::withMessages(['development' => 'A snapshot was supplied for someone outside this roster.']);
+                throw ValidationException::withMessages(['development' => 'A snapshot was supplied for an apprentice who is not on this register.']);
             }
             if (array_diff(array_map('intval', array_keys($data['marks'])), $ids)) {
-                throw ValidationException::withMessages(['marks' => 'A mark was supplied for someone outside this roster.']);
+                throw ValidationException::withMessages(['marks' => 'A mark was supplied for an apprentice who is not on this register.']);
             }
             abort_unless($this->sessionAllowed($r, $s), 403);
             $trainingRecord = RegisterTrainingRecord::whereKey($s->id)->lockForUpdate()->first();

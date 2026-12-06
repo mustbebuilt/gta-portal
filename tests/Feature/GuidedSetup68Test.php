@@ -131,23 +131,23 @@ class GuidedSetup68Test extends TestCase {
   $rpl = ['mode' => 'applies', 'assessment_ref' => 'AUT-RPL-TEST', 'adjustments' => $adjustments, 'remaining_confirmed' => true];
   $draft = $this->save($draft, 4, $rpl);
   $url = route('setup68.show', [$draft, 7]);
-  $response = $this->get($url)->assertOk()->assertSee('589.52 hours')->assertDontSee('Pending allocation');
+  $response = $this->get($url)->assertOk()->assertSee('603.99 hours')->assertDontSee('Pending allocation');
   $calculation = $response->viewData('review')['calculation'];
   $this->assertSame($adjustments, $draft->fresh()->payload['rpl']['adjustments']);
   $this->assertSame([], $calculation['unresolved']);
-  $this->assertEqualsWithDelta(611.5 / 64 * 0.7 / 9 + 611.5 / 64 * 0.8 / 10, $calculation['blocks'][0]['removed_hours'], 0.0005);
-  $this->assertEquals(589.52, round(array_sum(array_column(Rpl68::reviewBlocks($calculation), 'hours')), 2));
+  $this->assertEqualsWithDelta(626.5 / 64 * 0.7 / 9 + 626.5 / 64 * 0.8 / 10, $calculation['blocks'][0]['removed_hours'], 0.0005);
+  $this->assertEquals(603.99, round(array_sum(array_column(Rpl68::reviewBlocks($calculation), 'hours')), 2));
   $this->assertEquals(0, $calculation['blocks'][10]['removed_hours']);
   $this->assertEquals(0, $calculation['blocks'][11]['removed_hours']);
 
   $rpl['adjustments']['K1'] = 80;
   $draft = $this->save($draft, 4, $rpl);
-  $updated = $this->get($url)->assertOk()->assertSee('588.57 hours')->viewData('review')['calculation'];
+  $updated = $this->get($url)->assertOk()->assertSee('603.01 hours')->viewData('review')['calculation'];
   $draft = $this->save($draft, 4, $rpl);
   $this->assertSame($updated, $this->get($url)->assertOk()->viewData('review')['calculation']);
 
   $this->save($draft, 4, ['mode' => 'none']);
-  $none = $this->get($url)->assertOk()->assertSee('611.50 hours')->viewData('review')['calculation'];
+  $none = $this->get($url)->assertOk()->assertSee('626.50 hours')->viewData('review')['calculation'];
   $this->assertEquals(array_column($none['blocks'], 'original_hours'), array_column($none['blocks'], 'hours'));
  }
  public function test_invalid_percentage_rejected_server_side():void {$this->expectException(\Illuminate\Validation\ValidationException::class);Rpl68::calculate(self::source(),['mode'=>'applies','adjustments'=>['K1'=>25]]);}

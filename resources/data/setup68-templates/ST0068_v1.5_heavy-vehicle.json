@@ -6,12 +6,12 @@
   "ksb_ref": "https://skillsengland.education.gov.uk/occupations/OCC0068-v1-5 | GTA SOW teaching links; see KSB review register | GTA Foundation Skills SOW v1.2 teaching links",
   "qualifications_ref": "Staging only: confirm GTA programme/version qualification and EPA reference with curriculum lead",
   "release_ref": "Staging only. Indicative offsets retained for importer testing. Use the agreed cohort and apprentice calendar for practical, gateway and EPA dates.",
-  "full_hours": 842.5,
+  "full_hours": 857.5,
   "blocks": [
     {
       "number": 1,
       "title": "Motor Vehicle Foundation Skills - Shared Controlled Programme",
-      "hours": 45.0,
+      "hours": 60.0,
       "start_day": 0,
       "end_day": 78
     },

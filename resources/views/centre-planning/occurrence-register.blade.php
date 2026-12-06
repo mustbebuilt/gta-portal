@@ -53,7 +53,7 @@
                     <input type="hidden" name="version" value="{{ $p->version }}">
                     <input type="hidden" name="session_id" value="{{ $action['session']->id }}">
                     <input type="hidden" name="session_version" value="{{ $action['session']->version }}">
-                    <label class="check"><input type="checkbox" name="confirmed" value="1" required> I checked the matching register and roster.</label>
+                    <label class="check"><input type="checkbox" name="confirmed" value="1" required> I checked the matching register and the apprentices listed on it.</label>
                     <button>Link existing register to timetable</button>
                 </form>
             @else

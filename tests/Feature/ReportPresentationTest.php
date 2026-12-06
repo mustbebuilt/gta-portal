@@ -73,7 +73,7 @@ class ReportPresentationTest extends TestCase
         $person = Apprentice::factory()->create();
         $badDate = now('Europe/London')->startOfWeek()->subWeek()->toDateString();
         TrainingSession::factory()->create(['session_date' => $badDate, 'members' => [$person->id, $person->id]]);
-        $this->actingAs($admin)->get(route('reports.index'))->assertOk()->assertSee('Saved register rosters need checking');
+        $this->actingAs($admin)->get(route('reports.index'))->assertOk()->assertSee('Apprentice lists on saved registers need checking');
         $this->get(route('visual-reports.index'))->assertOk()->assertSee('Attendance figures are unavailable')
             ->assertSee($person->reference)->assertViewHas('report', fn ($report) =>
                 $report['attendance_blocked'] && $report['attendance_total'] === null
@@ -90,8 +90,8 @@ class ReportPresentationTest extends TestCase
         $group = TutorGroup::factory()->create(['name' => 'Fictional report group']);
         Apprentice::factory()->count(200)->create();
         Apprentice::factory()->create(['tutor_group_id' => $group->id]);
-        $this->actingAs($admin)->get(route('visual-reports.index'))->assertUnprocessable()
-            ->assertSee('Change the report selection')->assertSee('more than 200 records')
+        $this->actingAs($admin)->get(route('visual-reports.index'))->assertOk()
+            ->assertSee('Choose a smaller report')->assertSee('201 apprentice records')
             ->assertSee('Fictional report group');
         $person = Apprentice::where('tutor_group_id', $group->id)->sole();
         $this->get(route('visual-reports.index', ['reference' => $person->reference]))->assertOk()

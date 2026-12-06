@@ -12,7 +12,7 @@
 @if($nextStep['session'])
 <p class="recorded-answer">{{ $nextStep['session']->name }}</p><p><time datetime="{{ $nextStep['session']->session_date->toDateString() }}">{{ $nextStep['session']->session_date->format('d/m/Y') }}</time> · {{ $nextStep['session']->start_time }}–{{ $nextStep['session']->end_time }} ({{ config('app.timezone') }})</p><p>Saved training session; attendance and off-the-job training remain separate records.</p>
 @else
-<p>No current upcoming training session with a valid saved roster and times is available here. Confirm the timetable with GTA.</p>
+<p>No upcoming training session with a checked apprentice list and valid times is available here. Confirm the timetable with GTA.</p>
 @endif
 @if(\App\Support\LearningAccess::learner(auth()->user(),$apprentice))
 <a class="button" href="{{ route('calendar.index') }}">Open my calendar</a>

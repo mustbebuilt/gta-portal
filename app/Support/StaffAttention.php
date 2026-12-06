@@ -202,7 +202,7 @@ class StaffAttention
                 }
                 foreach ($sessions as $s) {
                     if ($s['state'] !== 'Cancelled' && (! $s['valid'] || ($s['ended'] && ! $s['code']))) {
-                        $add('attendance', 'checks', 'Saved roster/register needs checking; not assumed absence', $s['date'], $attendanceUrl);
+                        $add('attendance', 'checks', 'The saved register or apprentice list needs checking. No absence is assumed.', $s['date'], $attendanceUrl);
                     }
                 }
                 if ($own->isNotEmpty() && $own->where('status', 'Approved')->count() < $own->count()) {

@@ -134,7 +134,7 @@ final class TrainingJourney72
         foreach ((array) $rawExceptions as $apprenticeId => $ex) {
             $aid = (int) $apprenticeId;
             if (! in_array($aid, $rosterIds, true)) {
-                throw ValidationException::withMessages(['training_exceptions' => 'Training exceptions must belong to the saved session roster.']);
+                throw ValidationException::withMessages(['training_exceptions' => 'Training exceptions must relate to apprentices on this register.']);
             }
             $missed = array_values(array_intersect($selectedIds, array_map('strval', (array) ($ex['missed'] ?? []))));
             $partial = array_values(array_intersect($selectedIds, array_map('strval', (array) ($ex['partial'] ?? []))));

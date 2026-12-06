@@ -12,7 +12,7 @@
         <p>Attendance and OTJ totals exclude this session.</p>
     </section>
 @endif
-<details class="panel"><summary>Session plan and breaks</summary><p class="recorded-answer">{{ $session->planned_learning }}</p><p>Excluded periods: @forelse($session->breaks as $break){{ $break['start'] }}–{{ $break['end'] }} @empty None recorded @endforelse</p><p class="muted">The roster is a saved snapshot. Changing current group membership does not rewrite past attendance.</p></details>
+<details class="panel"><summary>Session plan and breaks</summary><p class="recorded-answer">{{ $session->planned_learning }}</p><p>Excluded periods: @forelse($session->breaks as $break){{ $break['start'] }}–{{ $break['end'] }} @empty None recorded @endforelse</p><p class="muted">This register keeps the apprentice list saved for this session. Changes to the group do not rewrite past attendance.</p></details>
 @if($session->state !== 'Cancelled' && $registerReadiness['ended'])
 <form method="post" data-compact-register data-start="{{ substr($session->start_time,0,5) }}" data-end="{{ substr($session->end_time,0,5) }}" action="{{ route('attendance.save', ['session'=>$session, ...\App\Support\Workday83::returnParameters(request())]) }}">@csrf @foreach($nextScope83 as $key=>$value)<input type="hidden" name="next_scope[{{$key}}]" value="{{$value}}">@endforeach<input type="hidden" name="version" value="{{ $session->version }}">
 @if($session->marks->isNotEmpty())
@@ -98,7 +98,7 @@
         <h2>Register opens after the session</h2>
         <p>Come back after {{ $session->end_time }} on {{ $session->session_date->format('d M Y') }} to record attendance and actual training.</p>
         <details @if($reflectionStarts) open @endif>
-            <summary>Saved roster · {{ $members->count() }} apprentices</summary>
+            <summary>Apprentices on this register · {{ $members->count() }} apprentices</summary>
             <ul>
                 @foreach($members as $member)
                     <li>

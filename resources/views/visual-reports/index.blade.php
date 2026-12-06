@@ -7,7 +7,7 @@
 <p>Charts use the same values as the supporting tables. Current tasks, training and plans are captured now; attendance covers {{ $report['attendance_from'] }} to {{ $report['attendance_to'] }}. Unknown values are shown explicitly.</p>
 @php($attendanceChart = collect($report['charts'])->firstWhere('key', 'attendance-trend'))
 @if($report['attendance_blocked'])
-    <p class="notice" role="status">Attendance figures are unavailable for this period. Ask an administrator to check the saved register rosters. The other findings are available below.</p>
+    <p class="notice" role="status">Attendance figures are unavailable for this period. Ask an administrator to check the apprentice lists on the saved registers. The other findings are available below.</p>
 @endif
 @if($attendanceChart)
     @include('visuals.panel', ['chart' => $attendanceChart])

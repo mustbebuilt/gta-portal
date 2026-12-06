@@ -6,12 +6,12 @@
   "ksb_ref": "AF1.34 Autocare RPLE 2026/27 v1.1, KSB Assessment | GTA Foundation Skills SOW v1.2, teaching links crosswalk",
   "qualifications_ref": "Staging only: confirm GTA programme/version qualification and EPA reference with curriculum lead",
   "release_ref": "Staging only. Indicative offsets retained for importer testing. Use the agreed cohort and apprentice calendar for practical, gateway and EPA dates.",
-  "full_hours": 611.5,
+  "full_hours": 626.5,
   "blocks": [
     {
       "number": 1,
       "title": "Motor Vehicle Foundation Skills - Shared Controlled Programme",
-      "hours": 45.0,
+      "hours": 60.0,
       "start_day": 0,
       "end_day": 78
     },

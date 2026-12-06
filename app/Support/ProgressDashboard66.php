@@ -88,7 +88,7 @@ class ProgressDashboard66
                         $result['registers'][] = ['title' => 'Fictional register awaiting marks', 'date' => $attendance['date'], 'state' => 'needs-register', 'url' => $person['url']];
                     }
                 }
-            }$result['metrics'][3] = ['key' => 'registers', 'label' => 'Registers needing attention', 'value' => count($result['registers']), 'unit' => 'registers', 'note' => 'Fictional saved-roster register with an unmarked attendance record'];
+            }$result['metrics'][3] = ['key' => 'registers', 'label' => 'Registers needing attention', 'value' => count($result['registers']), 'unit' => 'registers', 'note' => 'Example register with unmarked attendance'];
         }if ($role === 'apprentice' && LearningAccess::manager($u)) {
             $result['demo_cases'] = array_map(fn ($a) => collect($a)->only('id', 'name', 'scenario')->all(), $people);
         }
@@ -298,7 +298,7 @@ return $result;
                 $registers = RegisterFollowup::for($sessions);
                 $result['registers'] = $registers['rows']->whereIn('bucket', ['needs-register', 'checks'])->map(fn ($v) => ['title' => $v['session']->name, 'date' => $v['session']->session_date->toDateString(), 'state' => $v['bucket'], 'url' => route('attendance.show', $v['session'])])->values()->all();
                 if ($role === 'admin') {
-                    $result['metrics'][3] = ['key' => 'registers', 'label' => 'Registers needing attention', 'value' => count($result['registers']), 'unit' => 'registers', 'note' => 'Saved rosters in the attendance period; malformed unscoped rosters need the existing register workspace.'];
+                    $result['metrics'][3] = ['key' => 'registers', 'label' => 'Registers needing attention', 'value' => count($result['registers']), 'unit' => 'registers', 'note' => 'Saved registers in the attendance period. Use Apprentice Register to check any invalid apprentice lists.'];
                 }
             }
 

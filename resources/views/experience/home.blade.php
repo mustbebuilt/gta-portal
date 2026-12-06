@@ -29,7 +29,7 @@
 <li><a href="{{ route('journey.show',$apprentice) }}">My achievement timeline</a></li>
 <li><a href="{{ route('experience.index',['filter'=>'achievement']) }}#new-achievement">Record a workplace achievement</a></li>
 </ul></details></nav>
-<div class="dashboard-grid"><section class="panel"><h2>Next training day</h2>@if($position['session'])<p><strong>{{ $position['session']->name }}</strong></p><p>{{ $position['session']->session_date->format('d/m/Y') }} · {{ $position['session']->start_time }}–{{ $position['session']->end_time }}</p><p>From your saved training-session roster. Check with GTA if plans change.</p>@else<p>No upcoming training session is recorded for you. Check your timetable with GTA.</p>@endif</section>
+<div class="dashboard-grid"><section class="panel"><h2>Next training day</h2>@if($position['session'])<p><strong>{{ $position['session']->name }}</strong></p><p>{{ $position['session']->session_date->format('d/m/Y') }} · {{ $position['session']->start_time }}–{{ $position['session']->end_time }}</p><p>You are listed on the saved register for this session. Check with GTA if plans change.</p>@else<p>No upcoming training session is recorded for you. Check your timetable with GTA.</p>@endif</section>
 <section class="panel"><h2>Next review</h2>
 @include('reviews.next-step')
 </section></div>

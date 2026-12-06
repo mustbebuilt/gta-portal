@@ -8,7 +8,7 @@ use App\Models\TrainingSession;
 
 class AttendanceLedger
 {
-    private const ROSTER_CHECK = 'Attendance totals are unavailable until saved source rosters have been checked by an administrator.';
+    private const ROSTER_CHECK = 'Attendance totals are unavailable until an administrator checks the apprentice lists on the saved registers.';
 
     /** A damaged roster holds attendance only. Other reports retain the stricter ledger behaviour. */
     public static function reportPeriod(array $ids, string $from, string $to): ?array

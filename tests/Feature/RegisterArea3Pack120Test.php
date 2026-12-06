@@ -157,7 +157,8 @@ class RegisterArea3Pack120Test extends TestCase
         $this->assertCount(113, $weeks);
         $this->assertCount(113, array_unique(array_column($weeks, 'id')));
         $this->assertSame(range(1, 112), array_values(array_unique(array_column($weeks, 'week'))));
-        $this->assertSame(36690, array_sum(array_column($weeks, 'planned_otj_minutes')));
+        $this->assertSame(array_fill(0, 10, 360), array_column(array_slice($weeks, 0, 10), 'planned_otj_minutes'));
+        $this->assertSame(37590, array_sum(array_column($weeks, 'planned_otj_minutes')));
         $this->assertSame(['A', 'B'], array_column(array_slice($weeks, -2), 'session'));
 
         $data = [

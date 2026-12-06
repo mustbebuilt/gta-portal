@@ -18,7 +18,7 @@ final class RegisterTraining
         foreach (array_unique($submitted['subjects'] ?? []) as $id) {
             $option = $options[$id] ?? null;
             if (!$option) {
-                throw ValidationException::withMessages(['training.subjects'=>'A selected topic is outside the approved plans for this roster. Reload the register.']);
+                throw ValidationException::withMessages(['training.subjects'=>'A selected topic is outside the approved plans for the apprentices on this register. Reload the register.']);
             }
             $items[] = ['subjectId'=>$id, 'label'=>$option['label'], 'area'=>$option['area'], 'coverage'=>'delivered'];
         }
@@ -34,7 +34,7 @@ final class RegisterTraining
         $exceptions = [];
         foreach ($submitted['exceptions'] ?? [] as $id => $areas) {
             if (!in_array((int) $id, $members, true)) {
-                throw ValidationException::withMessages(['training'=>'An exception is outside this session roster.']);
+                throw ValidationException::withMessages(['training'=>'An exception refers to an apprentice who is not on this register.']);
             }
             $entered = array_filter($areas);
             if (array_diff_key($entered, array_flip(array_column($items,'area')))) {
@@ -48,7 +48,7 @@ final class RegisterTraining
         $topicExceptions = [];
         foreach ($submitted['topic_exceptions'] ?? [] as $id => $topics) {
             if (!in_array((int) $id, $members, true)) {
-                throw ValidationException::withMessages(['training.topic_exceptions'=>'An exception is outside this session roster.']);
+                throw ValidationException::withMessages(['training.topic_exceptions'=>'An exception refers to an apprentice who is not on this register.']);
             }
             $entered = array_filter($topics);
             if (array_diff_key($entered, array_flip(array_column($items, 'subjectId')))) {
