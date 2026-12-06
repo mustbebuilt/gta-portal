@@ -174,7 +174,24 @@ class ApprenticeController extends Controller
         }, 3);
 
         \App\Support\DestinationMilestones::sync($apprentice);
+        if ($apprentice->tutor_group_id) {
+            \App\Support\GroupRegisterSync::syncUpcomingRegisters(TutorGroup::findOrFail($apprentice->tutor_group_id));
+        }
         return to_route('apprentices.show', $apprentice)->with('status', 'Changes saved.');
+    }
+
+    public function assignGroup(Request $request, Apprentice $apprentice): RedirectResponse
+    {
+        Gate::authorize('update', $apprentice);
+        $data = $request->validate([
+            'tutor_group_id' => ['required', 'integer', 'exists:tutor_groups,id'],
+        ]);
+        $group = TutorGroup::where('active', true)->findOrFail((int) $data['tutor_group_id']);
+        $synced = \App\Support\GroupRegisterSync::assignApprentice($apprentice, $group);
+        $this->audit($request, $apprentice, 'group_assigned');
+
+        return to_route('apprentices.show', $apprentice)
+            ->with('status', 'Assigned to '.$group->name.($synced > 0 ? ' and added to '.$synced.' upcoming register(s).' : '.'));
     }
 
     private function tutors(?Apprentice $apprentice = null): Collection

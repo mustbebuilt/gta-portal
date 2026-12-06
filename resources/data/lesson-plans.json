@@ -1,0 +1,73 @@
+{
+  "autocare:v44:b1-w1": {
+    "code": "FS01",
+    "version": "1.0",
+    "title": "Foundation Skills — Induction, Health & Safety and Workshop Orientation",
+    "summary": "Core workshop induction, health & safety regulations, PPE, safe lifting, and tool orientation.",
+    "eligible_minutes": 360,
+    "reconciliation_note": "Historic FS01 v1.0 lesson plan listed 4.50 eligible hours (270m); updated to 360m target pending GTA curriculum sign-off on full 6-hour eligible content."
+  },
+  "autocare:v44:b1-w2": {
+    "code": "FS02",
+    "version": "1.0",
+    "title": "Foundation Skills — Hand Tools, Fasteners and Measurement",
+    "summary": "Selection, safe use, calibration checks and maintenance of workshop hand tools and precision measuring equipment.",
+    "eligible_minutes": 360
+  },
+  "autocare:v44:b1-w3": {
+    "code": "FS03",
+    "version": "1.0",
+    "title": "Foundation Skills — Vehicle Lifting, Jacking and Underbody Inspection",
+    "summary": "Safe vehicle lifting points, two-post ramps, axle stands and systematic underbody visual safety checks.",
+    "eligible_minutes": 360
+  },
+  "autocare:v44:b1-w4": {
+    "code": "FS04",
+    "version": "1.0",
+    "title": "Foundation Skills — Routine Maintenance and Lubrication Systems",
+    "summary": "Engine oil grades, filter replacement, fluid checks and manufacturer service schedule procedures.",
+    "eligible_minutes": 360
+  },
+  "autocare:v44:b1-w5": {
+    "code": "FS05",
+    "version": "1.0",
+    "title": "Foundation Skills — Braking Systems Fundamentals",
+    "summary": "Hydraulic braking principles, disc/drum inspection, pad wear limits and brake fluid safety.",
+    "eligible_minutes": 360
+  },
+  "autocare:v44:b1-w6": {
+    "code": "FS06",
+    "version": "1.0",
+    "title": "Foundation Skills — Steering and Suspension Inspection",
+    "summary": "Suspension geometry, dampers, springs, steering linkages and joint wear checks.",
+    "eligible_minutes": 360
+  },
+  "autocare:v44:b1-w7": {
+    "code": "FS07",
+    "version": "1.0",
+    "title": "Foundation Skills — Wheels, Tyres and TPMS Basics",
+    "summary": "Tyre markings, legal tread limits, balancing, puncture repair standards and TPMS checks.",
+    "eligible_minutes": 360
+  },
+  "autocare:v44:b1-w8": {
+    "code": "FS08",
+    "version": "1.0",
+    "title": "Foundation Skills — Electrical Fundamentals and Battery Testing",
+    "summary": "Ohm's law, multimeter usage, 12V battery state-of-health testing and charging system checks.",
+    "eligible_minutes": 360
+  },
+  "autocare:v44:b1-w9": {
+    "code": "FS09",
+    "version": "1.0",
+    "title": "Foundation Skills — Workshop First Aid, Fire Safety and COSHH",
+    "summary": "Emergency procedures, COSHH handling, hazardous waste disposal and environmental compliance.",
+    "eligible_minutes": 360
+  },
+  "autocare:v44:b1-w10": {
+    "code": "FS10",
+    "version": "1.0",
+    "title": "Foundation Skills — Foundation Practical Consolidation and Assessment",
+    "summary": "End-of-block practical safety and routine inspection consolidation tasks.",
+    "eligible_minutes": 360
+  }
+}

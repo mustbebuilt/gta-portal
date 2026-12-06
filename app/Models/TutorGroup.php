@@ -12,11 +12,11 @@ class TutorGroup extends Model
 
     protected $attributes = ['active' => true, 'record_version' => 1];
 
-    protected $fillable = ['reference', 'name', 'programme_id', 'tutor_id', 'active'];
+    protected $fillable = ['reference', 'name', 'programme_id', 'tutor_id', 'start_date', 'active'];
 
     protected function casts(): array
     {
-        return ['active' => 'boolean', 'record_version' => 'integer', 'weekly_register' => 'array'];
+        return ['active' => 'boolean', 'record_version' => 'integer', 'start_date' => 'date', 'weekly_register' => 'array'];
     }
 
     public function programme(): BelongsTo

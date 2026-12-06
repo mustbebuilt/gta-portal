@@ -259,11 +259,15 @@ class AttendanceController extends Controller
             ? ($session->planned_subjects ?? []) : [];
 
         $sowCatalogue = \App\Support\SchemeOfWork120::catalogue($session->group, $members);
+        $sowResolution = \App\Support\SowWeekResolver::resolve($session->group, $session->session_date->toDateString(), $members);
         $sowSuggested = \App\Support\SchemeOfWork120::suggestedNext($sowCatalogue, $session->tutor_group_id, $session->id, $session->session_date->toDateString());
         $plannedWeeks = array_intersect(array_column($sowCatalogue['weeks'], 'id'), array_column($session->planned_subjects, 'subjectId'));
-        $plannedWeek = reset($plannedWeeks);
-        $sowDefault = $plannedWeek ? \App\Support\SchemeOfWork120::findWeek($sowCatalogue, $plannedWeek) : $sowSuggested;
+        $plannedWeek = $session->planned_sow_week_id ?: reset($plannedWeeks);
+        $sowDefault = $plannedWeek
+            ? \App\Support\SchemeOfWork120::findWeek($sowCatalogue, (string) $plannedWeek)
+            : ($sowResolution['week'] ?? $sowSuggested);
         $memberProgress = \App\Support\SchemeOfWork120::progressIndicators($members);
+        $markerCounts = \App\Support\RegisterMarkerBadges::countsForApprentices($members->pluck('id')->map(fn ($id) => (int) $id)->all());
 
         return view('attendance.session', [
             'session' => $session,
@@ -280,12 +284,15 @@ class AttendanceController extends Controller
             'monthlyDevelopment' => $monthlyCards,
             'sessionMonth' => $month,
             'sowCatalogue' => $sowCatalogue,
+            'sowResolution' => $sowResolution,
+            'plannedLessonPlan' => $session->planned_lesson_plan ?? $sowResolution['lesson_plan'],
             'sowSuggested' => $sowSuggested,
             'sowDefault' => $sowDefault,
             'usePlannedOtjByDefault' => isset($sowDefault['planned_otj_minutes'])
                 && (! $session->planned_subjects || (count($session->planned_subjects) === 1 && $plannedWeek))
                 && ! collect($session->history ?? [])->contains(fn ($event) => filled($event['other_subject'] ?? null)),
             'memberProgress' => $memberProgress,
+            'markerCounts' => $markerCounts,
             'reflectionStarts' => \App\Support\BlockReflection::registerStarts(
                 $session, $training['scheme_of_work'] ?? [...($sowDefault ?? []), 'catalogue' => $sowCatalogue['key']], $members, $r->user()
             ),

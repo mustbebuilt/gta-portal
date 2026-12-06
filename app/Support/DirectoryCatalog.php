@@ -51,7 +51,7 @@ class DirectoryCatalog
         return match ($kind) {
             'employers' => ['reference' => ['Employer reference *', 'text'], 'name' => ['Employer name *', 'text'], 'contact_name' => ['Workplace contact name', 'text'], 'contact_email' => ['Workplace contact email', 'email'], 'contact_phone' => ['Workplace contact telephone', 'text'], 'size_band' => ['Organisation headcount band', ['1–9' => '1–9', '10–49' => '10–49', '50–249' => '50–249', '250+' => '250+', 'Unknown' => 'Unknown']], 'active' => ['Status *', $active]],
             'programmes' => ['standard_code' => ['Standard code *', 'text'], 'version' => ['Standard version *', 'text'], 'name' => ['Apprenticeship title *', 'text'], 'level' => ['Level *', 'number'], 'active' => ['Status *', $active]],
-            'groups' => ['reference' => ['Group reference *', 'text'], 'name' => ['Group name *', 'text'], ...$groups, 'active' => ['Status *', $active]],
+            'groups' => ['reference' => ['Group reference *', 'text'], 'name' => ['Group name *', 'text'], ...$groups, 'start_date' => ['Group start date', 'date'], 'active' => ['Status *', $active]],
             'staff' => ['name' => ['Staff name *', 'text'], 'email' => ['Work email *', 'email'], 'role' => ['Role *', $roles], 'subject_scope' => ['Subject scope (Maths / English tutors)', ['maths' => 'Maths only', 'english' => 'English only', 'both' => 'Maths and English']], 'active' => ['Status *', $active]],
             default => abort(404),
         };

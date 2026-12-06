@@ -14,11 +14,11 @@ class TrainingSession extends Model
 
     protected $attributes = ['version' => 1, 'state' => 'Planned'];
 
-    protected $fillable = ['tutor_group_id', 'created_by', 'name', 'session_date', 'start_time', 'end_time', 'planned_learning', 'breaks', 'members'];
+    protected $fillable = ['tutor_group_id', 'created_by', 'name', 'session_date', 'start_time', 'end_time', 'planned_learning', 'planned_sow_week_id', 'planned_lesson_plan', 'breaks', 'members'];
 
     protected function casts(): array
     {
-        return ['session_date' => 'date', 'breaks' => 'array', 'members' => 'array', 'history' => 'array', 'version' => 'integer'];
+        return ['session_date' => 'date', 'breaks' => 'array', 'members' => 'array', 'history' => 'array', 'planned_lesson_plan' => 'array', 'version' => 'integer'];
     }
 
     public function getPlannedSubjectsAttribute(): array

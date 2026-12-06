@@ -52,7 +52,7 @@ class DirectoryController extends Controller
                 User::orderBy('id')->lockForUpdate()->get(['id']);
             }
             $record = DirectoryCatalog::blank($kind);
-            $this->fillRecord($record, $kind, $request->safe()->except('record_version'));
+            $this->fillRecord($record, $kind, $request->safe()->except(['record_version', 'apprentice_id']));
             if ($kind === 'staff') {
                 $record->password = Str::password(32);
             }
@@ -60,6 +60,12 @@ class DirectoryController extends Controller
                 SupportAccess::assertSingleLead($record);
             }
             $record->save();
+            if ($kind === 'groups' && $request->filled('apprentice_id')) {
+                \App\Support\GroupRegisterSync::assignApprentice(
+                    Apprentice::findOrFail((int) $request->input('apprentice_id')),
+                    $record
+                );
+            }
             $this->audit($request, $kind, $record->id, 'created');
 
             return $record;

@@ -1,6 +1,16 @@
 <section class="panel register120-delivery" aria-labelledby="register-delivery-title">
     <h2 id="register-delivery-title">1. Delivery</h2>
     <p class="muted">What did the group learn?</p>
+    @if(!empty($plannedLessonPlan))
+        <div class="notice" data-lesson-plan>
+            <strong>Planned lesson plan: {{ $plannedLessonPlan['code'] ?? '' }} — {{ $plannedLessonPlan['title'] ?? '' }}</strong>
+            @if(!empty($plannedLessonPlan['summary']))<p>{{ $plannedLessonPlan['summary'] }}</p>@endif
+            @if(!empty($plannedLessonPlan['eligible_minutes']))<p class="muted">Planned eligible OTJ: {{ $plannedLessonPlan['eligible_minutes'] }} minutes ({{ number_format($plannedLessonPlan['eligible_minutes'] / 60, 2) }} hours) · Version {{ $plannedLessonPlan['version'] ?? '1.0' }}</p>@endif
+            @if(!empty($plannedLessonPlan['reconciliation_note']))<p class="muted">{{ $plannedLessonPlan['reconciliation_note'] }}</p>@endif
+        </div>
+    @elseif(!empty($sowResolution['missing_warning']))
+        <div class="notice" data-lesson-plan-missing>{{ $sowResolution['missing_warning'] }}</div>
+    @endif
     @if(!empty($sowCatalogue['weeks']))
         @php
             $savedSow = $structuredTraining['scheme_of_work'] ?? null;

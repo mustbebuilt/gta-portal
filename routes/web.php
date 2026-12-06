@@ -691,6 +691,7 @@ Route::middleware(['auth', ActiveAccount::class, RequireSecondFactor::class, Req
     require __DIR__.'/progress66.php';
     require __DIR__.'/setup68.php';
     Route::post('/logout', [SessionController::class, 'destroy'])->name('logout');
+    Route::post('/apprentices/{apprentice}/assign-group', [ApprenticeController::class, 'assignGroup'])->whereNumber('apprentice')->name('apprentices.assign-group');
     Route::resource('apprentices', ApprenticeController::class)->except('destroy');
     Route::prefix('directories')->name('directories.')->whereIn('kind', ['employers', 'programmes', 'groups', 'staff'])->group(function () {
         Route::get('/{kind}', [DirectoryController::class, 'index'])->name('index');
