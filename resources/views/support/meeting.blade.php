@@ -1,7 +1,23 @@
 @extends('layout')
 @section('title','Support and Retention meeting')
 @section('content')
-<header class="page-heading"><h1>Support and Retention meeting</h1><a class="button" href="{{route('support.worklist',$meetingFilters)}}">Back to register</a></header>
+@php
+    $areaLabel = \App\Support\SupportRegisterArea::label($registerArea ?? null);
+    $planLabel = \App\Support\SupportRegisterArea::planLabel($registerArea ?? null);
+@endphp
+<header class="page-heading">
+    <div>
+        <p class="eyebrow">{{ $areaLabel }}</p>
+        <h1>Support and Retention meeting</h1>
+    </div>
+    <div class="toolbar">
+        @if($selected)
+            <a class="button" href="{{ route('support.worklist', [...$meetingFilters, 'register' => 'support', 'meeting' => $apprentice->id]) }}" @if(($registerArea ?? null) === 'support') aria-current="page" @endif>Support view</a>
+            <a class="button" href="{{ route('support.worklist', [...$meetingFilters, 'register' => 'retention', 'meeting' => $apprentice->id]) }}" @if(($registerArea ?? null) === 'retention') aria-current="page" @endif>Retention view</a>
+        @endif
+        <a class="button" href="{{ route('support.worklist', $meetingFilters) }}">Back to {{ $areaLabel }}</a>
+    </div>
+</header>
 @include('learning.errors')
 @if($selected)
 <section class="panel">
@@ -39,8 +55,8 @@
 </section>
 @endif
 @include('support.marker-reviews', ['inMeeting' => true])
-@include('support.workspace-actions')
-<p><a href="{{route('support.index',$apprentice)}}">Full support record and history</a></p>
+@include('support.workspace-actions', ['planTitle' => $planLabel])
+<p><a href="{{ route('support.index', ($registerArea ?? null) ? [$apprentice, 'register' => $registerArea] : [$apprentice]) }}">Full {{ strtolower($areaLabel) }} record and history</a></p>
 @else<p>This apprentice is no longer in the selected list or is outside your permitted scope. Open the next apprentice or return to the register.</p>@endif
 @if($nextMeeting)<p><a class="button primary" href="{{route('support.worklist',[...$meetingFilters,'meeting'=>$nextMeeting['person']->id])}}">Next apprentice · {{$nextMeeting['person']->first_name}} {{$nextMeeting['person']->last_name}}</a></p>@else<p>No further apprentices in this order. Return to the register to check remaining work.</p>@endif
 <script src="{{asset('assets/support-workspace.js')}}?v=2" defer></script>

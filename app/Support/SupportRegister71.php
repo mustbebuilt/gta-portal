@@ -28,7 +28,7 @@ final class SupportRegister71
         }
 
         return match ($markerCode) {
-            'IM34', 'IM35', 'IM36', 'IM39' => self::LEAD_TEAMS['marketing'],
+            'IM34', 'IM35', 'IM36', 'IM37', 'IM39' => self::LEAD_TEAMS['marketing'],
             'IM1', 'IM2', 'IM3', 'IM4', 'IM5', 'IM6', 'IM7', 'IM8', 'IM9', 'IM10',
             'IM11', 'IM12', 'IM13', 'IM14', 'IM15', 'IM16', 'IM17',
             'IM26', 'IM29', 'IM30', 'IM31', 'IM38' => self::LEAD_TEAMS['inclusion'],
@@ -80,6 +80,11 @@ final class SupportRegister71
         if ($code === 'IM40' && ($note === '' || mb_strlen($note) > 250)) {
             throw ValidationException::withMessages(['note' => 'IM40 (Other) requires a brief description of 250 characters or fewer.']);
         }
+        $registerArea = SupportRegisterArea::resolveForAssignment(
+            $code,
+            isset($data['register_area']) ? (string) $data['register_area'] : null,
+            isset($data['expected_area']) ? (string) $data['expected_area'] : null
+        );
         $interval = (string) ($data['interval_key'] ?? 'monthly');
         if (! isset(self::INTERVALS[$interval])) {
             throw ValidationException::withMessages(['interval_key' => 'Choose a valid review interval up to six-monthly.']);
@@ -89,7 +94,7 @@ final class SupportRegister71
             throw ValidationException::withMessages(['owner_id' => 'Choose an active staff account as the marker owner.']);
         }
 
-        return DB::transaction(function () use ($actor, $apprentice, $code, $note, $interval, $owner) {
+        return DB::transaction(function () use ($actor, $apprentice, $code, $note, $interval, $owner, $registerArea) {
             $locked = Apprentice::whereKey($apprentice->id)->lockForUpdate()->firstOrFail();
             abort_unless(SupportAccess::team($actor, $locked), 403);
             if (SupportConcern::where('apprentice_id', $locked->id)->where('code', $code)->where('status', '!=', 'Closed')->exists()) {
@@ -101,9 +106,10 @@ final class SupportRegister71
             $concern = new SupportConcern();
             $concern->apprentice_id = $locked->id;
             $concern->raised_by = $actor->id;
-            $concern->initial_note = $note !== '' ? $note : ($code.' recorded on Support and Retention Register.');
+            $concern->initial_note = $note !== '' ? $note : ($code.' recorded on '.SupportRegisterArea::label($registerArea).'.');
             $concern->code = $code;
             $concern->other_code = $code === 'IM40' ? $note : null;
+            $concern->register_area = $registerArea;
             $concern->owner_id = $owner->id;
             $concern->status = 'In progress';
             $concern->next_review = $firstDue;
@@ -113,6 +119,7 @@ final class SupportRegister71
                 'by' => $actor->id,
                 'at' => now()->toIso8601String(),
                 'code' => $code,
+                'register_area' => $registerArea,
                 'interval_key' => $interval,
             ]];
             $concern->save();
@@ -120,6 +127,7 @@ final class SupportRegister71
             $schedule = new SupportMarkerSchedule71();
             $schedule->apprentice_id = $locked->id;
             $schedule->support_concern_id = $concern->id;
+            $schedule->register_area = $registerArea;
             $schedule->interval_key = $interval;
             $schedule->first_review_completed = false;
             $schedule->last_formal_review_date = null;
@@ -129,10 +137,30 @@ final class SupportRegister71
                 'event' => 'schedule_created',
                 'by' => $actor->id,
                 'at' => now()->toIso8601String(),
+                'register_area' => $registerArea,
                 'interval_key' => $interval,
                 'next_due_date' => $firstDue,
             ]];
             $schedule->save();
+
+            $beforeMarkers = MarkerHistory::codes($locked->id);
+            DB::table('apprentice_markers')->insertOrIgnore([
+                'apprentice_id' => $locked->id,
+                'code' => $code,
+                'register_area' => $registerArea,
+                'recorded_by' => $actor->id,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+            if ($code === 'IM40') {
+                DB::table('apprentice_markers')
+                    ->where('apprentice_id', $locked->id)
+                    ->where('code', 'IM40')
+                    ->update(['register_area' => $registerArea, 'updated_at' => now()]);
+            }
+            if (! in_array($code, $beforeMarkers, true)) {
+                MarkerHistory::record($locked->id, $actor->id, 'register_marker', $beforeMarkers);
+            }
 
             return $schedule;
         });
@@ -255,8 +283,8 @@ final class SupportRegister71
         });
     }
 
-    public const MEETING_VIEWS = ['needs-review'=>'Needs review', 'overdue'=>'Overdue', 'first-review'=>'First review', 'overdue-actions'=>'Overdue actions', 'all'=>'All'];
-    public const MEETING_FILTERS = ['view','search','by','marker','group','tutor'];
+    public const MEETING_VIEWS = ['needs-review'=>'Needs review', 'overdue'=>'Overdue', 'first-review'=>'First review', 'overdue-actions'=>'Overdue actions', 'all'=>'All open markers', 'closed'=>'Closed cases'];
+    public const MEETING_FILTERS = ['register','view','search','by','marker','group','tutor'];
 
     public static function reviewTargetRules(): array
     {
@@ -269,6 +297,7 @@ final class SupportRegister71
             'after_review' => ['nullable', 'in:next,register'],
             'next_meeting' => ['nullable', 'required_if:after_review,next', 'integer', 'min:1'],
             'meeting_filters' => ['nullable', 'array:'.implode(',', self::MEETING_FILTERS)],
+            'meeting_filters.register' => ['nullable', \Illuminate\Validation\Rule::in([SupportRegisterArea::SUPPORT, SupportRegisterArea::RETENTION])],
             'meeting_filters.view' => ['nullable', \Illuminate\Validation\Rule::in(array_keys(self::MEETING_VIEWS))],
             'meeting_filters.group' => ['nullable', 'integer', 'min:1'],
             'meeting_filters.tutor' => ['nullable', 'integer', 'min:1'],

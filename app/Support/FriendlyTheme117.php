@@ -14,11 +14,11 @@ class FriendlyTheme117
         $sections = [['id' => 'other-pages', 'label' => 'Other pages', 'links' => $source['primary']], ...$source['groups']];
         $pool = collect($sections)->pluck('links')->collapse()->unique('href');
         $choices = match ($user->role) {
-            'admin','ceo' => ['Needs attention', 'Apprentices', 'Apprentice register', 'Support and Retention Register', 'Employers', 'Reports'],
+            'admin','ceo' => ['Needs attention', 'Apprentices', 'Apprentice register', 'Support and Retention Registers', 'Employers', 'Reports'],
             'tutor' => ['Needs attention', 'Apprentices', 'Apprentice register', 'Work to mark', 'Reviews'],
             'apprentice' => ['My next step', 'My progress', 'My calendar', 'Review signing'],
             'employer' => ['My employer actions', 'View progress', 'Review appointments', 'Review signing'],
-            'inclusion_lead','inclusion_member' => ['Support and Retention Register', 'Reports'],
+            'inclusion_lead','inclusion_member' => ['Support and Retention Registers', 'Reports'],
             'mentor' => ['Needs attention', 'Reviews', 'View progress'],
             'functional_skills_tutor' => ['Maths and English', 'Work to mark'],
             'careers_adviser' => ['Careers', 'Leaver follow-up'],
@@ -43,7 +43,7 @@ class FriendlyTheme117
     public static function label(string $label): string
     {
         return match ($label) {
-            'Needs attention' => 'Home','Apprentice register' => 'Registers','Support and Retention Register' => 'Support',default => $label
+            'Needs attention' => 'Home','Apprentice register' => 'Registers','Support and Retention Registers' => 'Support and Retention Registers',default => $label
         };
     }
 
@@ -51,7 +51,7 @@ class FriendlyTheme117
     {
         return match ($label) {
             'Needs attention','My next step' => 'home','Apprentices' => 'people','Apprentice register' => 'register',
-            'Support and Retention Register' => 'support','Employers','My employer actions' => 'employer','Reports','My progress','View progress' => 'report',
+            'Support and Retention Registers' => 'support','Employers','My employer actions' => 'employer','Reports','My progress','View progress' => 'report',
             'My calendar','Review appointments' => 'calendar','Reviews','Review signing' => 'review',default => 'work'
         };
     }

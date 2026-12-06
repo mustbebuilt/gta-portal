@@ -2,7 +2,18 @@
 <nav id="portal-navigation" class="grouped-navigation" aria-label="Main navigation">
     <div class="navigation-shortcuts">
         @foreach($menu['daily'] as $link)
-            <a href="{{ $link['href'] }}" aria-label="{{ $link['label'] }}" @if($link['href'] === $menu['currentUrl']) aria-current="page" @endif><span class="theme117-nav-icon">@include('navigation.theme117-icon',['icon'=>\App\Support\FriendlyTheme117::icon($link['label'])])</span><span>{{ \App\Support\FriendlyTheme117::label($link['label']) }}</span></a>
+            @if(!empty($link['children']))
+                <div class="navigation-shortcut-group">
+                    <a href="{{ $link['href'] }}" aria-label="{{ $link['label'] }}" @if($link['href'] === $menu['currentUrl'] || !empty($link['current'])) aria-current="page" @endif><span class="theme117-nav-icon">@include('navigation.theme117-icon',['icon'=>\App\Support\FriendlyTheme117::icon($link['label'])])</span><span>{{ \App\Support\FriendlyTheme117::label($link['label']) }}</span></a>
+                    <div class="navigation-sublinks" aria-label="{{ $link['label'] }}">
+                        @foreach($link['children'] as $child)
+                            <a href="{{ $child['href'] }}" @if(!empty($child['current'])) aria-current="page" @endif>{{ $child['label'] }}</a>
+                        @endforeach
+                    </div>
+                </div>
+            @else
+                <a href="{{ $link['href'] }}" aria-label="{{ $link['label'] }}" @if($link['href'] === $menu['currentUrl']) aria-current="page" @endif><span class="theme117-nav-icon">@include('navigation.theme117-icon',['icon'=>\App\Support\FriendlyTheme117::icon($link['label'])])</span><span>{{ \App\Support\FriendlyTheme117::label($link['label']) }}</span></a>
+            @endif
         @endforeach
     </div>
     @if($menu['sections'])

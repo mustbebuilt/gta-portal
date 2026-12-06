@@ -161,12 +161,14 @@ class GuidedSetup68
             } elseif ($step === 2) {
                 abort_unless(SupportAccess::lead($u), 403);
                 $codes = json_decode(file_get_contents(resource_path('data/inclusion-markers.json')), true, 512, JSON_THROW_ON_ERROR);
-                $v = Validator::make($input, ['state' => ['nullable', 'in:selected,none,pending'], 'codes' => ['nullable', 'array'], 'codes.*' => ['string', Rule::in(array_keys($codes))], 'other' => ['nullable', 'string', 'max:500']])->validate();
+                $v = Validator::make($input, ['state' => ['nullable', 'in:selected,none,pending'], 'codes' => ['nullable', 'array'], 'codes.*' => ['string', Rule::in(array_keys($codes))], 'other' => ['nullable', 'string', 'max:500'], 'register_area' => ['nullable', 'in:support,retention']])->validate();
                 if (($v['state'] ?? null) !== 'selected') {
                     $v['codes'] = [];
                     $v['other'] = null;
+                    $v['register_area'] = null;
                 } elseif (! in_array('IM40', $v['codes'] ?? [], true)) {
                     $v['other'] = null;
+                    $v['register_area'] = null;
                 }$v['codes'] = array_values(array_unique($v['codes'] ?? []));
                 $p['markers'] = $v;
             } elseif ($step === 3) {
@@ -338,6 +340,8 @@ class GuidedSetup68
             $add(2, 'Select at least one marker, or choose none/pending.', 'marker-state');
         }if (in_array('IM40', $markers['codes'] ?? [], true) && ! filled($markers['other'] ?? null)) {
             $add(2, 'Briefly specify the Other marker.', 'other');
+        }if (in_array('IM40', $markers['codes'] ?? [], true) && ! \App\Support\SupportRegisterArea::normalize($markers['register_area'] ?? null)) {
+            $add(2, 'Choose whether IM40 (Other) belongs to the Support Register or Retention Register.', 'im40-register-area');
         }
         $t = self::template($p);
         $calc = null;
@@ -553,7 +557,8 @@ class GuidedSetup68
                 $selected = $markers['state'] === 'none' ? [] : $markers['codes'];
                 DB::table('apprentice_markers')->where('apprentice_id', $a->id)->whereNotIn('code', $selected)->delete();
                 foreach (array_diff($selected, $old) as $code) {
-                    DB::table('apprentice_markers')->insert(['apprentice_id' => $a->id, 'code' => $code, 'recorded_by' => $u->id, 'created_at' => now(), 'updated_at' => now()]);
+                    $area = \App\Support\SupportRegisterArea::forCode($code, $code === 'IM40' ? ($markers['register_area'] ?? null) : null);
+                    DB::table('apprentice_markers')->insert(['apprentice_id' => $a->id, 'code' => $code, 'register_area' => $area, 'recorded_by' => $u->id, 'created_at' => now(), 'updated_at' => now()]);
                 }MarkerHistory::record($a->id, $u->id, 'guided_setup68', $old, 'Recorded during apprentice setup');
             }
             if (isset($p['functional_skills82']) && ! ($p['fs_applied82'] ?? false)) {

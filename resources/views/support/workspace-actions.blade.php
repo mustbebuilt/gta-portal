@@ -1,6 +1,6 @@
 <section class="panel" id="support-actions">
-    <h2>Action plan</h2>
-    <p class="muted">One register for Inclusion and Marketing.</p>
+    <h2>{{ $planTitle ?? (($registerArea ?? null) === 'retention' ? 'Retention Action Plan' : 'Action plan') }}</h2>
+    <p class="muted">{{ ($registerArea ?? null) === 'retention' ? 'Retention actions and targets for this apprentice.' : 'Support actions and targets for this apprentice.' }}</p>
     @php
         $actionForm = route('support-register71.add-action');
         $restoreAction = old('_support_form') === $actionForm;

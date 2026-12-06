@@ -7,6 +7,7 @@ use App\Models\SupportConcern;
 use App\Models\SupportMarkerSchedule71;
 use App\Models\SupportSharedAction71;
 use App\Models\SupportPlan;
+use App\Models\SupportReferral;
 use App\Models\TeachingInstruction;
 use App\Models\User;
 use App\Support\AttendanceSupportHandoff;
@@ -19,6 +20,7 @@ use App\Support\PrivateEvidence;
 use App\Support\SupportAccess;
 use App\Support\SupportFollowup;
 use App\Support\SupportRegister71;
+use App\Support\SupportRegisterArea;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\RedirectResponse;
@@ -65,33 +67,111 @@ class SupportController extends Controller
     public function worklist(Request $r): Response
     {
         abort_unless($this->team($r), 403);
-        $data = $r->validate(['meeting'=>['nullable','integer','min:1'],'search' => ['nullable', 'string', 'max:100'], 'view' => ['nullable', Rule::in(array_keys(SupportRegister71::MEETING_VIEWS))],
-            'group' => ['nullable', 'integer', 'min:1'], 'tutor' => ['nullable', 'integer', 'min:1'], 'by' => ['nullable','date_format:Y-m-d'], 'marker' => ['nullable',Rule::in(array_keys($this->codes()))], 'state' => ['nullable', Rule::in(SupportFollowup::CONCERN_VIEWS)], 'plan_state' => ['nullable', Rule::in(SupportFollowup::PLAN_VIEWS)], 'page' => ['nullable', 'integer', 'min:1'], 'plan_page' => ['nullable', 'integer', 'min:1'], 'apprentice_page' => ['nullable', 'integer', 'min:1']]);
+        $data = $r->validate([
+            'register' => ['nullable', Rule::in([SupportRegisterArea::SUPPORT, SupportRegisterArea::RETENTION])],
+            'meeting'=>['nullable','integer','min:1'],
+            'search' => ['nullable', 'string', 'max:100'],
+            'view' => ['nullable', Rule::in(array_keys(SupportRegister71::MEETING_VIEWS))],
+            'group' => ['nullable', 'integer', 'min:1'],
+            'tutor' => ['nullable', 'integer', 'min:1'],
+            'by' => ['nullable','date_format:Y-m-d'],
+            'marker' => ['nullable',Rule::in(array_keys($this->codes()))],
+            'state' => ['nullable', Rule::in(SupportFollowup::CONCERN_VIEWS)],
+            'plan_state' => ['nullable', Rule::in(SupportFollowup::PLAN_VIEWS)],
+            'page' => ['nullable', 'integer', 'min:1'],
+            'plan_page' => ['nullable', 'integer', 'min:1'],
+            'apprentice_page' => ['nullable', 'integer', 'min:1'],
+        ]);
+        $registerArea = SupportRegisterArea::normalize($data['register'] ?? null);
         $search = trim($data['search'] ?? '');
-        [$people, $groupOptions, $tutorOptions] = $this->registerPeople($r, $data);
+        [$allScopePeople, $groupOptions, $tutorOptions] = $this->registerPeople($r, $data);
+        $people = $allScopePeople;
         if ($search !== '') {
             $people = $people->filter(fn ($a) => Str::contains(Str::lower($a->first_name.' '.$a->last_name.' '.$a->reference), Str::lower($search)));
         }
         $concerns = SupportConcern::with(['apprentice', 'owner:id,name,role,active'])
             ->whereIn('apprentice_id', $people->pluck('id'))->oldest()->orderBy('id')
-            ->get(['id', 'apprentice_id', 'owner_id', 'code', 'status', 'action_due', 'next_action', 'next_review', 'acknowledged_at', 'created_at', 'version']);
+            ->get(['id', 'apprentice_id', 'owner_id', 'code', 'other_code', 'register_area', 'status', 'action_due', 'next_action', 'next_review', 'acknowledged_at', 'closed_at', 'outcome', 'created_at', 'version']);
         $plans = SupportPlan::whereIn('apprentice_id', $people->pluck('id'))->get(['id', 'apprentice_id', 'status', 'active_plan', 'reviews', 'activities']);
         if (!$r->hasAny(['state', 'plan_state', 'plan_page', 'apprentice_page']) || $r->filled('view') || $r->filled('meeting')) {
             $data['view'] ??= 'needs-review';
-            $register = $this->registerData($r, $people, $concerns, $plans, $data);
+            $register = $this->registerData($r, $people, $concerns, $plans, $data, $registerArea);
             $meetingFilters = \Illuminate\Support\Arr::only($data, SupportRegister71::MEETING_FILTERS);
-            $register += compact('meetingFilters', 'groupOptions', 'tutorOptions');
+            $register += compact('meetingFilters', 'groupOptions', 'tutorOptions', 'registerArea');
             if (!empty($data['meeting'])) {
                 $selected=$register['meetingRows']->first(fn($row)=>$row['person']->id===(int)$data['meeting']);
                 $position=$register['meetingRows']->search(fn($row)=>$row['person']->id===(int)$data['meeting']);
                 $next=$position===false ? $register['meetingRows']->first() : $register['meetingRows']->get($position+1);
                 $remaining = $position === false ? null : $register['meetingRows']->count() - $position - 1;
-                $record=$selected ? $this->recordData($r,$selected['person']) : [];
+                $record=$selected ? $this->recordData($r,$selected['person'],$registerArea) : [];
                 return response()->view('support.meeting',$record+$register+['selected'=>$selected,'nextMeeting'=>$next,'remaining'=>$remaining,'search'=>$search],200,self::PRIVATE_CACHE);
             }
+
+            $allAllowedIds = SupportAccess::ids($r->user());
+            $registerApprentices = Apprentice::whereIn('id', $allAllowedIds)
+                ->orderBy('last_name')->orderBy('first_name')
+                ->get(['id', 'reference', 'first_name', 'last_name']);
+            $registerCodes = SupportRegisterArea::codesForArea($registerArea, $this->codes());
+            $staffOwners = User::where('active', true)
+                ->whereNotIn('role', ['apprentice', 'employer'])
+                ->orderBy('name')
+                ->get(['id', 'name', 'role']);
+
+            $pendingReferrals = $registerArea !== SupportRegisterArea::RETENTION
+                ? SupportReferral::with(['apprentice', 'referrer:id,name', 'supportPlan', 'supportConcern'])
+                    ->whereIn('apprentice_id', $allAllowedIds)
+                    ->where('status', SupportReferral::STATUS_PENDING)
+                    ->oldest('id')
+                    ->get()
+                : collect();
+
+            $referralContext = [];
+            if ($pendingReferrals->isNotEmpty()) {
+                $refApprenticeIds = $pendingReferrals->pluck('apprentice_id')->unique()->all();
+                $refPlans = SupportPlan::whereIn('apprentice_id', $refApprenticeIds)
+                    ->where('status', '!=', 'Closed')
+                    ->latest('id')
+                    ->get()
+                    ->groupBy('apprentice_id');
+                $refConcerns = SupportConcern::whereIn('apprentice_id', $refApprenticeIds)
+                    ->where('status', '!=', 'Closed')
+                    ->whereNotNull('code')
+                    ->whereNotIn('code', ['IM18', 'IM19', 'IM27', 'IM28', 'IM32', 'IM33'])
+                    ->get()
+                    ->groupBy('apprentice_id');
+                foreach ($refApprenticeIds as $aid) {
+                    $activeSupportMarker = $refConcerns->get($aid, collect())
+                        ->first(fn (SupportConcern $c) => SupportRegisterArea::forConcern($c) === SupportRegisterArea::SUPPORT);
+                    $referralContext[$aid] = [
+                        'existing_plan' => $refPlans->get($aid, collect())->first(),
+                        'active_support_marker' => $activeSupportMarker,
+                    ];
+                }
+            }
+
+            $unassignedIm40Concerns = SupportConcern::with(['apprentice', 'owner:id,name'])
+                ->whereIn('apprentice_id', $allAllowedIds)
+                ->where('code', SupportRegisterArea::OTHER_CODE)
+                ->whereNull('register_area')
+                ->where('status', '!=', 'Closed')
+                ->oldest('id')
+                ->get();
+
             return response()->view('support.register', $register + [
                 'search' => $search,
-                'employerMeeting' => $data['view'] === 'needs-review' ? $this->employerMeeting($people->modelKeys()) : null,
+                'employerMeeting' => ($data['view'] === 'needs-review' && $registerArea !== SupportRegisterArea::SUPPORT)
+                    ? $this->employerMeeting($people->modelKeys())
+                    : null,
+                'registerApprentices' => $registerApprentices,
+                'registerCodes' => $registerCodes,
+                'supportMarkerOptions' => collect(SupportRegisterArea::codesForArea(SupportRegisterArea::SUPPORT, $this->codes()))
+                    ->except(['IM18', 'IM19', 'IM27', 'IM28', 'IM32', 'IM33'])
+                    ->all(),
+                'staffOwners' => $staffOwners,
+                'pendingReferrals' => $pendingReferrals,
+                'referralContext' => $referralContext,
+                'unassignedIm40Concerns' => $unassignedIm40Concerns,
+                'lead' => $this->lead($r),
             ], 200, self::PRIVATE_CACHE);
         }
 
@@ -139,7 +219,7 @@ class SupportController extends Controller
         return ['available' => true, 'from' => $from, 'through' => $through, 'items' => $items];
     }
 
-    private function registerData(Request $request, $people, $concerns, $plans, array $filters): array
+    private function registerData(Request $request, $people, $concerns, $plans, array $filters, ?string $registerArea = null): array
     {
         $by = $filters['by'] ?? today()->toDateString();
         $ids = $people->pluck('id');
@@ -148,16 +228,41 @@ class SupportController extends Controller
         $shared = SupportSharedAction71::with('owner:id,name')->whereIn('apprentice_id', $ids)
             ->where('state', 'Open')->orderBy('due_date')->orderBy('id')->get()->groupBy('apprentice_id');
         $markers = DB::table('apprentice_markers')->whereIn('apprentice_id', $ids)
-            ->get(['apprentice_id', 'code'])->groupBy('apprentice_id');
+            ->get(['apprentice_id', 'code', 'register_area'])->groupBy('apprentice_id');
+        $concernsById = $concerns->keyBy('id');
         $concerns = $concerns->groupBy('apprentice_id');
         $plans = $plans->groupBy('apprentice_id');
         $markerChoice = $filters['marker'] ?? null;
-        $attendanceWarnings = $markerChoice === null && $request->routeIs('support.worklist')
+        $attendanceWarnings = $markerChoice === null
+            && $request->routeIs('support.worklist')
+            && $registerArea !== SupportRegisterArea::SUPPORT
             ? AttendanceSupportHandoff::forMeeting($people) : collect();
-        $rows = $people->sortBy([['last_name','asc'], ['first_name','asc'], ['id','asc']])->map(function ($person) use ($concerns, $markers, $schedules, $shared, $plans, $by, $today, $markerChoice, $attendanceWarnings) {
-            $cases = $concerns->get($person->id, collect());
-            $open = $cases->where('status', '!=', 'Closed');
-            $codes = $open->pluck('code')->filter()->merge($markers->get($person->id, collect())->pluck('code'))->unique();
+
+        $matchesArea = function (?string $code, ?string $recordedArea) use ($registerArea): bool {
+            if ($registerArea === null) {
+                return true;
+            }
+
+            return SupportRegisterArea::forCode($code, $recordedArea) === $registerArea;
+        };
+
+        $rows = $people->sortBy([['last_name','asc'], ['first_name','asc'], ['id','asc']])->map(function ($person) use ($concerns, $concernsById, $markers, $schedules, $shared, $plans, $by, $today, $markerChoice, $attendanceWarnings, $registerArea, $matchesArea) {
+            $allCases = $concerns->get($person->id, collect());
+            $cases = $registerArea === null
+                ? $allCases
+                : $allCases->filter(function (SupportConcern $c) use ($schedules, $registerArea, $matchesArea): bool {
+                    if ($c->code === null) {
+                        return $registerArea === SupportRegisterArea::SUPPORT;
+                    }
+
+                    return $matchesArea($c->code, $c->register_area ?? $schedules->get($c->id)?->register_area);
+                })->values();
+            $open = $cases->where('status', '!=', 'Closed')->values();
+            $closed = $cases->where('status', 'Closed')->values();
+            $personMarkers = $markers->get($person->id, collect())
+                ->filter(fn ($m) => $matchesArea($m->code, $m->register_area ?? null));
+            $codes = $open->pluck('code')->filter()->merge($personMarkers->pluck('code'))->unique()->values();
+            $closedCodes = $closed->pluck('code')->filter()->unique()->values();
             $reviewable = $markerChoice ? $open->where('code', $markerChoice) : $open;
             $first = $reviewable->filter(function ($marker) use ($schedules) {
                 $schedule = $schedules->get($marker->id);
@@ -176,57 +281,96 @@ class SupportController extends Controller
             $unlinked = $codes->diff($cases->pluck('code'))->reject(fn ($code) =>
                 in_array($code, ['IM18','IM19','IM27','IM28','IM32','IM33'], true))
                 ->when($markerChoice, fn ($codes) => $codes->filter(fn ($code) => $code === $markerChoice));
+            $personShared = $shared->get($person->id, collect())->filter(function (SupportSharedAction71 $action) use ($registerArea, $concernsById, $schedules): bool {
+                if ($registerArea === null) {
+                    return true;
+                }
+                if ($action->support_concern_id && $concernsById->has($action->support_concern_id)) {
+                    $linked = $concernsById->get($action->support_concern_id);
+
+                    return SupportRegisterArea::forConcern($linked, $schedules->get($linked->id)) === $registerArea;
+                }
+                if (! empty($action->details['attendance_warning'])) {
+                    return $registerArea === SupportRegisterArea::RETENTION;
+                }
+                $leadTeam = $action->details['lead_team'] ?? null;
+                if ($leadTeam === 'marketing') {
+                    return $registerArea === SupportRegisterArea::RETENTION;
+                }
+                if ($leadTeam === 'inclusion') {
+                    return $registerArea === SupportRegisterArea::SUPPORT;
+                }
+
+                return $registerArea === SupportRegisterArea::SUPPORT;
+            });
             $actions = $open->filter(fn ($marker) => filled($marker->next_action))->map(fn ($marker) => [
                 'title' => $marker->next_action, 'owner' => $marker->owner?->name, 'due' => $marker->action_due?->toDateString(),
-            ])->values()->concat($shared->get($person->id, collect())->map(fn ($action) => [
+            ])->values()->concat($personShared->map(fn ($action) => [
                 'title' => $action->details['summary'] ?? 'Follow-up action', 'owner' => $action->owner?->name, 'due' => $action->due_date->toDateString(),
             ]));
-            foreach ($plans->get($person->id, collect())->where('status', 'Active') as $plan) {
-                foreach ($plan->activities ?? [] as $activity) {
-                    $followup = $activity['followup'] ?? null;
-                    if ($followup && empty($followup['completed_at'])) {
-                        $actions->push(['title'=>$followup['note'], 'owner'=>$followup['owner_name'], 'due'=>$followup['due']]);
+            if ($registerArea !== SupportRegisterArea::RETENTION) {
+                foreach ($plans->get($person->id, collect())->where('status', 'Active') as $plan) {
+                    foreach ($plan->activities ?? [] as $activity) {
+                        $followup = $activity['followup'] ?? null;
+                        if ($followup && empty($followup['completed_at'])) {
+                            $actions->push(['title'=>$followup['note'], 'owner'=>$followup['owner_name'], 'due'=>$followup['due']]);
+                        }
                     }
                 }
             }
 
             $warning = $attendanceWarnings->get($person->id);
+            $hasActiveInArea = $open->isNotEmpty() || $unlinked->isNotEmpty() || $warning !== null;
 
-            return ['person' => $person, 'attendance_warning' => $warning, 'open' => $open, 'codes' => $codes, 'due' => $due, 'unlinked' => $unlinked,
+            return ['person' => $person, 'attendance_warning' => $warning, 'open' => $open, 'closed' => $closed, 'codes' => $codes, 'closed_codes' => $closedCodes, 'due' => $due, 'unlinked' => $unlinked,
                 'next_action' => $actions->sortBy(fn ($action) => $action['due'] ?? '9999-12-31')->first(),
                 'needs_review' => $due->isNotEmpty() || $unlinked->isNotEmpty() || $warning !== null, 'overdue' => $overdue,
                 'first_review' => $first->isNotEmpty(), 'oldest_review' => $oldest,
-                'has_markers' => $reviewable->isNotEmpty() || $unlinked->isNotEmpty() || $warning !== null];
-        })->when(isset($filters['marker']), fn ($rows) => $rows->filter(fn ($row) => $row['codes']->contains($filters['marker'])));
+                'has_markers' => $reviewable->isNotEmpty() || $unlinked->isNotEmpty() || $warning !== null,
+                'has_active_in_area' => $hasActiveInArea,
+                'has_closed' => $closed->isNotEmpty()];
+        })->when(isset($filters['marker']), fn ($rows) => $rows->filter(fn ($row) => $row['codes']->contains($filters['marker']) || $row['closed_codes']->contains($filters['marker'])));
 
-        $dueCount = $rows->where('needs_review', true)->count();
-        $statusCounts = ['needs-review'=>$dueCount, 'overdue'=>$rows->where('overdue', true)->count(),
-            'first-review'=>$rows->where('first_review', true)->count(), 'all'=>$rows->count()];
-        $allCount = $rows->count();
-        $reportRows = $rows;
-        $actionRows = $rows->filter(fn ($row) => filled($row['next_action']['due'] ?? null) && $row['next_action']['due'] < $today)
+        $activeRows = $registerArea !== null ? $rows->where('has_active_in_area', true)->values() : $rows;
+        $closedRows = $rows->where('has_closed', true)->values();
+
+        $closedCount = $closedRows->count();
+        $dueCount = $activeRows->where('needs_review', true)->count();
+        $statusCounts = [
+            'needs-review' => $dueCount,
+            'overdue' => $activeRows->where('overdue', true)->count(),
+            'first-review' => $activeRows->where('first_review', true)->count(),
+            'all' => $activeRows->count(),
+        ];
+        $allCount = $activeRows->count();
+        $reportRows = $activeRows;
+        $actionRows = $activeRows->filter(fn ($row) => filled($row['next_action']['due'] ?? null) && $row['next_action']['due'] < $today)
             ->sortBy('next_action.due')->values();
         $overdueActions = $actionRows->count();
         $statusCounts['overdue-actions'] = $overdueActions;
+        if ($registerArea !== null) {
+            $statusCounts['closed'] = $closedCount;
+        }
         $view = $filters['view'] ?? 'all';
         $rows = match ($view) {
-            'needs-review' => $rows->where('needs_review', true),
-            'overdue' => $rows->where('overdue', true),
-            'first-review' => $rows->where('first_review', true),
+            'needs-review' => $activeRows->where('needs_review', true),
+            'overdue' => $activeRows->where('overdue', true),
+            'first-review' => $activeRows->where('first_review', true),
             'overdue-actions' => $actionRows,
-            default => $rows,
+            'closed' => $closedRows,
+            default => $activeRows,
         };
         $meetingRows = $rows->where('has_markers', true)->sortBy(fn ($row) => [
             $row['overdue'] ? 0 : ($row['first_review'] ? 1 : ($row['needs_review'] ? 2 : 3)),
             $row['oldest_review'] ?? '9999-12-31', $row['person']->last_name, $row['person']->first_name, $row['person']->id,
         ])->values();
-        if ($view === 'overdue-actions') {
+        if (in_array($view, ['overdue-actions', 'closed'], true)) {
             $meetingRows = collect();
         } elseif ($view !== 'all') {
             $rows = $meetingRows;
         }
 
-        return ['meetingRows'=>$meetingRows, 'statusCounts'=>$statusCounts, 'rows' => SupportFollowup::paginate($rows->values(), $request, 'page'), 'allCount' => $allCount,
+        return ['meetingRows'=>$meetingRows, 'statusCounts'=>$statusCounts, 'closedCount'=>$closedCount, 'rows' => SupportFollowup::paginate($rows->values(), $request, 'page'), 'allCount' => $allCount,
             'dueCount' => $dueCount, 'by' => $by, 'codes' => $this->codes(), 'view' => $filters['view'] ?? 'all',
             'overdueActions' => $overdueActions, 'reportRows' => $reportRows];
     }
@@ -274,8 +418,15 @@ class SupportController extends Controller
             'reason' => ['nullable', Rule::requiredIf($needsOtherDescription), 'string', $needsOtherDescription ? 'max:250' : 'max:2000'],
             'other' => ['nullable', 'string', 'max:250'],
             'frequency' => ['required', 'in:weekly,fortnightly,monthly,quarterly,six-monthly'],
+            'register_area' => ['nullable', Rule::in([SupportRegisterArea::SUPPORT, SupportRegisterArea::RETENTION])],
+            'expected_area' => ['nullable', Rule::in([SupportRegisterArea::SUPPORT, SupportRegisterArea::RETENTION])],
         ]);
-        $markerId = DB::transaction(function () use ($request, $apprentice, $data): int {
+        $registerArea = SupportRegisterArea::resolveForAssignment(
+            $data['code'],
+            $data['register_area'] ?? null,
+            $data['expected_area'] ?? null
+        );
+        $markerId = DB::transaction(function () use ($request, $apprentice, $data, $registerArea): int {
             $profile = Apprentice::whereKey($apprentice->id)->lockForUpdate()->firstOrFail();
             abort_unless($this->lead($request, $profile), 403);
             if (SupportConcern::where('apprentice_id',$profile->id)->where('code',$data['code'])->where('status','!=','Closed')->exists()) {
@@ -284,13 +435,18 @@ class SupportController extends Controller
             $marker = new SupportConcern(['apprentice_id'=>$profile->id,'raised_by'=>$request->user()->id,'initial_note'=>$data['reason'] ?? self::MARKER_WITHOUT_REASON]);
             $marker->code = $data['code'];
             $marker->other_code = $data['code'] === 'IM40' ? ($data['other'] ?? $data['reason']) : null;
+            $marker->register_area = $registerArea;
             $marker->owner_id = $request->user()->id;
             $marker->history = [['event'=>'marker_review_frequency_set','frequency'=>$data['frequency'],
-                'by'=>$request->user()->id,'at'=>now()->toIso8601String()]];
+                'register_area'=>$registerArea,'by'=>$request->user()->id,'at'=>now()->toIso8601String()]];
             $marker->save();
             $before = MarkerHistory::codes($profile->id);
             DB::table('apprentice_markers')->insertOrIgnore(['apprentice_id'=>$profile->id,'code'=>$marker->code,
-                'recorded_by'=>$request->user()->id,'created_at'=>now(),'updated_at'=>now()]);
+                'register_area'=>$registerArea,'recorded_by'=>$request->user()->id,'created_at'=>now(),'updated_at'=>now()]);
+            if ($marker->code === SupportRegisterArea::OTHER_CODE) {
+                DB::table('apprentice_markers')->where('apprentice_id', $profile->id)->where('code', SupportRegisterArea::OTHER_CODE)
+                    ->update(['register_area' => $registerArea, 'updated_at' => now()]);
+            }
             MarkerHistory::record($profile->id,$request->user()->id,'register_marker',$before);
             $this->audit($request,$profile->id,$marker->id,'register_marker_added');
 
@@ -301,7 +457,12 @@ class SupportController extends Controller
             return back()->with('status', 'Marker added for a first review.');
         }
 
-        return redirect()->to(route('support.index', [$apprentice, 'target_marker' => $markerId]).'#support-actions')
+        $redirectParams = [$apprentice, 'target_marker' => $markerId];
+        if (! empty($data['expected_area'])) {
+            $redirectParams['register'] = $data['expected_area'];
+        }
+
+        return redirect()->to(route('support.index', $redirectParams).'#support-actions')
             ->with('status', 'Marker saved. Add a target if one is needed.');
     }
 
@@ -398,7 +559,8 @@ class SupportController extends Controller
 
     public function index(Request $r, Apprentice $apprentice): Response
     {
-        $record = $this->recordData($r, $apprentice);
+        $registerArea = SupportRegisterArea::normalize($r->query('register'));
+        $record = $this->recordData($r, $apprentice, $registerArea);
         if ($record['team']) {
             $record['progress'] = \App\Support\SupportRecordProgress::forApprentice($r->user(), $apprentice);
         }
@@ -406,15 +568,98 @@ class SupportController extends Controller
         return response()->view('support.index', $record, 200, self::PRIVATE_CACHE);
     }
 
-    private function recordData(Request $r, Apprentice $apprentice): array
+    private function recordData(Request $r, Apprentice $apprentice, ?string $registerArea = null): array
     {
         abort_unless($this->raiseAllowed($r, $apprentice), 403);
         $team = $this->team($r, $apprentice);
-        $concerns = SupportConcern::with('owner')->where('apprentice_id', $apprentice->id)->when(! $team, fn ($q) => $q->where('raised_by', $r->user()->id))->orderByDesc('created_at')->get();
+        $allConcerns = SupportConcern::with('owner')->where('apprentice_id', $apprentice->id)->when(! $team, fn ($q) => $q->where('raised_by', $r->user()->id))->orderByDesc('created_at')->get();
+        $allSchedules = $team ? SupportMarkerSchedule71::where('apprentice_id', $apprentice->id)->get()->keyBy('support_concern_id') : collect();
+        $allSharedActions = $team ? SupportSharedAction71::with('owner:id,name')->where('apprentice_id', $apprentice->id)->orderBy('due_date')->get() : collect();
+        $allMarkerRows = $team ? DB::table('apprentice_markers')->where('apprentice_id', $apprentice->id)->get(['code', 'register_area']) : collect();
 
-        $schedules = $team ? SupportMarkerSchedule71::where('apprentice_id', $apprentice->id)->get()->keyBy('support_concern_id') : collect();
-        $sharedActions = $team ? SupportSharedAction71::with('owner:id,name')->where('apprentice_id', $apprentice->id)->orderBy('due_date')->get() : collect();
-        return ['apprentice' => $apprentice, 'schedules' => $schedules, 'sharedActions' => $sharedActions, 'team' => $team, 'lead' => $this->lead($r, $apprentice), 'concerns' => $concerns, 'codes' => $this->codes(), 'markers' => $team ? DB::table('apprentice_markers')->where('apprentice_id', $apprentice->id)->pluck('code')->all() : [], 'markerHistory' => $team ? DB::table('marker_change_events')->where('apprentice_id', $apprentice->id)->orderByDesc('id')->get() : collect(), 'owners' => $team ? SupportAccess::owners($apprentice) : collect(), 'instructionWriter' => SupportAccess::writer($r->user(), $apprentice) || ExecutiveAccess::enabled($r), 'instructionApprover' => SupportAccess::approver($r->user(), $apprentice) || ExecutiveAccess::enabled($r), 'instructions' => $team ? TeachingInstruction::where('apprentice_id', $apprentice->id)->get() : collect(), 'plans' => $team ? SupportPlan::where('apprentice_id', $apprentice->id)->get() : collect(), 'recipients' => $team ? User::whereIn('id', $this->recipients($apprentice))->where('active', true)->get() : collect()];
+        $concernsById = $allConcerns->keyBy('id');
+        if ($registerArea !== null) {
+            $concerns = $allConcerns->filter(function (SupportConcern $c) use ($allSchedules, $registerArea): bool {
+                if ($c->code === null) {
+                    return $registerArea === SupportRegisterArea::SUPPORT;
+                }
+
+                return SupportRegisterArea::forConcern($c, $allSchedules->get($c->id)) === $registerArea;
+            })->values();
+            $concernIds = $concerns->pluck('id')->all();
+            $schedules = $allSchedules->only($concernIds);
+            $markers = $allMarkerRows
+                ->filter(fn ($m) => SupportRegisterArea::forCode($m->code, $m->register_area ?? null) === $registerArea)
+                ->pluck('code')->all();
+            $sharedActions = $allSharedActions->filter(function (SupportSharedAction71 $action) use ($registerArea, $concernsById, $allSchedules): bool {
+                if ($action->support_concern_id && $concernsById->has($action->support_concern_id)) {
+                    $linked = $concernsById->get($action->support_concern_id);
+
+                    return SupportRegisterArea::forConcern($linked, $allSchedules->get($linked->id)) === $registerArea;
+                }
+                if (! empty($action->details['attendance_warning'])) {
+                    return $registerArea === SupportRegisterArea::RETENTION;
+                }
+                $leadTeam = $action->details['lead_team'] ?? null;
+                if ($leadTeam === 'marketing') {
+                    return $registerArea === SupportRegisterArea::RETENTION;
+                }
+                if ($leadTeam === 'inclusion') {
+                    return $registerArea === SupportRegisterArea::SUPPORT;
+                }
+
+                return $registerArea === SupportRegisterArea::SUPPORT;
+            })->values();
+        } else {
+            $concerns = $allConcerns;
+            $schedules = $allSchedules;
+            $markers = $allMarkerRows->pluck('code')->all();
+            $sharedActions = $allSharedActions;
+        }
+
+        $allPlans = ($team && $registerArea !== SupportRegisterArea::RETENTION)
+            ? SupportPlan::where('apprentice_id', $apprentice->id)->get()
+            : collect();
+        $allInstructions = ($team && $registerArea !== SupportRegisterArea::RETENTION)
+            ? TeachingInstruction::where('apprentice_id', $apprentice->id)->get()
+            : collect();
+
+        $apprenticeReferrals = $team
+            ? SupportReferral::with(['referrer:id,name', 'reviewer:id,name', 'supportPlan', 'supportConcern'])
+                ->where('apprentice_id', $apprentice->id)
+                ->latest('id')
+                ->get()
+            : collect();
+        $retentionReferrals = $apprenticeReferrals->map(fn (SupportReferral $ref) => $ref->retentionSummary())->values();
+        $unassignedIm40Concerns = $team
+            ? $allConcerns->filter(fn (SupportConcern $c) => $c->status !== 'Closed' && SupportRegisterArea::isHistoricalUnassignedIm40($c->code, $c->register_area ?? $allSchedules->get($c->id)?->register_area))->values()
+            : collect();
+
+        return [
+            'apprentice' => $apprentice,
+            'registerArea' => $registerArea,
+            'registerCodes' => SupportRegisterArea::codesForArea($registerArea, $this->codes()),
+            'supportMarkerOptions' => collect(SupportRegisterArea::codesForArea(SupportRegisterArea::SUPPORT, $this->codes()))
+                ->except(['IM18', 'IM19', 'IM27', 'IM28', 'IM32', 'IM33'])
+                ->all(),
+            'schedules' => $schedules,
+            'sharedActions' => $sharedActions,
+            'team' => $team,
+            'lead' => $this->lead($r, $apprentice),
+            'concerns' => $concerns,
+            'codes' => $this->codes(),
+            'markers' => $markers,
+            'markerHistory' => $team ? DB::table('marker_change_events')->where('apprentice_id', $apprentice->id)->orderByDesc('id')->get() : collect(),
+            'owners' => $team ? SupportAccess::owners($apprentice) : collect(),
+            'instructionWriter' => $registerArea !== SupportRegisterArea::RETENTION && (SupportAccess::writer($r->user(), $apprentice) || ExecutiveAccess::enabled($r)),
+            'instructionApprover' => $registerArea !== SupportRegisterArea::RETENTION && (SupportAccess::approver($r->user(), $apprentice) || ExecutiveAccess::enabled($r)),
+            'instructions' => $allInstructions,
+            'plans' => $allPlans,
+            'recipients' => $team ? User::whereIn('id', $this->recipients($apprentice))->where('active', true)->get() : collect(),
+            'apprenticeReferrals' => $registerArea === SupportRegisterArea::RETENTION ? collect() : $apprenticeReferrals,
+            'retentionReferrals' => $retentionReferrals,
+            'unassignedIm40Concerns' => $unassignedIm40Concerns,
+        ];
     }
 
     public function raise(Request $r, Apprentice $apprentice): RedirectResponse
@@ -434,18 +679,20 @@ class SupportController extends Controller
     public function classify(Request $r, SupportConcern $concern): RedirectResponse
     {
         abort_unless($this->lead($r, $concern->apprentice), 403);
-        $data = $r->validate(['version' => ['required', 'integer'], 'code' => ['required', Rule::in(array_keys($this->codes()))], 'other_code' => ['nullable', 'required_if:code,IM40', 'string', 'max:250'], 'owner_id' => ['required', 'integer', Rule::in(SupportAccess::owners($concern->apprentice)->pluck('id')->all())], 'next_action' => ['required', 'string', 'max:5000'], 'action_due' => ['required', 'date_format:Y-m-d'], 'next_review' => ['required', 'date_format:Y-m-d']]);
-        DB::transaction(function () use ($r, $concern, $data): void {
+        $data = $r->validate(['version' => ['required', 'integer'], 'code' => ['required', Rule::in(array_keys($this->codes()))], 'other_code' => ['nullable', 'required_if:code,IM40', 'string', 'max:250'], 'register_area' => ['nullable', Rule::in([SupportRegisterArea::SUPPORT, SupportRegisterArea::RETENTION])], 'owner_id' => ['required', 'integer', Rule::in(SupportAccess::owners($concern->apprentice)->pluck('id')->all())], 'next_action' => ['required', 'string', 'max:5000'], 'action_due' => ['required', 'date_format:Y-m-d'], 'next_review' => ['required', 'date_format:Y-m-d']]);
+        $registerArea = SupportRegisterArea::resolveForAssignment($data['code'], $data['register_area'] ?? null);
+        DB::transaction(function () use ($r, $concern, $data, $registerArea): void {
             $profile = Apprentice::whereKey($concern->apprentice_id)->lockForUpdate()->firstOrFail();
             $c = SupportConcern::whereKey($concern->id)->lockForUpdate()->firstOrFail();
             $this->version($r, $c);
             if ($c->status === 'Closed') {
                 throw ValidationException::withMessages(['code' => 'Closed concerns retain their history. Raise a new concern for a new episode.']);
             }$h = $c->history ?? [];
-            $h[] = ['event' => 'classified', 'before' => $c->only('code', 'owner_id', 'next_action', 'action_due', 'next_review'), 'by' => $r->user()->id, 'at' => now()->toIso8601String()];
+            $h[] = ['event' => 'classified', 'before' => $c->only('code', 'register_area', 'owner_id', 'next_action', 'action_due', 'next_review'), 'by' => $r->user()->id, 'at' => now()->toIso8601String()];
             $c->history = $h;
             $c->code = $data['code'];
             $c->other_code = $data['code'] === 'IM40' ? $data['other_code'] : null;
+            $c->register_area = $registerArea;
             abort_unless(SupportAccess::team(User::findOrFail($data['owner_id']), $profile), 403);
             $c->owner_id = $data['owner_id'];
             $c->next_action = $data['next_action'];
@@ -457,7 +704,11 @@ class SupportController extends Controller
             $c->version++;
             $c->save();
             $beforeMarkers = MarkerHistory::codes($profile->id);
-            DB::table('apprentice_markers')->insertOrIgnore(['apprentice_id' => $c->apprentice_id, 'code' => $c->code, 'recorded_by' => $r->user()->id, 'created_at' => now(), 'updated_at' => now()]);
+            DB::table('apprentice_markers')->insertOrIgnore(['apprentice_id' => $c->apprentice_id, 'code' => $c->code, 'register_area' => $registerArea, 'recorded_by' => $r->user()->id, 'created_at' => now(), 'updated_at' => now()]);
+            if ($c->code === SupportRegisterArea::OTHER_CODE) {
+                DB::table('apprentice_markers')->where('apprentice_id', $c->apprentice_id)->where('code', SupportRegisterArea::OTHER_CODE)
+                    ->update(['register_area' => $registerArea, 'updated_at' => now()]);
+            }
             MarkerHistory::record($profile->id, $r->user()->id, 'concern_classification', $beforeMarkers, 'Concern '.$c->id);
             $profile->version++;
             $profile->save();
@@ -517,18 +768,34 @@ class SupportController extends Controller
     public function markers(Request $r, Apprentice $apprentice): RedirectResponse
     {
         abort_unless($this->lead($r, $apprentice), 403);
-        $data = $r->validate(['version' => ['required', 'integer'], 'marker_reason' => ['nullable', 'string', 'max:2000'], 'codes' => ['nullable', 'array', 'max:40'], 'codes.*' => ['required', Rule::in(array_keys($this->codes()))], 'confirmed' => ['accepted']]);
+        $data = $r->validate(['version' => ['required', 'integer'], 'marker_reason' => ['nullable', 'string', 'max:2000'], 'codes' => ['nullable', 'array', 'max:40'], 'codes.*' => ['required', Rule::in(array_keys($this->codes()))], 'register_area' => ['nullable', Rule::in([SupportRegisterArea::SUPPORT, SupportRegisterArea::RETENTION])], 'confirmed' => ['accepted']]);
         DB::transaction(function () use ($r, $apprentice, $data): void {
             $locked = Apprentice::whereKey($apprentice->id)->lockForUpdate()->firstOrFail();
             $this->version($r, $locked);
-            $locked->inclusion_status68 = count($data['codes'] ?? []) > 0 ? 'selected' : 'none';
+            $selected = array_values(array_unique($data['codes'] ?? []));
+            $im40Area = null;
+            if (in_array(SupportRegisterArea::OTHER_CODE, $selected, true)) {
+                $existingIm40Area = DB::table('apprentice_markers')
+                    ->where('apprentice_id', $apprentice->id)
+                    ->where('code', SupportRegisterArea::OTHER_CODE)
+                    ->value('register_area');
+                $im40Area = SupportRegisterArea::resolveForAssignment(
+                    SupportRegisterArea::OTHER_CODE,
+                    $data['register_area'] ?? $existingIm40Area
+                );
+            }
+            $locked->inclusion_status68 = count($selected) > 0 ? 'selected' : 'none';
             $locked->version++;
             $locked->save();
             $before = MarkerHistory::codes($apprentice->id);
-            $selected = array_values(array_unique($data['codes'] ?? []));
             DB::table('apprentice_markers')->where('apprentice_id', $apprentice->id)->whereNotIn('code', $selected)->delete();
             foreach (array_diff($selected, $before) as $code) {
-                DB::table('apprentice_markers')->insert(['apprentice_id' => $apprentice->id, 'code' => $code, 'recorded_by' => $r->user()->id, 'created_at' => now(), 'updated_at' => now()]);
+                $area = SupportRegisterArea::forCode($code, $code === SupportRegisterArea::OTHER_CODE ? $im40Area : null);
+                DB::table('apprentice_markers')->insert(['apprentice_id' => $apprentice->id, 'code' => $code, 'register_area' => $area, 'recorded_by' => $r->user()->id, 'created_at' => now(), 'updated_at' => now()]);
+            }
+            if ($im40Area !== null) {
+                DB::table('apprentice_markers')->where('apprentice_id', $apprentice->id)->where('code', SupportRegisterArea::OTHER_CODE)
+                    ->update(['register_area' => $im40Area, 'updated_at' => now()]);
             }
             MarkerHistory::record($apprentice->id, $r->user()->id, 'manual_selection', $before, $data['marker_reason'] ?? null);
             $this->audit($r, $apprentice->id, 0, 'markers_updated');

@@ -65,11 +65,18 @@ class SupportRegister71Controller extends Controller
             'interval_key' => ['required', 'string', 'max:20'],
             'owner_id' => ['required', 'integer', 'exists:users,id'],
             'note' => ['nullable', 'string', 'max:2000'],
+            'register_area' => ['nullable', Rule::in(['support', 'retention'])],
+            'expected_area' => ['nullable', Rule::in(['support', 'retention'])],
         ]);
         $apprentice = Apprentice::findOrFail($v['apprentice_id']);
-        SupportRegister71::addMarker($r->user(), $apprentice, $v);
+        $schedule = SupportRegister71::addMarker($r->user(), $apprentice, $v);
 
-        return to_route('support.worklist', ['view' => 'needs-review'])->with('status', 'Marker added for review.');
+        $redirectParams = ['view' => 'needs-review'];
+        if ($schedule->register_area) {
+            $redirectParams['register'] = $schedule->register_area;
+        }
+
+        return to_route('support.worklist', $redirectParams)->with('status', 'Marker added for review.');
     }
 
     public function review(Request $r, SupportMarkerSchedule71 $schedule): RedirectResponse

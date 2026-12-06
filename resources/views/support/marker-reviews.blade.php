@@ -124,9 +124,22 @@
                 @csrf
                 <input type="hidden" name="_support_form" value="{{ $trackForm }}">
                 @if(!empty($inMeeting))<input type="hidden" name="return_to_meeting" value="1">@endif
+                @if($registerArea ?? null)
+                    <input type="hidden" name="expected_area" value="{{ $registerArea }}">
+                    <input type="hidden" name="register_area" value="{{ $registerArea }}">
+                @endif
                 <label>Marker <select name="code" required><option value="">Choose a marker</option>
-                    @foreach($codes as $code => $label)<option value="{{ $code }}" @selected($restoreMarker && old('code') === $code)>{{ $code }} · {{ $label }}</option>@endforeach
+                    @foreach(($registerCodes ?? $codes) as $code => $label)<option value="{{ $code }}" @selected($restoreMarker && old('code') === $code)>{{ $code }} · {{ $label }}</option>@endforeach
                 </select></label>
+                @if(!($registerArea ?? null))
+                    <label>Register for IM40 (Other)
+                        <select name="register_area">
+                            <option value="">Automatic (required for IM40)</option>
+                            <option value="support" @selected($restoreMarker && old('register_area') === 'support')>Support Register</option>
+                            <option value="retention" @selected($restoreMarker && old('register_area') === 'retention')>Retention Register</option>
+                        </select>
+                    </label>
+                @endif
                 <label>Reason (optional except for IM40 Other) <textarea name="reason" rows="2" maxlength="2000">{{ $restoreMarker ? old('reason') : '' }}</textarea></label>
                 <label>Review frequency <select name="frequency" required>
                     @foreach($frequencies as $value=>$label)<option value="{{ $value }}" @selected(($restoreMarker ? old('frequency') : 'monthly') === $value)>{{ $label }}</option>@endforeach

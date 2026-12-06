@@ -128,7 +128,8 @@ class SupportWorkspaceAndEmployerLinkTest extends TestCase
         $marker = ['code' => 'IM40', 'frequency' => 'monthly'];
 
         $this->actingAs($admin)->post($route, $marker)->assertSessionHasErrors('reason');
-        $saved = $this->post($route, $marker + ['reason' => 'Temporary travel disruption'])->assertSessionHasNoErrors();
+        $this->post($route, $marker + ['reason' => 'Temporary travel disruption'])->assertSessionHasErrors('register_area');
+        $saved = $this->post($route, $marker + ['reason' => 'Temporary travel disruption', 'register_area' => 'retention'])->assertSessionHasNoErrors();
         $record = SupportConcern::sole();
         $saved->assertRedirect(route('support.index', [$apprentice,'target_marker'=>$record->id]).'#support-actions');
         $this->assertSame('Temporary travel disruption', $record->other_code);

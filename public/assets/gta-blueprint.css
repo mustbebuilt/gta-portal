@@ -155,6 +155,10 @@ html[data-theme="dark"] .gta-blueprint .sidebar nav.grouped-navigation a[aria-cu
 .gta-blueprint .gta-marking-recent :is(th, td) { font-size: 13px; padding: 12px; }
 .gta-blueprint .gta-marking-recent tbody th { background: transparent; color: var(--text); }
 .gta-blueprint .gta-marking-recent .status { border-radius: 9999px; padding: 4px 10px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; }
+.gta-blueprint .navigation-shortcut-group { display: flex; flex-direction: column; gap: 2px; }
+.gta-blueprint .navigation-sublinks { display: flex; flex-direction: column; gap: 2px; padding-left: 28px; margin-bottom: 4px; }
+.gta-blueprint .navigation-sublinks a { font-size: 13px; padding: 5px 10px; border-radius: 6px; opacity: .92; }
+.gta-blueprint .navigation-sublinks a[aria-current="page"] { font-weight: 700; opacity: 1; }
 
 @media (max-width: 1099px) {
     .gta-blueprint .shell { display: block; }

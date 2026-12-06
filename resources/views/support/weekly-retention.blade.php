@@ -3,7 +3,7 @@
 @section('content')
 <header class="page-heading">
     <h1>Weekly early warnings</h1>
-    <a class="button" href="{{ route('support.worklist', ['view' => 'needs-review']) }}">Support and Retention Register</a>
+    <a class="button" href="{{ route('support.worklist', ['register' => 'retention', 'view' => 'needs-review']) }}">Retention Register</a>
 </header>
 <p>Monday checks use records through the previous Sunday. Support and Retention reviews the evidence and coordinates any follow-up.</p>
 @include('learning.errors')

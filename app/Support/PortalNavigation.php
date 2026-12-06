@@ -64,9 +64,16 @@ class PortalNavigation
         $group('reviews-careers','Reviews & Careers',$links);
         $links=[];
         if(SupportAccess::team($u)) {
-            $primary[]=$item('Support and Retention Register','support.worklist',[],[],
-                $request->routeIs('support.*','support-register71.*','routine-support.*','support-review-reminders.*')
-                && !$request->routeIs('support.permissions','support.report'));
+            $supportArea = \App\Support\SupportRegisterArea::normalize($request->query('register'));
+            $inRegister = $request->routeIs('support.*','support-register71.*','routine-support.*','support-review-reminders.*')
+                && !$request->routeIs('support.permissions','support.report');
+            $primary[] = [
+                ...$item('Support and Retention Registers','support.worklist',['register' => \App\Support\SupportRegisterArea::SUPPORT],[], $inRegister),
+                'children' => [
+                    $item('Support Register', 'support.worklist', ['register' => \App\Support\SupportRegisterArea::SUPPORT], [], $inRegister && $supportArea !== \App\Support\SupportRegisterArea::RETENTION),
+                    $item('Retention Register', 'support.worklist', ['register' => \App\Support\SupportRegisterArea::RETENTION], [], $inRegister && $supportArea === \App\Support\SupportRegisterArea::RETENTION),
+                ],
+            ];
         }
         if(QuestionnaireLinks::canView($u)) {$links[]=$item('Questionnaires','questionnaires.index',[],['questionnaires.index','portal-questionnaires.*']);}
         if($u->role==='apprentice'||ApprenticeExperience::queueAllowed($u)) {$links[]=$item($u->role==='apprentice'?'My help & achievements':'Help & achievement responses','experience.index',[],['experience.index','experience.create','experience.respond']);}
@@ -137,7 +144,7 @@ class PortalNavigation
         }
         $primary = array_values($primary);
         $daily = ['My next step', 'Needs attention', 'Work today', 'Apprentices', 'Add apprentice', 'Add or link employer',
-            'View progress', 'My progress', 'Apprentice register', 'Work to mark', 'Reviews', 'Support and Retention Register', 'Reports'];
+            'View progress', 'My progress', 'Apprentice register', 'Work to mark', 'Reviews', 'Support and Retention Registers', 'Reports'];
         $priority = array_flip($daily);
         usort($primary, fn ($first, $second) =>
             ($priority[$first['label']] ?? count($daily)) <=> ($priority[$second['label']] ?? count($daily)));
@@ -151,7 +158,7 @@ class PortalNavigation
             'tutor' => ['Needs attention', 'Apprentices', 'Apprentice register', 'Work to mark'],
             'apprentice' => ['My next step', 'My progress', 'My calendar', 'Review signing'],
             'employer' => ['My employer actions', 'View progress', 'Review appointments', 'Review signing'],
-            'inclusion_lead', 'inclusion_member' => ['Support and Retention Register', 'Reports'],
+            'inclusion_lead', 'inclusion_member' => ['Support and Retention Registers', 'Reports'],
             'mentor' => ['Needs attention', 'Reviews', 'View progress'],
             'functional_skills_tutor' => ['Maths and English', 'Work to mark'],
             'careers_adviser' => ['Careers', 'Leaver follow-up'],
