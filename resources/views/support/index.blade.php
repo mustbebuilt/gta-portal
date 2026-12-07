@@ -11,8 +11,8 @@
     <p>{{ $apprentice->groupLabel() ?? 'Group not assigned' }} · {{ $apprentice->reference }}</p></div>
     <div class="toolbar">
         @if($team)
-            <a class="button" href="{{ route('support.index', [$apprentice, 'register' => 'support']) }}" @if(($registerArea ?? null) === 'support') aria-current="page" @endif>Support Plan view</a>
-            <a class="button" href="{{ route('support.index', [$apprentice, 'register' => 'retention']) }}" @if($isRetention) aria-current="page" @endif>Retention Action Plan view</a>
+            @if($canSupport ?? true)<a class="button" href="{{ route('support.index', [$apprentice, 'register' => 'support']) }}" @if(($registerArea ?? null) === 'support') aria-current="page" @endif>Support Plan view</a>@endif
+            @if($canRetention ?? true)<a class="button" href="{{ route('support.index', [$apprentice, 'register' => 'retention']) }}" @if($isRetention) aria-current="page" @endif>Retention Action Plan view</a>@endif
             <a class="button" href="{{ route('support.worklist', ($registerArea ?? null) ? ['register' => $registerArea] : []) }}">Back to {{ $areaLabel }}</a>
         @elseif(auth()->user()->can('view',$apprentice))
             <a class="button" href="{{ route('apprentices.show',$apprentice) }}">Apprentice profile</a>

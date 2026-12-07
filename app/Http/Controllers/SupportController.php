@@ -66,7 +66,7 @@ class SupportController extends Controller
 
     public function worklist(Request $r): Response
     {
-        abort_unless($this->team($r), 403);
+        abort_unless(SupportAccess::anyRegister($r->user()), 403);
         $data = $r->validate([
             'register' => ['nullable', Rule::in([SupportRegisterArea::SUPPORT, SupportRegisterArea::RETENTION])],
             'meeting'=>['nullable','integer','min:1'],
@@ -82,7 +82,14 @@ class SupportController extends Controller
             'plan_page' => ['nullable', 'integer', 'min:1'],
             'apprentice_page' => ['nullable', 'integer', 'min:1'],
         ]);
-        $registerArea = SupportRegisterArea::normalize($data['register'] ?? null);
+        $registerArea = SupportRegisterArea::normalize($data['register'] ?? null)
+            ?? SupportAccess::defaultRegister($r->user());
+        abort_unless(SupportAccess::canAccessRegister($r->user(), $registerArea), 403);
+        if ($registerArea !== null) {
+            $data['register'] = $registerArea;
+        }
+        $canSupport = SupportAccess::hasSupport($r->user());
+        $canRetention = SupportAccess::hasRetention($r->user());
         $search = trim($data['search'] ?? '');
         [$allScopePeople, $groupOptions, $tutorOptions] = $this->registerPeople($r, $data);
         $people = $allScopePeople;
@@ -97,7 +104,7 @@ class SupportController extends Controller
             $data['view'] ??= 'needs-review';
             $register = $this->registerData($r, $people, $concerns, $plans, $data, $registerArea);
             $meetingFilters = \Illuminate\Support\Arr::only($data, SupportRegister71::MEETING_FILTERS);
-            $register += compact('meetingFilters', 'groupOptions', 'tutorOptions', 'registerArea');
+            $register += compact('meetingFilters', 'groupOptions', 'tutorOptions', 'registerArea', 'canSupport', 'canRetention');
             if (!empty($data['meeting'])) {
                 $selected=$register['meetingRows']->first(fn($row)=>$row['person']->id===(int)$data['meeting']);
                 $position=$register['meetingRows']->search(fn($row)=>$row['person']->id===(int)$data['meeting']);
@@ -117,7 +124,7 @@ class SupportController extends Controller
                 ->orderBy('name')
                 ->get(['id', 'name', 'role']);
 
-            $pendingReferrals = $registerArea !== SupportRegisterArea::RETENTION
+            $pendingReferrals = ($canSupport && $registerArea !== SupportRegisterArea::RETENTION)
                 ? SupportReferral::with(['apprentice', 'referrer:id,name', 'supportPlan', 'supportConcern'])
                     ->whereIn('apprentice_id', $allAllowedIds)
                     ->where('status', SupportReferral::STATUS_PENDING)
@@ -468,7 +475,7 @@ class SupportController extends Controller
 
     public function formalMarkerReview(Request $request, SupportConcern $concern): RedirectResponse
     {
-        abort_unless($this->team($request, $concern->apprentice), 403);
+        abort_unless(SupportAccess::canAccessRegister($request->user(), SupportRegisterArea::forConcern($concern), $concern->apprentice), 403);
         $periods = ['weekly','fortnightly','monthly','quarterly','six-monthly'];
         $data = $request->validate([
             'version' => ['required','integer'],
@@ -483,7 +490,7 @@ class SupportController extends Controller
         ]);
         DB::transaction(function () use ($request, $concern, $data): void {
             $marker = SupportConcern::whereKey($concern->id)->lockForUpdate()->firstOrFail();
-            abort_unless($this->team($request, $marker->apprentice), 403);
+            abort_unless(SupportAccess::canAccessRegister($request->user(), SupportRegisterArea::forConcern($marker), $marker->apprentice), 403);
             $this->version($request, $marker);
             $history = $marker->history ?? [];
             $previous = collect($history)->last(fn ($event) => ($event['event'] ?? '') === 'formal_marker_review');
@@ -535,11 +542,11 @@ class SupportController extends Controller
 
     public function completeMarkerAction(Request $request, SupportConcern $concern): RedirectResponse
     {
-        abort_unless($this->team($request, $concern->apprentice), 403);
+        abort_unless(SupportAccess::canAccessRegister($request->user(), SupportRegisterArea::forConcern($concern), $concern->apprentice), 403);
         $request->validate(['version'=>['required','integer'],'outcome'=>['required','string','max:1000']]);
         DB::transaction(function () use ($request, $concern): void {
             $marker = SupportConcern::whereKey($concern->id)->lockForUpdate()->firstOrFail();
-            abort_unless($this->team($request, $marker->apprentice), 403);
+            abort_unless(SupportAccess::canAccessRegister($request->user(), SupportRegisterArea::forConcern($marker), $marker->apprentice), 403);
             $this->version($request, $marker);
             if ($marker->status === 'Closed' || !filled($marker->next_action)) {
                 throw ValidationException::withMessages(['outcome' => 'Choose a marker with an open action.']);
@@ -561,7 +568,7 @@ class SupportController extends Controller
     {
         $registerArea = SupportRegisterArea::normalize($r->query('register'));
         $record = $this->recordData($r, $apprentice, $registerArea);
-        if ($record['team']) {
+        if ($record['team'] && $registerArea !== SupportRegisterArea::RETENTION) {
             $record['progress'] = \App\Support\SupportRecordProgress::forApprentice($r->user(), $apprentice);
         }
 
@@ -570,8 +577,19 @@ class SupportController extends Controller
 
     private function recordData(Request $r, Apprentice $apprentice, ?string $registerArea = null): array
     {
-        abort_unless($this->raiseAllowed($r, $apprentice), 403);
-        $team = $this->team($r, $apprentice);
+        $canSupport = SupportAccess::hasSupport($r->user(), $apprentice);
+        $canRetention = SupportAccess::hasRetention($r->user(), $apprentice);
+        if ($registerArea === SupportRegisterArea::RETENTION) {
+            abort_unless($canRetention, 403);
+        } elseif ($registerArea === SupportRegisterArea::SUPPORT) {
+            abort_unless($canSupport, 403);
+        } else {
+            if ($canRetention && ! $canSupport) {
+                abort(403);
+            }
+            abort_unless($this->raiseAllowed($r, $apprentice), 403);
+        }
+        $team = $registerArea === SupportRegisterArea::RETENTION ? $canRetention : $canSupport;
         $allConcerns = SupportConcern::with('owner')->where('apprentice_id', $apprentice->id)->when(! $team, fn ($q) => $q->where('raised_by', $r->user()->id))->orderByDesc('created_at')->get();
         $allSchedules = $team ? SupportMarkerSchedule71::where('apprentice_id', $apprentice->id)->get()->keyBy('support_concern_id') : collect();
         $allSharedActions = $team ? SupportSharedAction71::with('owner:id,name')->where('apprentice_id', $apprentice->id)->orderBy('due_date')->get() : collect();
@@ -638,6 +656,8 @@ class SupportController extends Controller
         return [
             'apprentice' => $apprentice,
             'registerArea' => $registerArea,
+            'canSupport' => $canSupport,
+            'canRetention' => $canRetention,
             'registerCodes' => SupportRegisterArea::codesForArea($registerArea, $this->codes()),
             'supportMarkerOptions' => collect(SupportRegisterArea::codesForArea(SupportRegisterArea::SUPPORT, $this->codes()))
                 ->except(['IM18', 'IM19', 'IM27', 'IM28', 'IM32', 'IM33'])

@@ -11,7 +11,13 @@ use Illuminate\Validation\ValidationException;
 
 class SupportAccess
 {
-    public const DUTIES = ['staff' => 'No Inclusion Team duty', 'member' => 'Inclusion Team member', 'lead' => 'Inclusion Team lead'];
+    public const DUTIES = [
+        'staff' => 'No Inclusion Team duty',
+        'retention' => 'Retention Register only',
+        'support' => 'Support Register only',
+        'member' => 'Inclusion Team member',
+        'lead' => 'Inclusion Team lead',
+    ];
 
     public const SCOPES = ['assigned' => 'Assigned apprentices', 'all' => 'All apprentices'];
 
@@ -41,7 +47,7 @@ class SupportAccess
     {
         return ReportRead85::remember('support-ids:'.$u->id, function () use ($u) {
             $s = self::settings($u);
-            if (! $s['eligible'] || (! $s['admin'] && ! in_array($s['duty'], ['member', 'lead'], true))) {
+            if (! $s['eligible'] || (! $s['admin'] && ! in_array($s['duty'], ['retention', 'support', 'member', 'lead'], true))) {
                 return [];
             }
             if ($s['admin'] || $s['scope'] === 'all') {
@@ -58,11 +64,51 @@ class SupportAccess
         });
     }
 
-    public static function team(User $u, ?Apprentice $a = null): bool
+    public static function hasSupport(User $u, ?Apprentice $a = null): bool
     {
         $s = self::settings($u);
 
-        return $s['eligible'] && ($s['admin'] || in_array($s['duty'], ['member', 'lead'], true)) && (! $a || in_array($a->id, self::ids($u), true));
+        return $s['eligible'] && ($s['admin'] || in_array($s['duty'], ['support', 'member', 'lead'], true)) && (! $a || in_array($a->id, self::ids($u), true));
+    }
+
+    public static function hasRetention(User $u, ?Apprentice $a = null): bool
+    {
+        $s = self::settings($u);
+
+        return $s['eligible'] && ($s['admin'] || in_array($s['duty'], ['retention', 'member', 'lead'], true)) && (! $a || in_array($a->id, self::ids($u), true));
+    }
+
+    public static function anyRegister(User $u, ?Apprentice $a = null): bool
+    {
+        return self::hasSupport($u, $a) || self::hasRetention($u, $a);
+    }
+
+    public static function canAccessRegister(User $u, ?string $area, ?Apprentice $a = null): bool
+    {
+        return match (SupportRegisterArea::normalize($area)) {
+            SupportRegisterArea::SUPPORT => self::hasSupport($u, $a),
+            SupportRegisterArea::RETENTION => self::hasRetention($u, $a),
+            default => self::hasSupport($u, $a),
+        };
+    }
+
+    public static function defaultRegister(User $u): ?string
+    {
+        $sup = self::hasSupport($u);
+        $ret = self::hasRetention($u);
+        if ($sup && ! $ret) {
+            return SupportRegisterArea::SUPPORT;
+        }
+        if ($ret && ! $sup) {
+            return SupportRegisterArea::RETENTION;
+        }
+
+        return null;
+    }
+
+    public static function team(User $u, ?Apprentice $a = null): bool
+    {
+        return self::hasSupport($u, $a);
     }
 
     public static function lead(User $u, ?Apprentice $a = null): bool
@@ -86,7 +132,7 @@ class SupportAccess
 
     public static function owners(Apprentice $a): Collection
     {
-        return User::where('active', true)->whereIn('role', [...DirectoryCatalog::STAFF_ROLES, 'admin', 'ceo'])->get()->filter(fn ($u) => self::team($u, $a))->values();
+        return User::where('active', true)->whereIn('role', [...DirectoryCatalog::STAFF_ROLES, 'admin', 'ceo'])->get()->filter(fn ($u) => self::anyRegister($u, $a))->values();
     }
 
     public static function assertSingleLead(User $target): void

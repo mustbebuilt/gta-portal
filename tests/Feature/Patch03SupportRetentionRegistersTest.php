@@ -381,4 +381,103 @@ class Patch03SupportRetentionRegistersTest extends TestCase
             ])->assertForbidden();
         }
     }
+
+    public function test_patch03_1_separate_retention_only_support_only_and_tutor_only_role_isolation(): void
+    {
+        $admin = $this->admin();
+        $retentionStaff = User::factory()->create(['role' => 'staff', 'active' => true, 'email_verified_at' => now()]);
+        $supportStaff = User::factory()->create(['role' => 'staff', 'active' => true, 'email_verified_at' => now()]);
+        $tutorOnly = User::factory()->create(['role' => 'tutor', 'active' => true, 'email_verified_at' => now()]);
+
+        // Grant Retention-only and Support-only via /staff-support-permissions
+        $this->actingAs($admin)->post(route('support.permissions.save', $retentionStaff), [
+            'version' => 0,
+            'duty' => 'retention',
+            'scope' => 'all',
+            'reason' => 'Fictional Retention-only test staff',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $this->actingAs($admin)->post(route('support.permissions.save', $supportStaff), [
+            'version' => 0,
+            'duty' => 'support',
+            'scope' => 'all',
+            'reason' => 'Fictional Support-only test staff',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $apprentice = Apprentice::factory()->create(['first_name' => 'Jamie', 'last_name' => 'RoleCheck', 'tutor_id' => $tutorOnly->id]);
+
+        // Retention-only adds IM40 in Retention Register and reopens it in Retention Register
+        $this->actingAs($retentionStaff)->post(route('support-register71.add-marker'), [
+            'apprentice_id' => $apprentice->id,
+            'code' => 'IM40',
+            'interval_key' => 'monthly',
+            'owner_id' => $retentionStaff->id,
+            'note' => 'Fictional retention IM40 reason',
+            'register_area' => 'retention',
+            'expected_area' => 'retention',
+        ])->assertRedirect(route('support.worklist', ['view' => 'needs-review', 'register' => 'retention']))
+            ->assertSessionHasNoErrors();
+
+        $this->actingAs($retentionStaff)->get(route('support.worklist', ['register' => 'retention', 'view' => 'all']))
+            ->assertOk()
+            ->assertSee('RoleCheck')
+            ->assertSee('IM40');
+
+        // Support-only adds a Support marker and confidential Support Plan
+        $supportSched = SupportRegister71::addMarker($supportStaff, $apprentice, [
+            'code' => 'IM10',
+            'interval_key' => 'monthly',
+            'owner_id' => $supportStaff->id,
+        ]);
+        $plan = new SupportPlan(['apprentice_id' => $apprentice->id]);
+        $plan->concern_ids = [$supportSched->support_concern_id];
+        $plan->status = 'Active';
+        $plan->draft = ['fields' => ['barriers' => 'PRIVATE_SUPPORT_BARRIERS', 'support' => 'PRIVATE_SUPPORT_NOTES'], 'codes' => [$supportSched->support_concern_id => 'IM10']];
+        $plan->active_plan = ['fields' => ['barriers' => 'PRIVATE_SUPPORT_BARRIERS', 'support' => 'PRIVATE_SUPPORT_NOTES'], 'codes' => [$supportSched->support_concern_id => 'IM10']];
+        $plan->save();
+
+        // Retention-only submits Request support
+        $this->actingAs($retentionStaff)->post(route('support.referrals.store', $apprentice), [
+            'reason' => 'Attendance drop linked to wellbeing',
+            'request_token' => (string) Str::uuid(),
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $referral = SupportReferral::where('apprentice_id', $apprentice->id)->firstOrFail();
+
+        // Retention-only CANNOT review the referral or access Support Register / Support Plan / direct Support record
+        $this->actingAs($retentionStaff)->post(route('support.referrals.review', $referral), [
+            'version' => $referral->version,
+            'decision' => 'decline',
+            'outcome_note' => 'Unauthorised review',
+        ])->assertForbidden();
+        $this->actingAs($retentionStaff)->get(route('support.worklist', ['register' => 'support']))->assertForbidden();
+        $this->actingAs($retentionStaff)->get(route('support.index', [$apprentice, 'register' => 'support']))->assertForbidden();
+        $this->actingAs($retentionStaff)->get(route('support.index', $apprentice))->assertForbidden();
+        $this->actingAs($retentionStaff)->get(route('support.plan', [$apprentice, $plan]))->assertForbidden();
+
+        // Support-only CAN review the referral and link to existing Support Plan, CANNOT access Retention Register
+        $this->actingAs($supportStaff)->get(route('support.worklist', ['register' => 'retention']))->assertForbidden();
+        $this->actingAs($supportStaff)->get(route('support.index', [$apprentice, 'register' => 'retention']))->assertForbidden();
+        $this->actingAs($supportStaff)->post(route('support.referrals.review', $referral), [
+            'version' => $referral->version,
+            'decision' => 'link_existing',
+            'support_plan_id' => $plan->id,
+            'outcome_note' => 'Linked to active Support Plan for ongoing review.',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        // Retention-only signs back in and sees permitted referral outcome, NEVER private Support Plan content
+        $this->actingAs($retentionStaff)->get(route('support.index', [$apprentice, 'register' => 'retention']))
+            ->assertOk()
+            ->assertSee('Linked to existing Support Plan')
+            ->assertSee('Linked to active Support Plan for ongoing review.')
+            ->assertDontSee('PRIVATE_SUPPORT_BARRIERS')
+            ->assertDontSee('PRIVATE_SUPPORT_NOTES');
+
+        // Tutor-only is denied both registers and private Support Plan
+        $this->actingAs($tutorOnly)->get(route('support.worklist', ['register' => 'support']))->assertForbidden();
+        $this->actingAs($tutorOnly)->get(route('support.worklist', ['register' => 'retention']))->assertForbidden();
+        $this->actingAs($tutorOnly)->get(route('support.index', [$apprentice, 'register' => 'retention']))->assertForbidden();
+        $this->actingAs($tutorOnly)->get(route('support.index', [$apprentice, 'register' => 'support']))->assertForbidden();
+        $this->actingAs($tutorOnly)->get(route('support.plan', [$apprentice, $plan]))->assertForbidden();
+    }
 }

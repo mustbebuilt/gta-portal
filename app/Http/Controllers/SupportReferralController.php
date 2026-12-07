@@ -22,7 +22,7 @@ class SupportReferralController extends Controller
 
     public function store(Request $request, Apprentice $apprentice): RedirectResponse
     {
-        abort_unless(SupportAccess::team($request->user(), $apprentice), 403);
+        abort_unless(SupportAccess::hasRetention($request->user(), $apprentice), 403);
 
         $data = $request->validate([
             'reason' => ['required', 'string', 'max:2000'],
@@ -34,7 +34,7 @@ class SupportReferralController extends Controller
 
         $result = DB::transaction(function () use ($request, $apprentice, $reason, $token): string {
             $locked = Apprentice::whereKey($apprentice->id)->lockForUpdate()->firstOrFail();
-            abort_unless(SupportAccess::team($request->user(), $locked), 403);
+            abort_unless(SupportAccess::hasRetention($request->user(), $locked), 403);
 
             $byToken = SupportReferral::where('request_token', $token)->first();
             if ($byToken) {
@@ -87,7 +87,7 @@ class SupportReferralController extends Controller
     public function review(Request $request, SupportReferral $referral): RedirectResponse
     {
         $apprentice = $referral->apprentice;
-        abort_unless(SupportAccess::team($request->user(), $apprentice), 403);
+        abort_unless(SupportAccess::hasSupport($request->user(), $apprentice), 403);
 
         $allCodes = SupportRegister71::codes();
         $supportCodes = array_keys(SupportRegisterArea::codesForArea(SupportRegisterArea::SUPPORT, $allCodes));
@@ -107,7 +107,7 @@ class SupportReferralController extends Controller
 
         DB::transaction(function () use ($request, $referral, $apprentice, $data, &$redirectToNewPlan, &$linkedPlanId): void {
             $lockedApprentice = Apprentice::whereKey($apprentice->id)->lockForUpdate()->firstOrFail();
-            abort_unless(SupportAccess::team($request->user(), $lockedApprentice), 403);
+            abort_unless(SupportAccess::hasSupport($request->user(), $lockedApprentice), 403);
 
             $ref = SupportReferral::whereKey($referral->id)->lockForUpdate()->firstOrFail();
             if ($ref->version !== (int) $data['version']) {

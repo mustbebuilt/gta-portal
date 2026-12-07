@@ -70,7 +70,7 @@ final class SupportRegister71
 
     public static function addMarker(User $actor, Apprentice $apprentice, array $data): SupportMarkerSchedule71
     {
-        abort_unless(SupportAccess::team($actor, $apprentice), 403);
+        abort_unless(SupportAccess::anyRegister($actor, $apprentice), 403);
         $codes = self::codes();
         $code = (string) ($data['code'] ?? '');
         if (! isset($codes[$code])) {
@@ -85,6 +85,7 @@ final class SupportRegister71
             isset($data['register_area']) ? (string) $data['register_area'] : null,
             isset($data['expected_area']) ? (string) $data['expected_area'] : null
         );
+        abort_unless(SupportAccess::canAccessRegister($actor, $registerArea, $apprentice), 403);
         $interval = (string) ($data['interval_key'] ?? 'monthly');
         if (! isset(self::INTERVALS[$interval])) {
             throw ValidationException::withMessages(['interval_key' => 'Choose a valid review interval up to six-monthly.']);
@@ -96,7 +97,7 @@ final class SupportRegister71
 
         return DB::transaction(function () use ($actor, $apprentice, $code, $note, $interval, $owner, $registerArea) {
             $locked = Apprentice::whereKey($apprentice->id)->lockForUpdate()->firstOrFail();
-            abort_unless(SupportAccess::team($actor, $locked), 403);
+            abort_unless(SupportAccess::canAccessRegister($actor, $registerArea, $locked), 403);
             if (SupportConcern::where('apprentice_id', $locked->id)->where('code', $code)->where('status', '!=', 'Closed')->exists()) {
                 throw ValidationException::withMessages(['code' => 'This marker already has an open review record.']);
             }
@@ -169,7 +170,9 @@ final class SupportRegister71
     public static function recordReview(User $actor, SupportMarkerSchedule71 $schedule, array $data): SupportMarkerSchedule71
     {
         $apprentice = Apprentice::findOrFail($schedule->apprentice_id);
-        abort_unless(SupportAccess::team($actor, $apprentice), 403);
+        $initialConcern = $schedule->support_concern_id ? SupportConcern::find($schedule->support_concern_id) : null;
+        $initialArea = $initialConcern ? SupportRegisterArea::forConcern($initialConcern, $schedule) : $schedule->register_area;
+        abort_unless(SupportAccess::canAccessRegister($actor, $initialArea, $apprentice), 403);
 
         $kind = (string) ($data['kind'] ?? 'formal_review');
         if (! in_array($kind, ['formal_review', 'discussion_only', 'change_frequency', 'close_marker'], true)) {
@@ -185,7 +188,8 @@ final class SupportRegister71
             $note = trim((string) ($data['note'] ?? ''));
             $history = $s->history ?? [];
 
-            abort_unless(SupportAccess::team($actor, $s->apprentice), 403);
+            $area = $concern ? SupportRegisterArea::forConcern($concern, $s) : $s->register_area;
+            abort_unless(SupportAccess::canAccessRegister($actor, $area, $s->apprentice), 403);
             if (!$concern || $concern->status === 'Closed') {
                 throw ValidationException::withMessages(['kind' => 'Choose an open marker.']);
             }
@@ -343,7 +347,7 @@ final class SupportRegister71
 
     public static function createAction(User $actor, Apprentice $apprentice, array $data): SupportSharedAction71
     {
-        abort_unless(SupportAccess::team($actor, $apprentice), 403);
+        abort_unless(SupportAccess::anyRegister($actor, $apprentice), 403);
         $owner = User::whereKey((int) ($data['owner_id'] ?? 0))->where('active', true)->first();
         if (! $owner || in_array($owner->role, ['apprentice', 'employer'], true)) {
             throw ValidationException::withMessages(['owner_id' => 'Choose an active staff account as the action owner.']);
@@ -358,12 +362,14 @@ final class SupportRegister71
             $concernId = ! empty($data['support_concern_id']) ? (int) $data['support_concern_id'] : null;
             if ($concernId) {
                 $marker = SupportConcern::whereKey($concernId)->where('apprentice_id', $apprentice->id)->lockForUpdate()->firstOrFail();
+                abort_unless(SupportAccess::canAccessRegister($actor, SupportRegisterArea::forConcern($marker), $apprentice), 403);
                 if (($data['target_type'] ?? null) === 'smart' && ($marker->status === 'Closed' || ! $marker->code)) {
                     throw ValidationException::withMessages(['support_concern_id' => 'Choose an open marker, or save without a marker.']);
                 }
             }
             $planId = ! empty($data['support_plan_id']) ? (int) $data['support_plan_id'] : null;
             if ($planId) {
+                abort_unless(SupportAccess::hasSupport($actor, $apprentice), 403);
                 SupportPlan::whereKey($planId)->where('apprentice_id', $apprentice->id)->firstOrFail();
             }
 
@@ -401,7 +407,9 @@ final class SupportRegister71
     public static function completeAction(User $actor, SupportSharedAction71 $action, array $data): SupportSharedAction71
     {
         $apprentice = Apprentice::findOrFail($action->apprentice_id);
-        abort_unless(SupportAccess::team($actor, $apprentice), 403);
+        $concern = $action->support_concern_id ? SupportConcern::find($action->support_concern_id) : null;
+        $area = $concern ? SupportRegisterArea::forConcern($concern) : (($action->details['lead_team'] ?? null) === 'marketing' || ! empty($action->details['attendance_warning']) ? SupportRegisterArea::RETENTION : SupportRegisterArea::SUPPORT);
+        abort_unless(SupportAccess::canAccessRegister($actor, $area, $apprentice), 403);
 
         return DB::transaction(function () use ($actor, $action, $data) {
             $a = SupportSharedAction71::whereKey($action->id)->lockForUpdate()->firstOrFail();

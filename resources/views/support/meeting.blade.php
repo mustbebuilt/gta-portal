@@ -12,8 +12,8 @@
     </div>
     <div class="toolbar">
         @if($selected)
-            <a class="button" href="{{ route('support.worklist', [...$meetingFilters, 'register' => 'support', 'meeting' => $apprentice->id]) }}" @if(($registerArea ?? null) === 'support') aria-current="page" @endif>Support view</a>
-            <a class="button" href="{{ route('support.worklist', [...$meetingFilters, 'register' => 'retention', 'meeting' => $apprentice->id]) }}" @if(($registerArea ?? null) === 'retention') aria-current="page" @endif>Retention view</a>
+            @if($canSupport ?? true)<a class="button" href="{{ route('support.worklist', [...$meetingFilters, 'register' => 'support', 'meeting' => $apprentice->id]) }}" @if(($registerArea ?? null) === 'support') aria-current="page" @endif>Support view</a>@endif
+            @if($canRetention ?? true)<a class="button" href="{{ route('support.worklist', [...$meetingFilters, 'register' => 'retention', 'meeting' => $apprentice->id]) }}" @if(($registerArea ?? null) === 'retention') aria-current="page" @endif>Retention view</a>@endif
         @endif
         <a class="button" href="{{ route('support.worklist', $meetingFilters) }}">Back to {{ $areaLabel }}</a>
     </div>

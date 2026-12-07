@@ -139,10 +139,10 @@ class SupportRegister71Controller extends Controller
 
     private function authoriseInput85(Request $request): void
     {
-        abort_unless(SupportAccess::team($request->user()), 403);
+        abort_unless(SupportAccess::anyRegister($request->user()), 403);
         $id = $request->input('apprentice_id');
         abort_unless(is_scalar($id) && ctype_digit((string) $id), 403);
         $apprentice = Apprentice::whereKey((int) $id)->first();
-        abort_unless($apprentice && SupportAccess::team($request->user(), $apprentice), 403);
+        abort_unless($apprentice && SupportAccess::anyRegister($request->user(), $apprentice), 403);
     }
 }

@@ -63,16 +63,23 @@ class PortalNavigation
         if(LeaverDestinations::allowed($u)) {$links[]=$item('Leaver follow-up','destinations.index',[],['destinations.*']);}
         $group('reviews-careers','Reviews & Careers',$links);
         $links=[];
-        if(SupportAccess::team($u)) {
-            $supportArea = \App\Support\SupportRegisterArea::normalize($request->query('register'));
+        if(SupportAccess::anyRegister($u)) {
+            $canSupport = SupportAccess::hasSupport($u);
+            $canRetention = SupportAccess::hasRetention($u);
+            $supportArea = \App\Support\SupportRegisterArea::normalize($request->query('register')) ?? SupportAccess::defaultRegister($u);
             $inRegister = $request->routeIs('support.*','support-register71.*','routine-support.*','support-review-reminders.*')
                 && !$request->routeIs('support.permissions','support.report');
+            $children = [];
+            if ($canSupport) {
+                $children[] = $item('Support Register', 'support.worklist', ['register' => \App\Support\SupportRegisterArea::SUPPORT], [], $inRegister && $supportArea !== \App\Support\SupportRegisterArea::RETENTION);
+            }
+            if ($canRetention) {
+                $children[] = $item('Retention Register', 'support.worklist', ['register' => \App\Support\SupportRegisterArea::RETENTION], [], $inRegister && $supportArea === \App\Support\SupportRegisterArea::RETENTION);
+            }
+            $defaultArea = $canSupport ? \App\Support\SupportRegisterArea::SUPPORT : \App\Support\SupportRegisterArea::RETENTION;
             $primary[] = [
-                ...$item('Support and Retention Registers','support.worklist',['register' => \App\Support\SupportRegisterArea::SUPPORT],[], $inRegister),
-                'children' => [
-                    $item('Support Register', 'support.worklist', ['register' => \App\Support\SupportRegisterArea::SUPPORT], [], $inRegister && $supportArea !== \App\Support\SupportRegisterArea::RETENTION),
-                    $item('Retention Register', 'support.worklist', ['register' => \App\Support\SupportRegisterArea::RETENTION], [], $inRegister && $supportArea === \App\Support\SupportRegisterArea::RETENTION),
-                ],
+                ...$item('Support and Retention Registers','support.worklist',['register' => $defaultArea],[], $inRegister),
+                'children' => $children,
             ];
         }
         if(QuestionnaireLinks::canView($u)) {$links[]=$item('Questionnaires','questionnaires.index',[],['questionnaires.index','portal-questionnaires.*']);}
