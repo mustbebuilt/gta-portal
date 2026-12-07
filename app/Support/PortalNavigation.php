@@ -50,8 +50,14 @@ class PortalNavigation
         if($u->role==='apprentice'){$links[]=$item('My calendar','calendar.index',[],['calendar.*']);}
         $group('training','Training tools',$links);
         $links=[];
+        if(Gate::forUser($u)->allows('manage-directories')) {
+            $links[]=$item('Tutor groups','directories.index',['groups'],[], $request->routeIs('directories.*') && $request->route('kind')==='groups');
+        }
         if(CentrePlanning::staff($u)){$links[]=$item('Timetable','centre-planning.index',[],['centre-planning.*','annual.*','occurrence-register.*','work-moves.*','optimiser.*','timetable-duties.*','timetable-governance.*']);}
-        if(in_array($u->role,['admin','ceo','tutor'],true)) {$links[]=$item('Register changes','session-operations.index',[],['session-operations.*','session-changes.*','register-actions.*']);}
+        if(in_array($u->role,['admin','ceo','tutor'],true)) {
+            $links[]=$item('Weekly registers','attendance.index',[],['attendance.*']);
+            $links[]=$item('Register changes','session-operations.index',[],['session-operations.*','session-changes.*','register-actions.*']);
+        }
         if(\App\Support\ApprenticeRecordChecks::allowed($u)){$links[]=$item('Record checks','record-checks.index',[],['record-checks.*']);}
         if(CentreManagerAccess::workspace($u)){$links[]=$item('Centre oversight','centre-oversight.index',[],['centre-oversight.*']);}
         if(CentreFollowups::inbox($u)){$links[]=$item('Centre follow-ups','centre-followups.index',[],['centre-followups.*']);}

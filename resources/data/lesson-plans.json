@@ -1,73 +1,74 @@
 {
   "autocare:v44:b1-w1": {
     "code": "FS01",
-    "version": "1.0",
-    "title": "Foundation Skills — Induction, Health & Safety and Workshop Orientation",
-    "summary": "Core workshop induction, health & safety regulations, PPE, safe lifting, and tool orientation.",
+    "version": "1.1",
+    "source_document": "Foundation_Skills_FS01_Week_1_Lesson_Plan_v1.1.docx",
+    "title": "FS01: Workshop Safety, Hazards, Housekeeping and Occupational Expectations",
+    "summary": "Core workshop safety, hazard identification, PPE, housekeeping, and occupational expectations (onboarding completed prior to FS01).",
     "eligible_minutes": 360,
-    "reconciliation_note": "Historic FS01 v1.0 lesson plan listed 4.50 eligible hours (270m); updated to 360m target pending GTA curriculum sign-off on full 6-hour eligible content."
+    "reconciliation_note": "Approved under Patch 05.1 (FS01 v1.1): 360 eligible OTJ minutes; onboarding completed before FS01; breaks and ineligible activity excluded."
   },
   "autocare:v44:b1-w2": {
     "code": "FS02",
     "version": "1.0",
-    "title": "Foundation Skills — Hand Tools, Fasteners and Measurement",
-    "summary": "Selection, safe use, calibration checks and maintenance of workshop hand tools and precision measuring equipment.",
+    "title": "FS02: Health and Safety, Tools, Equipment and Safe Vehicle Support",
+    "summary": "Safe selection, use and care of workshop hand tools, equipment, vehicle lifting and safe support.",
     "eligible_minutes": 360
   },
   "autocare:v44:b1-w3": {
     "code": "FS03",
     "version": "1.0",
-    "title": "Foundation Skills — Vehicle Lifting, Jacking and Underbody Inspection",
-    "summary": "Safe vehicle lifting points, two-post ramps, axle stands and systematic underbody visual safety checks.",
+    "title": "FS03: Hybrid and High-Voltage Vehicle Awareness",
+    "summary": "Hybrid and high-voltage vehicle safety awareness, hazard zones, and safe workshop isolation principles.",
     "eligible_minutes": 360
   },
   "autocare:v44:b1-w4": {
     "code": "FS04",
     "version": "1.0",
-    "title": "Foundation Skills — Routine Maintenance and Lubrication Systems",
-    "summary": "Engine oil grades, filter replacement, fluid checks and manufacturer service schedule procedures.",
+    "title": "FS04: Fire Safety, Battery Awareness and Basic Electrical Safety",
+    "summary": "Workshop fire safety procedures, 12V battery handling, charging safety, and basic electrical safety.",
     "eligible_minutes": 360
   },
   "autocare:v44:b1-w5": {
     "code": "FS05",
     "version": "1.0",
-    "title": "Foundation Skills — Braking Systems Fundamentals",
-    "summary": "Hydraulic braking principles, disc/drum inspection, pad wear limits and brake fluid safety.",
+    "title": "FS05: Measurement, Technical Information and Tolerances",
+    "summary": "Precision measurement equipment, technical data lookup, tolerances, and verification checks.",
     "eligible_minutes": 360
   },
   "autocare:v44:b1-w6": {
     "code": "FS06",
     "version": "1.0",
-    "title": "Foundation Skills — Steering and Suspension Inspection",
-    "summary": "Suspension geometry, dampers, springs, steering linkages and joint wear checks.",
+    "title": "FS06: Fasteners, Technical Drawings, Fabrication and Safe Tool Use",
+    "summary": "Fastener types, torque specifications, reading technical drawings, basic fabrication, and safe tool use.",
     "eligible_minutes": 360
   },
   "autocare:v44:b1-w7": {
     "code": "FS07",
     "version": "1.0",
-    "title": "Foundation Skills — Wheels, Tyres and TPMS Basics",
-    "summary": "Tyre markings, legal tread limits, balancing, puncture repair standards and TPMS checks.",
+    "title": "FS07: Multimeter Use, Electrical Measurement and Fabrication Quality",
+    "summary": "Ohm's law, safe multimeter operation, circuit testing, and fabrication quality inspection.",
     "eligible_minutes": 360
   },
   "autocare:v44:b1-w8": {
     "code": "FS08",
     "version": "1.0",
-    "title": "Foundation Skills — Electrical Fundamentals and Battery Testing",
-    "summary": "Ohm's law, multimeter usage, 12V battery state-of-health testing and charging system checks.",
+    "title": "FS08: Tools and Safety Consolidation, Basic Circuits and Relay Awareness",
+    "summary": "Consolidation of safe workshop tool practice, basic automotive circuits, and relay operation.",
     "eligible_minutes": 360
   },
   "autocare:v44:b1-w9": {
     "code": "FS09",
     "version": "1.0",
-    "title": "Foundation Skills — Workshop First Aid, Fire Safety and COSHH",
-    "summary": "Emergency procedures, COSHH handling, hazardous waste disposal and environmental compliance.",
+    "title": "FS09: Targeted Occupational Recap, Gap Teaching and First Aid",
+    "summary": "Targeted recap of foundation workshop competencies, gap teaching, COSHH and workplace first aid awareness.",
     "eligible_minutes": 360
   },
   "autocare:v44:b1-w10": {
     "code": "FS10",
     "version": "1.0",
-    "title": "Foundation Skills — Foundation Practical Consolidation and Assessment",
-    "summary": "End-of-block practical safety and routine inspection consolidation tasks.",
+    "title": "FS10: Technical Documentation, Job Cards, Handover and Specialist Transition",
+    "summary": "Technical documentation, job cards, structured handover, and transition to specialist blocks.",
     "eligible_minutes": 360
   }
 }
