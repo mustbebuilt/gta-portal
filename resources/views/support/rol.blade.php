@@ -54,7 +54,7 @@
 
 <section class="panel" id="rol-version-comparison">
     <h2>Version comparison &amp; Sheffield vs Doncaster cohort check (ROL-04)</h2>
-    <p class="muted">Centre (Sheffield / Doncaster) adds <strong>0 points</strong> to an individual RoL score. Compare current ({{ $comparison['current_version'] }}) vs proposed ({{ $comparison['proposed_version'] }}) on the same cohort ({{ $comparison['cohort_size'] }} apprentices, {{ $comparison['early_leavers'] }} early leavers as of {{ $comparison['as_of'] }}).</p>
+    <p class="muted">Centre (Sheffield / Doncaster) adds <strong>0 points</strong> to an individual RoL score. Select a rule version below to compare early-leaver coverage, misses, queue size, and Sheffield vs Doncaster cohort rates.</p>
     <form method="get" action="{{ route('rol.index') }}" class="toolbar">
         <label>Compare against version
             <select name="compare_version">
@@ -63,8 +63,10 @@
                 @endforeach
             </select>
         </label>
-        <button>Compare</button>
+        <button>Run comparison</button>
     </form>
+    @if($comparison)
+    <p class="muted">Cohort: {{ $comparison['cohort_size'] }} apprentices ({{ $comparison['early_leavers'] }} early leavers) as of {{ $comparison['as_of'] }} — Active ({{ $comparison['current_version'] }}) vs Compared ({{ $comparison['proposed_version'] }}).</p>
     <table>
         <thead>
             <tr>
@@ -106,6 +108,7 @@
             @endforeach
         </tbody>
     </table>
+    @endif
 </section>
 
 <details class="panel" id="rol-marker-configs">

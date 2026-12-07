@@ -512,18 +512,71 @@ final class RiskOfLeaving
         ];
     }
 
+    /**
+     * Batch-preload all Retention Insights inputs for a set of apprentice IDs in 6 queries total,
+     * eliminating N+1 queries during weekly runs and cohort version comparisons.
+     *
+     * @param  list<int>  $ids
+     * @return array<int, array<string, mixed>>
+     */
+    public static function preloadBatch(array $ids, CarbonImmutable $asOf): array
+    {
+        if (! $ids) {
+            return [];
+        }
+        $asOfDate = $asOf->toDateString();
+        $asOfEnd = $asOf->endOfDay();
+
+        $ledger = AttendanceLedger::reportPeriod($ids, '2000-01-01', $asOfDate) ?? [];
+        $outcomes = ProgrammeOutcome::whereIn('apprentice_id', $ids)->get()->keyBy('apprentice_id');
+        $concerns = SupportConcern::whereIn('apprentice_id', $ids)
+            ->whereNotNull('code')
+            ->where('created_at', '<=', $asOfEnd)
+            ->orderBy('created_at')
+            ->get(['id', 'apprentice_id', 'code', 'register_area', 'status', 'created_at', 'closed_at'])
+            ->groupBy('apprentice_id');
+        $markers = DB::table('apprentice_markers')
+            ->whereIn('apprentice_id', $ids)
+            ->where('created_at', '<=', $asOfEnd)
+            ->get(['apprentice_id', 'code', 'register_area'])
+            ->groupBy('apprentice_id');
+        $events = DB::table('assignment_change_events')
+            ->whereIn('apprentice_id', $ids)
+            ->where('created_at', '<=', $asOfEnd)
+            ->orderBy('id')
+            ->get(['apprentice_id', 'before_links', 'after_links'])
+            ->groupBy('apprentice_id');
+        $entries = ApprenticeEntryContext::whereIn('apprentice_id', $ids)->get()->keyBy('apprentice_id');
+
+        $out = [];
+        foreach ($ids as $id) {
+            $out[$id] = [
+                'attendance' => $ledger[$id]['report'] ?? ['percent' => null, 'expected' => 0, 'attended' => 0, 'missed' => 0],
+                'attendance_rows' => $ledger[$id]['rows'] ?? [],
+                'outcome' => $outcomes->get($id),
+                'concerns' => $concerns->get($id, collect()),
+                'apprentice_markers' => $markers->get($id, collect()),
+                'assignment_events' => $events->get($id, collect()),
+                'entry_context' => $entries->get($id),
+            ];
+        }
+
+        return $out;
+    }
+
     public static function calculateAndPersist(
         Apprentice $apprentice,
         ?RolRuleVersion $rule = null,
         string $trigger = 'weekly_schedule',
         ?string $runKey = null,
         ?CarbonImmutable $asOf = null,
-        ?User $actor = null
+        ?User $actor = null,
+        ?array $preloaded = null
     ): RolScore {
         $rule ??= self::ensureActiveRuleVersion($actor?->id);
         $asOf ??= CarbonImmutable::now('Europe/London');
         $runKey ??= $asOf->format('o-\WW');
-        $result = self::evaluate($apprentice, $rule, $asOf);
+        $result = self::evaluate($apprentice, $rule, $asOf, $preloaded);
 
         return DB::transaction(function () use ($apprentice, $rule, $trigger, $runKey, $asOf, $result): RolScore {
             $locked = Apprentice::whereKey($apprentice->id)->lockForUpdate()->firstOrFail();
@@ -736,6 +789,7 @@ final class RiskOfLeaving
         $notAssessed = 0;
 
         $query->chunkById(100, function ($people) use ($rule, $runKey, $asOf, $actor, &$processed, &$assessed, &$flagged, &$priority, &$notAssessed): void {
+            $batch = self::preloadBatch($people->pluck('id')->all(), $asOf);
             foreach ($people as $apprentice) {
                 $score = self::calculateAndPersist(
                     $apprentice,
@@ -743,7 +797,8 @@ final class RiskOfLeaving
                     $actor ? 'manual_run' : 'weekly_schedule',
                     $runKey,
                     $asOf,
-                    $actor
+                    $actor,
+                    $batch[$apprentice->id] ?? null
                 );
                 $processed++;
                 if ($score->assessed) {
@@ -781,7 +836,9 @@ final class RiskOfLeaving
     {
         $defaultAsOf = $asOfDate ? CarbonImmutable::parse($asOfDate, 'Europe/London') : CarbonImmutable::now('Europe/London');
         $apprentices = Apprentice::with('groupRecord')->orderBy('id')->get();
-        $outcomes = ProgrammeOutcome::whereIn('apprentice_id', $apprentices->pluck('id'))->get()->keyBy('apprentice_id');
+        $ids = $apprentices->pluck('id')->all();
+        $batch = self::preloadBatch($ids, $defaultAsOf);
+        $outcomes = ProgrammeOutcome::whereIn('apprentice_id', $ids)->get()->keyBy('apprentice_id');
 
         $stats = [
             'current' => ['flagged' => 0, 'early_leavers_flagged' => 0, 'early_leavers_missed' => 0, 'not_assessed' => 0, 'lead_days' => []],
@@ -806,8 +863,15 @@ final class RiskOfLeaving
                 ? CarbonImmutable::parse($ctx['endDate'], 'Europe/London')->subDay()
                 : $defaultAsOf;
 
-            $curRes = self::evaluate($apprentice, $current, $evalDate);
-            $propRes = self::evaluate($apprentice, $proposed, $evalDate);
+            $pre = $batch[$apprentice->id] ?? null;
+            if ($pre !== null && $evalDate->toDateString() !== $defaultAsOf->toDateString()) {
+                $evalDateStr = $evalDate->toDateString();
+                $pre['attendance'] = RetentionAnalysis::registerAttendance($pre['attendance_rows'] ?? [], null, $evalDateStr);
+                $pre['concerns'] = $pre['concerns']->filter(fn ($c) => $c->created_at && $c->created_at->toDateString() <= $evalDateStr)->values();
+            }
+
+            $curRes = self::evaluate($apprentice, $current, $evalDate, $pre);
+            $propRes = self::evaluate($apprentice, $proposed, $evalDate, $pre);
 
             $curFlagged = $curRes['assessed'] && $curRes['score'] >= $current->review_threshold;
             $propFlagged = $propRes['assessed'] && $propRes['score'] >= $proposed->review_threshold;

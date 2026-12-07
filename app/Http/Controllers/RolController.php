@@ -31,9 +31,9 @@ class RolController extends Controller
             ? $versions->firstWhere('id', $compareId)
             : $versions->first(fn ($v) => $v->id !== $activeRule->id);
 
-        $comparison = $proposed
-            ? RiskOfLeaving::compareVersions($activeRule, $proposed, $request->query('as_of') ?: null)
-            : RiskOfLeaving::compareVersions($activeRule, $activeRule, $request->query('as_of') ?: null);
+        $comparison = $request->has('compare_version')
+            ? RiskOfLeaving::compareVersions($activeRule, $proposed ?? $activeRule, $request->query('as_of') ?: null)
+            : null;
 
         return response()->view('support.rol', [
             'activeRule' => $activeRule,
