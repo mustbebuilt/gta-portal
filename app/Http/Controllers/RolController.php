@@ -34,12 +34,17 @@ class RolController extends Controller
         $comparison = $request->has('compare_version')
             ? RiskOfLeaving::compareVersions($activeRule, $proposed ?? $activeRule, $request->query('as_of') ?: null)
             : null;
+        $attendanceComparison = $request->has('compare_version')
+            ? RiskOfLeaving::compareMinAttendanceEvidence($activeRule, $request->query('as_of') ?: null, true)
+            : null;
 
         return response()->view('support.rol', [
             'activeRule' => $activeRule,
             'versions' => $versions,
             'proposed' => $proposed,
             'comparison' => $comparison,
+            'attendanceComparison' => $attendanceComparison,
+            'productionEnabled' => (bool) config('rol.production_enabled', false),
             'canManage' => $canManage,
             'apprentices' => $apprentices,
             'weightLabels' => RiskOfLeaving::WEIGHT_LABELS,

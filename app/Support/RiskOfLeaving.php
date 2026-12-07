@@ -761,10 +761,21 @@ final class RiskOfLeaving
         });
     }
 
+    public static function isDesignatedFictional(Apprentice $apprentice): bool
+    {
+        $haystack = strtolower(trim($apprentice->first_name.' '.$apprentice->last_name.' '.$apprentice->reference));
+
+        return str_contains($haystack, 'fictional')
+            || str_contains($haystack, 'gtaqa-250-')
+            || str_contains($haystack, 'fict')
+            || str_contains($haystack, 'patch0');
+    }
+
     /**
-     * Weekly calculation across all eligible active apprentices (including those without a Retention marker).
+     * Weekly calculation across eligible active apprentices (including those without a Retention marker).
+     * When $fictionalOnly is true, restricts execution to designated fictional learners until GTA approves production scoring.
      */
-    public static function runWeekly(?User $actor = null, ?string $runKey = null, ?CarbonImmutable $asOf = null, ?array $apprenticeIds = null): array
+    public static function runWeekly(?User $actor = null, ?string $runKey = null, ?CarbonImmutable $asOf = null, ?array $apprenticeIds = null, bool $fictionalOnly = false): array
     {
         $asOf ??= CarbonImmutable::now('Europe/London');
         $runKey ??= $asOf->format('o-\WW');
@@ -788,7 +799,13 @@ final class RiskOfLeaving
         $priority = 0;
         $notAssessed = 0;
 
-        $query->chunkById(100, function ($people) use ($rule, $runKey, $asOf, $actor, &$processed, &$assessed, &$flagged, &$priority, &$notAssessed): void {
+        $query->chunkById(100, function ($people) use ($rule, $runKey, $asOf, $actor, $fictionalOnly, &$processed, &$assessed, &$flagged, &$priority, &$notAssessed): void {
+            if ($fictionalOnly) {
+                $people = $people->filter(fn (Apprentice $a) => self::isDesignatedFictional($a))->values();
+                if ($people->isEmpty()) {
+                    return;
+                }
+            }
             $batch = self::preloadBatch($people->pluck('id')->all(), $asOf);
             foreach ($people as $apprentice) {
                 $score = self::calculateAndPersist(
@@ -818,12 +835,76 @@ final class RiskOfLeaving
         return [
             'rule_version' => $rule->version_code,
             'run_key' => $runKey,
+            'fictional_only' => $fictionalOnly,
             'calculated_at' => $asOf->toIso8601String(),
             'processed' => $processed,
             'assessed' => $assessed,
             'not_assessed' => $notAssessed,
             'flagged_for_review' => $flagged,
             'priority_band' => $priority,
+        ];
+    }
+
+    /**
+     * Patch 05.2: Compare minimum attendance evidence of 1 recorded session vs 3 recorded sessions
+     * using the same fictional cohort, scoring rules, and source date.
+     */
+    public static function compareMinAttendanceEvidence(RolRuleVersion $rule, ?string $asOfDate = null, bool $fictionalOnly = true): array
+    {
+        $asOf = $asOfDate ? CarbonImmutable::parse($asOfDate, 'Europe/London') : CarbonImmutable::now('Europe/London');
+        $apprentices = Apprentice::orderBy('id')->get();
+        if ($fictionalOnly) {
+            $apprentices = $apprentices->filter(fn (Apprentice $a) => self::isDesignatedFictional($a))->values();
+        }
+        $ids = $apprentices->pluck('id')->all();
+        $batch = self::preloadBatch($ids, $asOf);
+
+        $rule1 = $rule->replicate();
+        $rule1->min_attendance_sessions = 1;
+        $rule3 = $rule->replicate();
+        $rule3->min_attendance_sessions = 3;
+
+        $summary = [
+            'one_session' => ['assessed' => 0, 'not_assessed' => 0, 'review_actions' => 0],
+            'three_sessions' => ['assessed' => 0, 'not_assessed' => 0, 'review_actions' => 0],
+        ];
+        $differences = [];
+
+        foreach ($apprentices as $apprentice) {
+            $pre = $batch[$apprentice->id] ?? null;
+            $res1 = self::evaluate($apprentice, $rule1, $asOf, $pre);
+            $res3 = self::evaluate($apprentice, $rule3, $asOf, $pre);
+
+            foreach (['one_session' => $res1, 'three_sessions' => $res3] as $k => $r) {
+                if ($r['assessed']) {
+                    $summary[$k]['assessed']++;
+                    if ($r['score'] >= $rule->review_threshold) {
+                        $summary[$k]['review_actions']++;
+                    }
+                } else {
+                    $summary[$k]['not_assessed']++;
+                }
+            }
+
+            if ($res1['assessed'] !== $res3['assessed'] || $res1['score'] !== $res3['score']) {
+                $differences[] = [
+                    'reference' => $apprentice->reference,
+                    'sessions' => $res1['inputs_snapshot']['attendance_sessions'] ?? 0,
+                    'one_session_result' => $res1['assessed'] ? $res1['score'].'%' : 'Not yet assessed',
+                    'three_sessions_result' => $res3['assessed'] ? $res3['score'].'%' : 'Not yet assessed',
+                ];
+            }
+        }
+
+        return [
+            'cohort_size' => $apprentices->count(),
+            'fictional_only' => $fictionalOnly,
+            'rule_version' => $rule->version_code,
+            'as_of' => $asOf->toDateString(),
+            'one_session' => $summary['one_session'],
+            'three_sessions' => $summary['three_sessions'],
+            'differences_count' => count($differences),
+            'differences' => array_slice($differences, 0, 25),
         ];
     }
 

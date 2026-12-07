@@ -108,6 +108,28 @@
             @endforeach
         </tbody>
     </table>
+
+    @if($attendanceComparison ?? null)
+    <h3>Minimum attendance evidence comparison: 1 session vs 3 sessions (fictional cohort)</h3>
+    <p class="muted">Fictional cohort: {{ $attendanceComparison['cohort_size'] }} learners · Rule {{ $attendanceComparison['rule_version'] }} · Source date {{ $attendanceComparison['as_of'] }} · Differing outcomes: {{ $attendanceComparison['differences_count'] }}</p>
+    <table>
+        <thead>
+            <tr><th>Metric</th><th>Minimum 1 session</th><th>Minimum 3 sessions</th></tr>
+        </thead>
+        <tbody>
+            <tr><td>Numerical score (assessed)</td><td>{{ $attendanceComparison['one_session']['assessed'] }}</td><td>{{ $attendanceComparison['three_sessions']['assessed'] }}</td></tr>
+            <tr><td>Unassessed (Not yet assessed)</td><td>{{ $attendanceComparison['one_session']['not_assessed'] }}</td><td>{{ $attendanceComparison['three_sessions']['not_assessed'] }}</td></tr>
+            <tr><td>Review actions generated (&ge; {{ $activeRule->review_threshold }}%)</td><td>{{ $attendanceComparison['one_session']['review_actions'] }}</td><td>{{ $attendanceComparison['three_sessions']['review_actions'] }}</td></tr>
+        </tbody>
+    </table>
+    @if(!empty($attendanceComparison['differences']))
+        <ul>
+            @foreach($attendanceComparison['differences'] as $diff)
+                <li>{{ $diff['reference'] }} ({{ $diff['sessions'] }} sessions): 1-session = {{ $diff['one_session_result'] }} vs 3-session = {{ $diff['three_sessions_result'] }}</li>
+            @endforeach
+        </ul>
+    @endif
+    @endif
     @endif
 </section>
 

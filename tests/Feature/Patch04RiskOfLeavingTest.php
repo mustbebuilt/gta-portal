@@ -268,7 +268,7 @@ class Patch04RiskOfLeavingTest extends TestCase
     public function test_rol01c_immediate_employer_loss_im34_creates_urgent_review_without_duplicates(): void
     {
         $admin = $this->admin();
-        $apprentice = Apprentice::factory()->create();
+        $apprentice = Apprentice::factory()->create(['reference' => 'FICT-ROL-02', 'first_name' => 'Fictional', 'last_name' => 'WeeklyCheck']);
 
         // Recording IM34 immediately opens an urgent Retention review even with no score
         SupportRegister71::addMarker($admin, $apprentice, [
@@ -302,7 +302,7 @@ class Patch04RiskOfLeavingTest extends TestCase
             'version' => 0, 'duty' => 'support', 'scope' => 'all', 'reason' => 'Fictional Support role',
         ])->assertRedirect();
 
-        $apprentice = Apprentice::factory()->create();
+        $apprentice = Apprentice::factory()->create(['reference' => 'FICT-ROL-02', 'first_name' => 'Fictional', 'last_name' => 'WeeklyCheck']);
         $this->seedAttendance($apprentice, $admin, 7, 10); // 70% (+25)
         ProgrammeOutcome::create(['apprentice_id' => $apprentice->id, 'context' => ['maths' => 'Yes']]); // +8 => 33%
 
@@ -485,5 +485,43 @@ class Patch04RiskOfLeavingTest extends TestCase
             ->assertDontSee('data-rol-badge', false)
             ->assertSee('Urgent employer loss review')
             ->assertSee('RoL score: Not yet assessed');
+    }
+
+    public function test_patch05_2_fictional_only_weekly_guard_and_min_attendance_1_vs_3_comparison(): void
+    {
+        $admin = $this->admin();
+        $rule = RiskOfLeaving::ensureActiveRuleVersion($admin->id);
+
+        $realLearner = Apprentice::factory()->create(['reference' => 'REAL-900', 'first_name' => 'Real', 'last_name' => 'Learner']);
+        $fictOneSession = Apprentice::factory()->create(['reference' => 'FICT-ATT-01', 'first_name' => 'Fictional', 'last_name' => 'OneSession']);
+        $fictThreeSessions = Apprentice::factory()->create(['reference' => 'FICT-ATT-03', 'first_name' => 'Fictional', 'last_name' => 'ThreeSessions']);
+
+        // 0 of 1 attended -> 0% attendance (< 80% => +25) + FS (+8) => 33% under min=1; under min=3 attendance is missing (+0) + FS (+8) => 8%
+        $this->seedAttendance($fictOneSession, $admin, 0, 1);
+        ProgrammeOutcome::create(['apprentice_id' => $fictOneSession->id, 'context' => ['maths' => 'Yes']]);
+
+        // 0 of 3 attended -> 0% attendance (< 80% => +25) + FS (+8) => 33% under BOTH min=1 and min=3
+        $this->seedAttendance($fictThreeSessions, $admin, 0, 3);
+        ProgrammeOutcome::create(['apprentice_id' => $fictThreeSessions->id, 'context' => ['maths' => 'Yes']]);
+
+        // Scheduled command respects fictional-only guard when production_enabled is false
+        config()->set('rol.production_enabled', false);
+        $this->assertSame(0, Artisan::call('gta:rol-weekly', ['--run-key' => '2026-W50-guard']));
+        $this->assertSame(0, RolScore::where('apprentice_id', $realLearner->id)->count());
+        $this->assertSame(1, RolScore::where('apprentice_id', $fictOneSession->id)->count());
+        $this->assertSame(1, RolScore::where('apprentice_id', $fictThreeSessions->id)->count());
+
+        // Compare 1 recorded session vs 3 recorded sessions on the same fictional cohort
+        $cmp = RiskOfLeaving::compareMinAttendanceEvidence($rule, null, true);
+        $this->assertSame(2, $cmp['cohort_size']);
+        $this->assertSame(2, $cmp['one_session']['review_actions']);
+        $this->assertSame(1, $cmp['three_sessions']['review_actions']);
+        $this->assertSame(1, $cmp['differences_count']);
+        $this->assertSame('FICT-ATT-01', $cmp['differences'][0]['reference']);
+
+        $this->actingAs($admin)->get(route('rol.index', ['compare_version' => $rule->id]))
+            ->assertOk()
+            ->assertSee('Minimum attendance evidence comparison: 1 session vs 3 sessions')
+            ->assertSee('FICT-ATT-01');
     }
 }

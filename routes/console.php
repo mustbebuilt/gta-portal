@@ -696,12 +696,13 @@ Schedule::command('gta:weekly-retention --record --send')
     ->mondays()->at('09:00')->timezone('Europe/London')->withoutOverlapping(30)
     ->when(fn () => config('weekly_retention.scheduled'));
 
-Artisan::command('gta:rol-weekly {--run-key= : Optional run key}', function () {
-    $summary = \App\Support\RiskOfLeaving::runWeekly(null, $this->option('run-key') ?: null);
+Artisan::command('gta:rol-weekly {--run-key= : Optional run key} {--fictional-only : Restrict to designated fictional learners}', function () {
+    $fictionalOnly = (bool) $this->option('fictional-only') || ! config('rol.production_enabled', false);
+    $summary = \App\Support\RiskOfLeaving::runWeekly(null, $this->option('run-key') ?: null, null, null, $fictionalOnly);
     $this->line(json_encode($summary, JSON_THROW_ON_ERROR));
 
     return 0;
-})->purpose('Calculate weekly Risk of Leaving (RoL) scores for active eligible apprentices');
+})->purpose('Calculate weekly Risk of Leaving (RoL) scores (fictional-only until GTA approves production scoring)');
 
 Schedule::command('gta:rol-weekly')
     ->mondays()->at('08:00')->timezone('Europe/London')->withoutOverlapping(30);
