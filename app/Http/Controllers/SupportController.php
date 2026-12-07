@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Models\Apprentice;
+use App\Models\RolReviewAction;
+use App\Models\RolScore;
 use App\Models\SupportConcern;
 use App\Models\SupportMarkerSchedule71;
 use App\Models\SupportSharedAction71;
@@ -17,6 +19,7 @@ use App\Support\LearningAccess as Access;
 use App\Support\MarkerHistory;
 use App\Support\PortalPdf;
 use App\Support\PrivateEvidence;
+use App\Support\RiskOfLeaving;
 use App\Support\SupportAccess;
 use App\Support\SupportFollowup;
 use App\Support\SupportRegister71;
@@ -245,6 +248,20 @@ class SupportController extends Controller
             && $registerArea !== SupportRegisterArea::SUPPORT
             ? AttendanceSupportHandoff::forMeeting($people) : collect();
 
+        $latestRolScores = $registerArea !== SupportRegisterArea::SUPPORT
+            ? RolScore::whereIn('apprentice_id', $ids)
+                ->orderByDesc('calculated_at')->orderByDesc('id')
+                ->get()
+                ->unique('apprentice_id')
+                ->keyBy('apprentice_id')
+            : collect();
+        $openRolActions = $registerArea !== SupportRegisterArea::SUPPORT
+            ? RolReviewAction::whereIn('apprentice_id', $ids)
+                ->where('status', RolReviewAction::STATUS_OPEN)
+                ->get()
+                ->keyBy('apprentice_id')
+            : collect();
+
         $matchesArea = function (?string $code, ?string $recordedArea) use ($registerArea): bool {
             if ($registerArea === null) {
                 return true;
@@ -253,7 +270,7 @@ class SupportController extends Controller
             return SupportRegisterArea::forCode($code, $recordedArea) === $registerArea;
         };
 
-        $rows = $people->sortBy([['last_name','asc'], ['first_name','asc'], ['id','asc']])->map(function ($person) use ($concerns, $concernsById, $markers, $schedules, $shared, $plans, $by, $today, $markerChoice, $attendanceWarnings, $registerArea, $matchesArea) {
+        $rows = $people->sortBy([['last_name','asc'], ['first_name','asc'], ['id','asc']])->map(function ($person) use ($concerns, $concernsById, $markers, $schedules, $shared, $plans, $by, $today, $markerChoice, $attendanceWarnings, $registerArea, $matchesArea, $latestRolScores, $openRolActions) {
             $allCases = $concerns->get($person->id, collect());
             $cases = $registerArea === null
                 ? $allCases
@@ -327,13 +344,15 @@ class SupportController extends Controller
             }
 
             $warning = $attendanceWarnings->get($person->id);
-            $hasActiveInArea = $open->isNotEmpty() || $unlinked->isNotEmpty() || $warning !== null;
+            $rolScore = $registerArea !== SupportRegisterArea::SUPPORT ? $latestRolScores->get($person->id) : null;
+            $rolAction = ($registerArea !== SupportRegisterArea::SUPPORT && $markerChoice === null) ? $openRolActions->get($person->id) : null;
+            $hasActiveInArea = $open->isNotEmpty() || $unlinked->isNotEmpty() || $warning !== null || $rolAction !== null;
 
-            return ['person' => $person, 'attendance_warning' => $warning, 'open' => $open, 'closed' => $closed, 'codes' => $codes, 'closed_codes' => $closedCodes, 'due' => $due, 'unlinked' => $unlinked,
+            return ['person' => $person, 'attendance_warning' => $warning, 'rol_score' => $rolScore, 'rol_action' => $rolAction, 'open' => $open, 'closed' => $closed, 'codes' => $codes, 'closed_codes' => $closedCodes, 'due' => $due, 'unlinked' => $unlinked,
                 'next_action' => $actions->sortBy(fn ($action) => $action['due'] ?? '9999-12-31')->first(),
-                'needs_review' => $due->isNotEmpty() || $unlinked->isNotEmpty() || $warning !== null, 'overdue' => $overdue,
+                'needs_review' => $due->isNotEmpty() || $unlinked->isNotEmpty() || $warning !== null || $rolAction !== null, 'overdue' => $overdue,
                 'first_review' => $first->isNotEmpty(), 'oldest_review' => $oldest,
-                'has_markers' => $reviewable->isNotEmpty() || $unlinked->isNotEmpty() || $warning !== null,
+                'has_markers' => $reviewable->isNotEmpty() || $unlinked->isNotEmpty() || $warning !== null || $rolAction !== null,
                 'has_active_in_area' => $hasActiveInArea,
                 'has_closed' => $closed->isNotEmpty()];
         })->when(isset($filters['marker']), fn ($rows) => $rows->filter(fn ($row) => $row['codes']->contains($filters['marker']) || $row['closed_codes']->contains($filters['marker'])));
@@ -368,7 +387,10 @@ class SupportController extends Controller
             default => $activeRows,
         };
         $meetingRows = $rows->where('has_markers', true)->sortBy(fn ($row) => [
+            ($row['rol_action']?->priority === RolReviewAction::PRIORITY_URGENT) ? 0
+                : (($row['rol_action']?->priority === RolReviewAction::PRIORITY_HIGH) ? 1 : 2),
             $row['overdue'] ? 0 : ($row['first_review'] ? 1 : ($row['needs_review'] ? 2 : 3)),
+            -($row['rol_score']?->score ?? -1),
             $row['oldest_review'] ?? '9999-12-31', $row['person']->last_name, $row['person']->first_name, $row['person']->id,
         ])->values();
         if (in_array($view, ['overdue-actions', 'closed'], true)) {
@@ -456,6 +478,9 @@ class SupportController extends Controller
             }
             MarkerHistory::record($profile->id,$request->user()->id,'register_marker',$before);
             $this->audit($request,$profile->id,$marker->id,'register_marker_added');
+            if ($marker->code === 'IM34') {
+                RiskOfLeaving::triggerImmediateEmployerLoss($profile, $marker, $request->user());
+            }
 
             return $marker->id;
         });
@@ -652,12 +677,20 @@ class SupportController extends Controller
         $unassignedIm40Concerns = $team
             ? $allConcerns->filter(fn (SupportConcern $c) => $c->status !== 'Closed' && SupportRegisterArea::isHistoricalUnassignedIm40($c->code, $c->register_area ?? $allSchedules->get($c->id)?->register_area))->values()
             : collect();
+        $rolHistory = ($canRetention && $registerArea !== SupportRegisterArea::SUPPORT)
+            ? RolScore::where('apprentice_id', $apprentice->id)->orderByDesc('calculated_at')->orderByDesc('id')->limit(15)->get()
+            : collect();
+        $rolActions = ($canRetention && $registerArea !== SupportRegisterArea::SUPPORT)
+            ? RolReviewAction::with('closedByUser:id,name')->where('apprentice_id', $apprentice->id)->orderByRaw("CASE WHEN status = 'open' THEN 0 ELSE 1 END")->orderByDesc('opened_at')->get()
+            : collect();
 
         return [
             'apprentice' => $apprentice,
             'registerArea' => $registerArea,
             'canSupport' => $canSupport,
             'canRetention' => $canRetention,
+            'rolHistory' => $rolHistory,
+            'rolActions' => $rolActions,
             'registerCodes' => SupportRegisterArea::codesForArea($registerArea, $this->codes()),
             'supportMarkerOptions' => collect(SupportRegisterArea::codesForArea(SupportRegisterArea::SUPPORT, $this->codes()))
                 ->except(['IM18', 'IM19', 'IM27', 'IM28', 'IM32', 'IM33'])
@@ -733,6 +766,9 @@ class SupportController extends Controller
             $profile->version++;
             $profile->save();
             $this->audit($r, $c->apprentice_id, $c->id, 'acknowledged_classified');
+            if ($c->code === 'IM34') {
+                RiskOfLeaving::triggerImmediateEmployerLoss($profile, $c, $r->user());
+            }
         });
 
         return back()->with('status', 'Concern acknowledged, coded and assigned.');

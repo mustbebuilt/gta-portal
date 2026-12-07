@@ -696,6 +696,16 @@ Schedule::command('gta:weekly-retention --record --send')
     ->mondays()->at('09:00')->timezone('Europe/London')->withoutOverlapping(30)
     ->when(fn () => config('weekly_retention.scheduled'));
 
+Artisan::command('gta:rol-weekly {--run-key= : Optional run key}', function () {
+    $summary = \App\Support\RiskOfLeaving::runWeekly(null, $this->option('run-key') ?: null);
+    $this->line(json_encode($summary, JSON_THROW_ON_ERROR));
+
+    return 0;
+})->purpose('Calculate weekly Risk of Leaving (RoL) scores for active eligible apprentices');
+
+Schedule::command('gta:rol-weekly')
+    ->mondays()->at('08:00')->timezone('Europe/London')->withoutOverlapping(30);
+
 require __DIR__.'/setup68-console.php';
 
 require __DIR__.'/pack82-console.php';

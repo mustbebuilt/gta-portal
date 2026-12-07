@@ -528,6 +528,11 @@ Route::middleware(['auth', ActiveAccount::class, RequireSecondFactor::class, Req
     Route::post('/concerns/{concern}/assign-register', [\App\Http\Controllers\SupportReferralController::class, 'assignIm40Register'])->name('support.assign-register');
     Route::post('/apprentices/{apprentice}/support-referrals', [\App\Http\Controllers\SupportReferralController::class, 'store'])->name('support.referrals.store');
     Route::post('/support-referrals/{referral}/review', [\App\Http\Controllers\SupportReferralController::class, 'review'])->name('support.referrals.review');
+    Route::get('/retention/risk-of-leaving', [\App\Http\Controllers\RolController::class, 'index'])->name('rol.index');
+    Route::post('/retention/risk-of-leaving/run', [\App\Http\Controllers\RolController::class, 'run'])->name('rol.run');
+    Route::post('/retention/risk-of-leaving/versions', [\App\Http\Controllers\RolController::class, 'storeVersion'])->name('rol.versions.store');
+    Route::post('/retention/risk-of-leaving/versions/{version}/activate', [\App\Http\Controllers\RolController::class, 'activateVersion'])->name('rol.versions.activate');
+    Route::post('/retention/risk-of-leaving/actions/{action}/close', [\App\Http\Controllers\RolController::class, 'closeAction'])->name('rol.actions.close');
     Route::post('/apprentices/{apprentice}/instructions', [SupportController::class, 'instruction'])->name('support.instruction');
     Route::get('/apprentices/{apprentice}/instructions', [SupportController::class, 'instructions'])->name('support.instructions');
     Route::post('/instructions/{instruction}/amend', [SupportController::class, 'amendInstruction'])->name('support.instruction.amend');

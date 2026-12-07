@@ -13,7 +13,9 @@
     <div class="toolbar">
         @if($canSupport ?? true)<a class="button" href="{{ route('support.worklist', ['register' => 'support', 'view' => $view]) }}" @if(($registerArea ?? null) === 'support') aria-current="page" @endif>Support Register</a>@endif
         @if($canRetention ?? true)<a class="button" href="{{ route('support.worklist', ['register' => 'retention', 'view' => $view]) }}" @if(($registerArea ?? null) === 'retention') aria-current="page" @endif>Retention Register</a>@endif
+        @if($canRetention ?? true)<a href="{{ route('rol.index') }}">Risk of Leaving (RoL)</a>@endif
         @if($canRetention ?? true)<a href="{{ route('weekly-retention.index') }}">Weekly early warnings</a>@endif
+        @if($canRetention ?? true)<a href="{{ route('rol.index') }}">Risk of Leaving rules &amp; comparison</a>@endif
         @if($canSupport ?? true)<a href="{{ route('support.report', \Illuminate\Support\Arr::only($meetingFilters, ['group', 'tutor', 'by'])) }}">Support and Retention report</a>@endif
     </div>
 </header>
@@ -238,6 +240,42 @@
                 </div>
                 @if($row['attendance_warning'])
                     <p class="muted">Two consecutive missed training sessions</p>
+                @endif
+                @if(($registerArea ?? null) === 'retention')
+                    @php($rol = $row['rol_score'] ?? null)
+                    @php($rolAct = $row['rol_action'] ?? null)
+                    <p>
+                        <strong>RoL score: {{ $rol ? $rol->displayLabel() : 'Not yet assessed' }}</strong>
+                        @if($rol)<small class="muted">({{ $rol->rule_version_code }})</small>@endif
+                        @if($rolAct)
+                            <span class="status {{ $rolAct->priority === 'urgent' || $rolAct->priority === 'high' ? 'red' : 'neutral' }}">
+                                {{ $rolAct->priority === 'urgent' ? 'Urgent employer loss review' : ($rolAct->priority === 'high' ? 'Priority RoL review' : 'Automatic RoL review') }}
+                            </span>
+                        @endif
+                    </p>
+                    @if($rol && !empty($rol->reasons))
+                        <p class="muted">{{ implode(' · ', array_slice($rol->reasons, 0, 3)) }}</p>
+                    @elseif($rol && !$rol->assessed && !empty($rol->missing_inputs))
+                        <p class="muted">Missing evidence: {{ implode('; ', array_values($rol->missing_inputs)) }}</p>
+                    @endif
+                @endif
+                @if(($registerArea ?? null) === 'retention')
+                    @php($rol = $row['rol_score'] ?? null)
+                    @php($rolAct = $row['rol_action'] ?? null)
+                    <p class="rol-summary">
+                        <strong>RoL score: {{ $rol ? $rol->displayLabel() : 'Not yet assessed' }}</strong>
+                        @if($rol && $rol->rule_version_code)<small class="muted">({{ $rol->rule_version_code }})</small>@endif
+                        @if($rolAct)
+                            <span class="status {{ $rolAct->priority === 'urgent' || $rolAct->priority === 'high' ? 'red' : 'neutral' }}">
+                                {{ $rolAct->priority === 'urgent' ? 'Urgent employer loss review' : ($rolAct->priority === 'high' ? 'Priority RoL review' : 'RoL review open') }}
+                            </span>
+                        @endif
+                    </p>
+                    @if($rol && !empty($rol->reasons))
+                        <p class="muted">{{ implode(' · ', $rol->reasons) }}</p>
+                    @elseif($rol && !$rol->assessed && !empty($rol->missing_inputs))
+                        <p class="muted">Missing: {{ implode('; ', $rol->missing_inputs) }}</p>
+                    @endif
                 @endif
                 @if($view === 'closed')
                     <span class="register-status is-positive">Closed case</span>

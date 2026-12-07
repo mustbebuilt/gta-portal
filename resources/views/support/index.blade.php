@@ -65,7 +65,7 @@
 @include('support.marker-reviews', ['headingInTile' => true])
 @if(!$isRetention)
 <section class="panel" id="support-markers"><h2>Inclusion markers</h2><a class="button" href="{{ route('surveys.index',$apprentice) }}">Wellbeing survey follow-up</a>@if(array_diff($markers,['IM18','IM19','IM27','IM28','IM32','IM33']))<p><strong>Apprentice Support Plan required.</strong> A selected marker is not an approved plan.</p>@else<p>No marker currently requires a support plan.</p>@endif
-@if($lead)<details><summary>Add or change markers (select all that apply)</summary><form method="post" action="{{ route('support.markers',$apprentice) }}">@csrf<input type="hidden" name="version" value="{{ $apprentice->version }}">@foreach(['Learning difficulty or disability'=>range(1,19),'Circumstances'=>range(20,28),'Provision and funding'=>range(29,33),'Retention'=>range(34,40)] as $group=>$numbers)<details><summary>{{ $group }}</summary>@foreach($numbers as $number)@php($code='IM'.$number)<label class="check"><input type="checkbox" name="codes[]" value="{{ $code }}" @checked(in_array($code,$markers,true))>{{ $code }} · {{ $codes[$code] }}</label>@endforeach</details>@endforeach<label for="markers-im40-area">IM40 (Other) register (required if IM40 is selected)</label><select id="markers-im40-area" name="register_area"><option value="">Choose register (required for IM40)</option><option value="support" @selected(old('register_area') === 'support')>Support Register</option><option value="retention" @selected(old('register_area') === 'retention')>Retention Register</option></select><label class="check"><input type="checkbox" name="confirmed" value="1" required>I checked these selections. Prefer not to say and Not provided do not, by themselves, trigger an ASP.</label><label for="marker-reason">Reason or source for marker changes (optional)</label><textarea id="marker-reason" name="marker_reason" maxlength="2000">{{ old('marker_reason') }}</textarea><button>Save markers</button></form></details>@endif</section>
+@if($lead)<details><summary>Add or change markers (select all that apply)</summary><form method="post" action="{{ route('support.markers',$apprentice) }}">@csrf<input type="hidden" name="version" value="{{ $apprentice->version }}">@foreach(['Learning difficulty or disability'=>range(1,19),'Circumstances'=>range(20,28),'Provision and funding'=>range(29,33),'Retention'=>range(34,40)] as $group=>$numbers)<details><summary>{{ $group }}</summary>@foreach($numbers as $number)@php $code = 'IM'.$number; @endphp<label class="check"><input type="checkbox" name="codes[]" value="{{ $code }}" @checked(in_array($code,$markers,true))>{{ $code }} · {{ $codes[$code] }}</label>@endforeach</details>@endforeach<label for="markers-im40-area">IM40 (Other) register (required if IM40 is selected)</label><select id="markers-im40-area" name="register_area"><option value="">Choose register (required for IM40)</option><option value="support" @selected(old('register_area') === 'support')>Support Register</option><option value="retention" @selected(old('register_area') === 'retention')>Retention Register</option></select><label class="check"><input type="checkbox" name="confirmed" value="1" required>I checked these selections. Prefer not to say and Not provided do not, by themselves, trigger an ASP.</label><label for="marker-reason">Reason or source for marker changes (optional)</label><textarea id="marker-reason" name="marker_reason" maxlength="2000">{{ old('marker_reason') }}</textarea><button>Save markers</button></form></details>@endif</section>
 <details class="panel"><summary>Marker change history</summary><p>Recorded portal changes only.</p>@forelse($markerHistory as $event)<article class="work-row"><div><h3>{{ $event->created_at }} · {{ str_replace('_',' ',$event->source) }}</h3><p>Before: {{ implode(', ',json_decode($event->before_codes,true))?:'None recorded' }}</p><p>After: {{ implode(', ',json_decode($event->after_codes,true))?:'None recorded' }}</p>@if($event->reason)<p>{{ $event->reason }}</p>@endif<p>Staff account {{ $event->actor_id }}</p></div></article>@empty<p>No marker changes recorded in this history.</p>@endforelse</details>
 <details id="support-concerns" data-reveal-on-link @if(old('initial_note') !== null || $errors->has('initial_note')) open @endif>
 <summary>Concerns and teaching instructions</summary>
@@ -109,6 +109,72 @@
 </details>
 
 @if($isRetention)
+@php
+    $latestRol = ($rolHistory ?? collect())->first();
+    $openRolAction = ($rolActions ?? collect())->firstWhere('status', 'open');
+@endphp
+<section class="panel" id="rol-score-panel">
+    <header class="page-heading">
+        <div>
+            <h2>Risk of Leaving (RoL) score</h2>
+            <p class="muted">Weekly score calculated from Retention Insights signals. Safeguarding and private Support notes are excluded.</p>
+        </div>
+        <a class="button" href="{{ route('rol.index') }}">RoL rules &amp; comparison</a>
+    </header>
+    <p><strong>RoL score: {{ $latestRol ? $latestRol->displayLabel() : 'Not yet assessed' }}</strong>
+        @if($latestRol)
+            · Rule version {{ $latestRol->rule_version_code }} · Calculated {{ $latestRol->calculated_at?->timezone('Europe/London')->format('j M Y H:i') }} UK
+        @endif
+    </p>
+    @if($latestRol && !empty($latestRol->reasons))
+        <ul>
+            @foreach($latestRol->reasons as $reason)
+                <li>{{ $reason }}</li>
+            @endforeach
+        </ul>
+    @elseif($latestRol && $latestRol->assessed)
+        <p class="muted">Sufficient evidence recorded; none of the scored risk factors currently apply.</p>
+    @elseif($latestRol && !empty($latestRol->missing_inputs))
+        <p class="muted">Not yet assessed — missing inputs: {{ implode('; ', $latestRol->missing_inputs) }}</p>
+    @endif
+
+    @if($openRolAction)
+        <div class="support-item" id="rol-open-action">
+            <p><strong>Open automatic Retention review</strong> · Priority: {{ ucfirst($openRolAction->priority) }}</p>
+            <p>{{ $openRolAction->trigger_reason }}</p>
+            <p class="muted">Opened {{ $openRolAction->opened_at?->timezone('Europe/London')->format('j M Y H:i') }} UK</p>
+            <details>
+                <summary>Close automatic Retention review</summary>
+                <form method="post" action="{{ route('rol.actions.close', $openRolAction) }}">
+                    @csrf
+                    <input type="hidden" name="version" value="{{ $openRolAction->version }}">
+                    <label>Review outcome and closure note
+                        <textarea name="closure_note" required maxlength="2000"></textarea>
+                    </label>
+                    <button class="primary">Close review action</button>
+                </form>
+            </details>
+        </div>
+    @endif
+
+    @if(($rolHistory ?? collect())->isNotEmpty())
+        <details>
+            <summary>RoL score history ({{ $rolHistory->count() }})</summary>
+            @foreach($rolHistory as $snap)
+                <article class="work-row">
+                    <div>
+                        <strong>{{ $snap->calculated_at?->timezone('Europe/London')->format('j M Y H:i') }} UK · {{ $snap->displayLabel() }}</strong>
+                        <p class="muted">Version {{ $snap->rule_version_code }} · Period {{ $snap->source_period_start?->format('Y-m-d') }} to {{ $snap->source_period_end?->format('Y-m-d') }}</p>
+                        @if(!empty($snap->reasons))
+                            <p>{{ implode(' · ', $snap->reasons) }}</p>
+                        @endif
+                    </div>
+                </article>
+            @endforeach
+        </details>
+    @endif
+</section>
+
 <section class="panel" id="request-support">
     <h2>Request support</h2>
     <p class="muted">Refer this apprentice to the Support Register team for review. Support Plan details, case notes, and safeguarding information remain restricted to authorised Support staff.</p>

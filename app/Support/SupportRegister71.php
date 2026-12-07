@@ -163,6 +163,10 @@ final class SupportRegister71
                 MarkerHistory::record($locked->id, $actor->id, 'register_marker', $beforeMarkers);
             }
 
+            if ($code === 'IM34') {
+                RiskOfLeaving::triggerImmediateEmployerLoss($locked, $concern, $actor);
+            }
+
             return $schedule;
         });
     }
@@ -223,6 +227,15 @@ final class SupportRegister71
                     $concern->next_review = $nextDue;
                     $concern->version++;
                     $concern->save();
+
+                    \App\Models\RolReviewAction::where('support_concern_id', $concern->id)
+                        ->where('status', \App\Models\RolReviewAction::STATUS_OPEN)
+                        ->update([
+                            'status' => \App\Models\RolReviewAction::STATUS_CLOSED,
+                            'closed_at' => now(),
+                            'closed_by' => $actor->id,
+                            'closure_note' => 'Satisfied by formal marker review on '.$reviewDate,
+                        ]);
                 }
             } elseif ($kind === 'discussion_only') {
                 // Discussion alone never moves last_formal_review_date or next_due_date.
@@ -270,6 +283,15 @@ final class SupportRegister71
                     $concern->closed_at = now();
                     $concern->version++;
                     $concern->save();
+
+                    \App\Models\RolReviewAction::where('support_concern_id', $concern->id)
+                        ->where('status', \App\Models\RolReviewAction::STATUS_OPEN)
+                        ->update([
+                            'status' => \App\Models\RolReviewAction::STATUS_CLOSED,
+                            'closed_at' => now(),
+                            'closed_by' => $actor->id,
+                            'closure_note' => 'Closed alongside marker episode: '.$note,
+                        ]);
                 }
                 $history[] = [
                     'event' => 'marker_closed',
