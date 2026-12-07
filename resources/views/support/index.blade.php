@@ -3,11 +3,12 @@
     $isRetention = ($registerArea ?? null) === 'retention';
     $areaLabel = \App\Support\SupportRegisterArea::label($registerArea ?? null);
     $planLabel = \App\Support\SupportRegisterArea::planLabel($registerArea ?? null);
+    $headerRol = $isRetention ? ($rolHistory ?? collect())->first() : null;
 @endphp
 @section('title', $isRetention ? 'Apprentice retention record' : 'Apprentice support record')
 @section('content')
 <header class="page-heading">
-    <div><p class="eyebrow">{{ $areaLabel }}</p><h1>{{ $apprentice->first_name }} {{ $apprentice->last_name }}</h1>
+    <div><p class="eyebrow">{{ $areaLabel }}</p><h1 class="rol-name-line"><span>{{ $apprentice->first_name }} {{ $apprentice->last_name }}</span>@if($headerRol && $headerRol->assessed && ($headerRol->score ?? 0) >= 30)<span class="rol-badge" data-rol-badge="{{ $headerRol->score }}" aria-label="Risk of Leaving score {{ $headerRol->score }}%">RoL {{ $headerRol->score }}%</span>@endif</h1>
     <p>{{ $apprentice->groupLabel() ?? 'Group not assigned' }} · {{ $apprentice->reference }}</p></div>
     <div class="toolbar">
         @if($team)

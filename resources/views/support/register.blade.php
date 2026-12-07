@@ -232,8 +232,18 @@
         @php($action = $row['next_action'])
         @php($displayCodes = $view === 'closed' ? ($row['closed_codes'] ?? collect()) : $row['codes'])
         @php($recordParams = $registerArea ? [$person, 'register' => $registerArea] : [$person])
+        @php($rol = ($registerArea ?? null) === 'retention' ? ($row['rol_score'] ?? null) : null)
+        @php($rolAct = ($registerArea ?? null) === 'retention' ? ($row['rol_action'] ?? null) : null)
         <article class="register-row">
-            <div><h2>{{ $person->first_name }} {{ $person->last_name }}</h2><p class="muted">{{ $person->groupLabel() ?? 'Group not assigned' }}</p></div>
+            <div>
+                <h2 class="rol-name-line">
+                    <span>{{ $person->first_name }} {{ $person->last_name }}</span>
+                    @if($rol && $rol->assessed && ($rol->score ?? 0) >= 30)
+                        <span class="rol-badge" data-rol-badge="{{ $rol->score }}" aria-label="Risk of Leaving score {{ $rol->score }}%">RoL {{ $rol->score }}%</span>
+                    @endif
+                </h2>
+                <p class="muted">{{ $person->reference }} · {{ $person->groupLabel() ?? 'Group not assigned' }}</p>
+            </div>
             <div>
                 <div class="register-badges">
                     @foreach($displayCodes as $code)<span class="register-marker" title="{{ $codes[$code] ?? $code }}" aria-label="{{ $code }} {{ $codes[$code] ?? '' }}">{{ $code }} · {{ $codes[$code] ?? 'Marker' }}</span>@endforeach
@@ -242,11 +252,9 @@
                     <p class="muted">Two consecutive missed training sessions</p>
                 @endif
                 @if(($registerArea ?? null) === 'retention')
-                    @php($rol = $row['rol_score'] ?? null)
-                    @php($rolAct = $row['rol_action'] ?? null)
-                    <p>
+                    <p class="rol-summary">
                         <strong>RoL score: {{ $rol ? $rol->displayLabel() : 'Not yet assessed' }}</strong>
-                        @if($rol)<small class="muted">({{ $rol->rule_version_code }})</small>@endif
+                        @if($rol && $rol->rule_version_code)<small class="muted">({{ $rol->rule_version_code }})</small>@endif
                         @if($rolAct)
                             <span class="status {{ $rolAct->priority === 'urgent' || $rolAct->priority === 'high' ? 'red' : 'neutral' }}">
                                 {{ $rolAct->priority === 'urgent' ? 'Urgent employer loss review' : ($rolAct->priority === 'high' ? 'Priority RoL review' : 'Automatic RoL review') }}
@@ -257,24 +265,6 @@
                         <p class="muted">{{ implode(' · ', array_slice($rol->reasons, 0, 3)) }}</p>
                     @elseif($rol && !$rol->assessed && !empty($rol->missing_inputs))
                         <p class="muted">Missing evidence: {{ implode('; ', array_values($rol->missing_inputs)) }}</p>
-                    @endif
-                @endif
-                @if(($registerArea ?? null) === 'retention')
-                    @php($rol = $row['rol_score'] ?? null)
-                    @php($rolAct = $row['rol_action'] ?? null)
-                    <p class="rol-summary">
-                        <strong>RoL score: {{ $rol ? $rol->displayLabel() : 'Not yet assessed' }}</strong>
-                        @if($rol && $rol->rule_version_code)<small class="muted">({{ $rol->rule_version_code }})</small>@endif
-                        @if($rolAct)
-                            <span class="status {{ $rolAct->priority === 'urgent' || $rolAct->priority === 'high' ? 'red' : 'neutral' }}">
-                                {{ $rolAct->priority === 'urgent' ? 'Urgent employer loss review' : ($rolAct->priority === 'high' ? 'Priority RoL review' : 'RoL review open') }}
-                            </span>
-                        @endif
-                    </p>
-                    @if($rol && !empty($rol->reasons))
-                        <p class="muted">{{ implode(' · ', $rol->reasons) }}</p>
-                    @elseif($rol && !$rol->assessed && !empty($rol->missing_inputs))
-                        <p class="muted">Missing: {{ implode('; ', $rol->missing_inputs) }}</p>
                     @endif
                 @endif
                 @if($view === 'closed')

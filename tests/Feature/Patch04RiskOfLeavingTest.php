@@ -381,4 +381,109 @@ class Patch04RiskOfLeavingTest extends TestCase
             ->assertSee('Doncaster')
             ->assertSee('v1.1-draft');
     }
+
+    public function test_patch04_1_rol_badge_placement_threshold_consistency_and_access(): void
+    {
+        $admin = $this->admin();
+        $rule = RiskOfLeaving::ensureActiveRuleVersion($admin->id);
+        $tutorOnly = User::factory()->create(['role' => 'tutor', 'active' => true]);
+        $supportOnly = User::factory()->create(['role' => 'staff', 'active' => true]);
+        $this->actingAs($admin)->post(route('support.permissions.save', $supportOnly), [
+            'version' => 0, 'duty' => 'support', 'scope' => 'all', 'reason' => 'Fictional Support-only role',
+        ])->assertRedirect();
+
+        $apprentice = Apprentice::factory()->create(['first_name' => 'Freya', 'last_name' => 'Croft', 'tutor_id' => $tutorOnly->id]);
+        SupportRegister71::addMarker($admin, $apprentice, ['code' => 'IM36', 'interval_key' => 'monthly', 'owner_id' => $admin->id]);
+
+        // 1. Not yet assessed -> no red badge, details show Not yet assessed
+        $this->actingAs($admin)->get(route('support.worklist', ['register' => 'retention', 'view' => 'all']))
+            ->assertOk()
+            ->assertDontSee('data-rol-badge', false)
+            ->assertSee('RoL score: Not yet assessed');
+        $this->actingAs($admin)->get(route('apprentices.show', $apprentice))
+            ->assertOk()
+            ->assertDontSee('data-rol-badge', false)
+            ->assertSee('RoL score: Not yet assessed');
+
+        // 2. Score at 29% -> no red badge, details show 29%
+        RolScore::create([
+            'apprentice_id' => $apprentice->id,
+            'rule_version_id' => $rule->id,
+            'rule_version_code' => $rule->version_code,
+            'calculated_at' => now()->subMinute(),
+            'source_period_start' => today()->subMonth()->toDateString(),
+            'source_period_end' => today()->toDateString(),
+            'run_key' => 'badge-29',
+            'trigger_source' => 'manual_run',
+            'assessed' => true,
+            'score' => 29,
+            'band' => RolScore::BAND_LOW,
+            'points_by_factor' => ['attendance' => 25, 'tutor_history' => 4],
+            'reasons' => ['Attendance below 80% (+25)', '3 distinct tutors (+4)'],
+            'missing_inputs' => [],
+            'inputs_snapshot' => [],
+        ]);
+        $this->actingAs($admin)->get(route('support.worklist', ['register' => 'retention', 'view' => 'all']))
+            ->assertOk()
+            ->assertDontSee('data-rol-badge', false)
+            ->assertSee('RoL score: 29%');
+        $this->actingAs($admin)->get(route('apprentices.show', $apprentice))
+            ->assertOk()
+            ->assertDontSee('data-rol-badge', false)
+            ->assertSee('RoL score: 29%');
+
+        // 3. Score changes to 30% -> compact red badge "RoL 30%" appears on both Retention Register card and profile header
+        RolScore::create([
+            'apprentice_id' => $apprentice->id,
+            'rule_version_id' => $rule->id,
+            'rule_version_code' => $rule->version_code,
+            'calculated_at' => now(),
+            'source_period_start' => today()->subMonth()->toDateString(),
+            'source_period_end' => today()->toDateString(),
+            'run_key' => 'badge-30',
+            'trigger_source' => 'manual_run',
+            'assessed' => true,
+            'score' => 30,
+            'band' => RolScore::BAND_REVIEW,
+            'points_by_factor' => ['attendance' => 25, 'employer_history' => 5],
+            'reasons' => ['Attendance below 80% (+25)', '3 distinct employers (+5)'],
+            'missing_inputs' => [],
+            'inputs_snapshot' => [],
+        ]);
+        $concernsBefore = SupportConcern::where('apprentice_id', $apprentice->id)->count();
+        $actionsBefore = RolReviewAction::where('apprentice_id', $apprentice->id)->count();
+
+        $this->actingAs($admin)->get(route('support.worklist', ['register' => 'retention', 'view' => 'all']))
+            ->assertOk()
+            ->assertSee('data-rol-badge="30"', false)
+            ->assertSee('RoL 30%');
+        $this->actingAs($admin)->get(route('apprentices.show', $apprentice))
+            ->assertOk()
+            ->assertSee('data-rol-badge="30"', false)
+            ->assertSee('RoL 30%');
+        $this->actingAs($admin)->get(route('support.index', [$apprentice, 'register' => 'retention']))
+            ->assertOk()
+            ->assertSee('data-rol-badge="30"', false)
+            ->assertSee('RoL 30%');
+
+        // Rendering the badge never creates IM markers or extra review actions
+        $this->assertSame($concernsBefore, SupportConcern::where('apprentice_id', $apprentice->id)->count());
+        $this->assertSame($actionsBefore, RolReviewAction::where('apprentice_id', $apprentice->id)->count());
+
+        // 4. Unauthorised roles (tutor-only, Support-only) see NEITHER the badge NOR RoL details on the apprentice profile
+        $this->actingAs($tutorOnly)->get(route('apprentices.show', $apprentice))
+            ->assertOk()
+            ->assertDontSee('data-rol-badge', false)
+            ->assertDontSee('RoL 30%')
+            ->assertDontSee('data-rol-profile-details', false);
+
+        // 5. Urgent employer-loss alert still displays for authorised Retention staff even when score is Not yet assessed
+        $unassessedLoss = Apprentice::factory()->create(['first_name' => 'Sam', 'last_name' => 'LossAlert']);
+        SupportRegister71::addMarker($admin, $unassessedLoss, ['code' => 'IM34', 'interval_key' => 'weekly', 'owner_id' => $admin->id]);
+        $this->actingAs($admin)->get(route('apprentices.show', $unassessedLoss))
+            ->assertOk()
+            ->assertDontSee('data-rol-badge', false)
+            ->assertSee('Urgent employer loss review')
+            ->assertSee('RoL score: Not yet assessed');
+    }
 }

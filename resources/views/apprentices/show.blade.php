@@ -3,10 +3,24 @@
 @section('content')
 <header class="page-heading">
     <div>
+        <h1 class="rol-name-line">
+            <span>{{ $apprentice->first_name }} {{ $apprentice->last_name }}</span>
+            @if(($canRetention ?? false) && ($rolScore?->assessed) && ($rolScore->score ?? 0) >= 30)
+                <span class="rol-badge" data-rol-badge="{{ $rolScore->score }}" aria-label="Risk of Leaving score {{ $rolScore->score }}%">RoL {{ $rolScore->score }}%</span>
+            @endif
+        </h1>
         <p class="eyebrow">{{ $apprentice->reference }}</p>
-        <h1>{{ $apprentice->first_name }} {{ $apprentice->last_name }}</h1>
         <p>{{ $apprentice->programmeLabel() ?? 'Programme not recorded' }} · {{ $apprentice->groupLabel() ?? 'Group not assigned' }}</p>
         <p class="muted">{{ $apprentice->employerLabel() ?? 'Employer not recorded' }} · Main tutor {{ $apprentice->tutor?->name ?? 'not assigned' }}</p>
+        @if($canRetention ?? false)
+            <p class="muted" data-rol-profile-details>
+                <strong>RoL score: {{ $rolScore ? $rolScore->displayLabel() : 'Not yet assessed' }}</strong>
+                @if($rolScore?->calculated_at) · Calculated {{ $rolScore->calculated_at->timezone('Europe/London')->format('j M Y H:i') }} UK @endif
+                @if($rolScore && !empty($rolScore->reasons)) · {{ implode(' · ', array_slice($rolScore->reasons, 0, 3)) }} @endif
+                @if(($rolAction?->priority ?? null) === 'urgent') · <span class="status red">Urgent employer loss review</span> @endif
+                · <a href="{{ route('support.index', [$apprentice, 'register' => 'retention']) }}">Retention record</a>
+            </p>
+        @endif
     </div>
     @if($workUrl = \App\Support\Workday83::returnUrl(request()))
         <a class="button" href="{{ $workUrl }}">{{ auth()->user()->role === 'apprentice' ? 'Back to your next steps' : 'Back to Work today' }}</a>

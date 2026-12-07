@@ -116,6 +116,14 @@ class ApprenticeController extends Controller
         $coverage = $trainingAccess
             ? \App\Support\RegisterTraining::coverage($apprentice, $receipts, $approvedPlan)
             : [];
+        $canRetention = \App\Support\SupportAccess::hasRetention($request->user(), $apprentice);
+        $rolScore = $canRetention
+            ? \App\Models\RolScore::where('apprentice_id', $apprentice->id)->orderByDesc('calculated_at')->orderByDesc('id')->first()
+            : null;
+        $rolAction = $canRetention
+            ? \App\Models\RolReviewAction::where('apprentice_id', $apprentice->id)->where('status', \App\Models\RolReviewAction::STATUS_OPEN)->first()
+            : null;
+
         return view('apprentices.show', [
             'overview83' => \App\Support\Workday83::apprentice($request->user(), $apprentice, $approvedPlan),
             'listUrl' => route('apprentices.index', $listOrigin['list'] ?? []),
@@ -126,6 +134,9 @@ class ApprenticeController extends Controller
             'apprentice' => $apprentice->load(['tutor', 'programmeRecord', 'employerRecord', 'groupRecord', 'mentor', 'careersAdviser', 'mathsTutor', 'englishTutor']),
             'developmentMonth' => $monthly?->month,
             'trainingReceipts' => $receipts,
+            'canRetention' => $canRetention,
+            'rolScore' => $rolScore,
+            'rolAction' => $rolAction,
             'trainingCoverage' => $coverage,
             'latestDevelopment' => $monthly ? MonthlyDevelopment::read($monthly) : null,
         ]);
