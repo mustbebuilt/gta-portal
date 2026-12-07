@@ -32,6 +32,9 @@ class FriendlyTheme117
         $current = $pool->firstWhere('current', true) ?? (($source['help']['current'] ?? false) ? $source['help'] : null);
         $urls = $daily->pluck('href')->all();
         foreach ($sections as &$section) {
+            if (($section['id'] ?? null) === 'timetable-registers') {
+                continue;
+            }
             $section['links'] = array_values(array_filter($section['links'], fn ($link) => ! in_array($link['href'], $urls, true)));
         }
         unset($section);
