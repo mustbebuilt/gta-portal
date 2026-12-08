@@ -97,6 +97,30 @@ class GatewayReadiness
         });
     }
 
+    public static function approvalBlocker(User $user, Apprentice $apprentice, GatewayReadinessPlan $plan): ?string
+    {
+        if ($plan->state !== 'Draft') {
+            return 'Only a draft criteria set can be approved.';
+        }
+        if (! LearningAccess::manager($user)) {
+            return 'Only an Admin or CEO can approve Gateway criteria.';
+        }
+        if ($plan->created_by === $user->id) {
+            return 'You prepared this draft. A different Admin or CEO must check and approve it (dual control).';
+        }
+        if (! self::intact($plan)) {
+            return 'This criteria draft failed its integrity check and cannot be approved. Withdraw it and prepare a fresh draft.';
+        }
+        if (ReviewedImports::hash(self::basis($apprentice)) !== ReviewedImports::hash($plan->basis)) {
+            return 'The apprentice’s programme, employer, status or approved delivery plan changed after this draft was saved. Withdraw this draft and prepare a new draft against the current record.';
+        }
+        if (($plan->basis['programme_status']['status'] ?? null) !== 'Active' || ! filled($plan->basis['programme_status']['sourceRef'] ?? null)) {
+            return 'An Active programme status with a source reference must be recorded in Outcome and reporting context before Gateway criteria can be approved. Record the active status and source reference, then withdraw this draft and prepare a fresh draft.';
+        }
+
+        return null;
+    }
+
     public static function change(User $actor, int $authVersion, GatewayReadinessPlan $plan, array $data): void
     {
         DB::transaction(function () use ($actor, $authVersion, $plan, $data): void {
@@ -107,8 +131,8 @@ class GatewayReadiness
                 self::fail('Criteria changed or were withdrawn. Reload.');
             }
             if ($data['state'] === 'Approved') {
-                if (($p->basis['programme_status']['status'] ?? null) !== 'Active' || ! filled($p->basis['programme_status']['sourceRef'] ?? null) || $p->state !== 'Draft' || $p->created_by === $u->id || ! self::intact($p) || ReviewedImports::hash(self::basis($a)) !== ReviewedImports::hash($p->basis)) {
-                    self::fail('A different Admin/CEO must check a current intact draft against the actual programme/cohort source.');
+                if (($blocker = self::approvalBlocker($u, $a, $p)) !== null) {
+                    self::fail($blocker);
                 }
                 foreach (GatewayReadinessPlan::where('apprentice_id', $a->id)->where('state', 'Approved')->lockForUpdate()->get() as $old) {
                     $old->state = 'Withdrawn';

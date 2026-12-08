@@ -93,7 +93,12 @@ class ReviewAutomation
             $names[] = User::find($g->user_id)->name;
         }
         $cycle = SignedReviews::cycle($a);
+        $start = $a->start_date?->toDateString();
+        $trainingFrom = $cycle['last_meeting'] ?? $start;
+        if ($start && $trainingFrom && $trainingFrom < $start) {
+            $trainingFrom = $start;
+        }
 
-        return ['mentor' => $mentor && StaffDuties::assigned($mentor, $a, 'mentor') ? $mentor->name : null, 'tutor' => $tutor && LearningAccess::tutor($tutor,$a) ? $tutor->name : null, 'employerRep' => count($names) === 1 ? $names[0] : null, 'trainingFrom' => $cycle['last_meeting'] ?? $a->start_date?->toDateString()];
+        return ['mentor' => $mentor && StaffDuties::assigned($mentor, $a, 'mentor') ? $mentor->name : null, 'tutor' => $tutor && LearningAccess::tutor($tutor,$a) ? $tutor->name : null, 'employerRep' => count($names) === 1 ? $names[0] : null, 'trainingFrom' => $trainingFrom];
     }
 }

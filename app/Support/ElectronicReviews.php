@@ -411,13 +411,19 @@ return $expected === $r->snapshot['signatories'];
                     self::fail('A current signed record already exists for this review or meeting date. Reconcile it before confirming.');
                 }
                 $checked = now()->startOfSecond();
-                $pdf = PortalPdf::response('pdf.electronic-review', ['packet' => $p, 'document' => $p->snapshot['document'], 'signers' => $signers, 'checkedName' => $actor->name, 'checkedAt' => $checked->toIso8601String()], 'GTA-electronic-review-'.$p->id)->getContent();
-                $temporary = tempnam(sys_get_temp_dir(), 'gta-review-');
-                if ($temporary === false) {
-                    throw new \RuntimeException('Private PDF temporary file unavailable.');
-                }chmod($temporary, 0600);
-                file_put_contents($temporary, $pdf);
-                $entry = PrivateEvidence::store(new UploadedFile($temporary, 'GTA-electronic-review.pdf', 'application/pdf', null, true), 'electronic-review-records', $actor->id);
+                try {
+                    $pdf = PortalPdf::response('pdf.electronic-review', ['packet' => $p, 'document' => $p->snapshot['document'], 'signers' => $signers, 'checkedName' => $actor->name, 'checkedAt' => $checked->toIso8601String()], 'GTA-electronic-review-'.$p->id)->getContent();
+                    $temporary = tempnam(sys_get_temp_dir(), 'gta-review-');
+                    if ($temporary === false) {
+                        throw new \RuntimeException('Private PDF temporary file unavailable.');
+                    }
+                    chmod($temporary, 0600);
+                    file_put_contents($temporary, $pdf);
+                    $entry = PrivateEvidence::store(new UploadedFile($temporary, 'GTA-electronic-review.pdf', 'application/pdf', null, true), 'electronic-review-records', $actor->id);
+                } catch (\RuntimeException $error) {
+                    report($error);
+                    self::fail('The signed review PDF could not be generated or saved privately. All three signatures remain intact; please retry confirmation or contact support if the error persists.');
+                }
                 $signatory = [];
                 foreach ($signers as $s) {
                     $signatory[$s->role.'_name'] = $s->expected_name;

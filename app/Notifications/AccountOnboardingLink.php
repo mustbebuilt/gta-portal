@@ -19,7 +19,8 @@ class AccountOnboardingLink extends Notification
                 ->line('Set your own apprentice password using this link within 60 minutes. Opening the link does not change your account.')
                 ->action('Set my apprentice password', $this->link)
                 ->line($privacy)
-                ->line('If you did not expect this invitation, ignore it and contact GTA. Never share your password.');
+                ->line('If you did not expect this invitation, ignore it and contact GTA. Never share your password.')
+                ->salutation("Kind regards,\nThe GTA Portal Team");
         }
 
         if ($this->purpose === 'employer_invite') {
@@ -28,7 +29,8 @@ class AccountOnboardingLink extends Notification
                 ->line('Set your own password for your GTA Portal employer login. This link expires after 60 minutes; workplace authority is confirmed separately by GTA.')
                 ->action('Set employer password', $this->link)
                 ->line($privacy)
-                ->line('If you did not expect this invitation, ignore it and contact GTA.');
+                ->line('If you did not expect this invitation, ignore it and contact GTA.')
+                ->salutation("Kind regards,\nThe GTA Portal Team");
         }
 
         return (new MailMessage)
@@ -38,6 +40,7 @@ class AccountOnboardingLink extends Notification
                 : 'Sign in to your GTA Portal account, then confirm this email address. This link expires after 60 minutes.')
             ->action($invite ? 'Set up staff password' : 'Confirm email address', $this->link)
             ->line($privacy)
-            ->line('Opening the link does not change your account. If you did not expect it, ignore it and contact your GTA administrator.');
+            ->line('Opening the link does not change your account. If you did not expect it, ignore it and contact your GTA administrator.')
+            ->salutation("Kind regards,\nThe GTA Portal Team");
     }
 }

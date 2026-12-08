@@ -7,7 +7,7 @@
     <summary>Meeting details</summary>
     <div class="form-grid">
         <label>Training period from
-            <input type="date" name="fields[trainingFrom]" max="{{ today()->toDateString() }}" value="{{ $fieldValue('trainingFrom', $automatedDefaults['trainingFrom'] ?? '') }}">
+            <input type="date" name="fields[trainingFrom]" @if($apprentice->start_date ?? null) min="{{ $apprentice->start_date->toDateString() }}" @endif max="{{ today()->toDateString() }}" value="{{ $fieldValue('trainingFrom', $automatedDefaults['trainingFrom'] ?? '') }}">
         </label>
         @foreach(['tutor' => 'Tutor', 'mentor' => 'Learning & Progress Mentor', 'employerRep' => 'Employer representative'] as $key => $label)
             <label>{{ $label }}
