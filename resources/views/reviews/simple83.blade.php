@@ -24,8 +24,11 @@ $ctx = $snapshot['employer_context'] ?? \App\Support\ReviewProgress121::employer
 <section class="panel r121-next" aria-label="Next review action">
     <div class="r121-next-head">
         <h2>{{ $signing ? 'Participant signatures' : ($editable ? 'Record the review and agree any next actions' : 'Review ready for signatures') }}</h2>
-        <span class="badge">{{ $review->state ?? 'Draft' }}</span>
+        <span class="badge">{{ $signing['badge'] ?? ($review->state ?? 'Draft') }}</span>
     </div>
+    @if(!empty($signing['reason']))
+        <p class="muted">{{ $signing['reason'] }}</p>
+    @endif
     @if($signing)
         <a class="button primary" href="{{ $signing['url'] }}">{{ $signing['label'] }}</a>
     @elseif($editable)

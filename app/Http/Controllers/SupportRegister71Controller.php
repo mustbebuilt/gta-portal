@@ -118,12 +118,17 @@ class SupportRegister71Controller extends Controller
             'support_concern_id' => ['nullable', 'integer'],
             'support_plan_id' => ['nullable', 'integer'],
             'lead_team' => ['nullable', \Illuminate\Validation\Rule::in(array_keys(SupportRegister71::LEAD_TEAMS))],
+            'register_area' => ['nullable', Rule::in(['support', 'retention'])],
         ]);
         $apprentice = Apprentice::findOrFail($v['apprentice_id']);
         SupportRegister71::createAction($r->user(), $apprentice, $v);
 
         if ($r->input('_support_form') === route('support-register71.add-action')) {
-            return redirect()->to(route('support.index', $apprentice).'#support-actions')->with('status', 'Target saved.');
+            $redirectParams = ($v['register_area'] ?? null) === 'retention'
+                ? [$apprentice, 'register' => 'retention']
+                : $apprentice;
+
+            return redirect()->to(route('support.index', $redirectParams).'#support-actions')->with('status', 'Target saved.');
         }
 
         return back()->with('status', 'Action saved.');

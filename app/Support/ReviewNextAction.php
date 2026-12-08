@@ -14,25 +14,41 @@ final class ReviewNextAction
             ->where('apprentice_id', $review->apprentice_id)->first();
 
         if ($checked) {
-            return ['label' => 'View checked review', 'url' => route('reviews.signed.form', $review)];
+            return ['label' => 'View checked review', 'badge' => 'Checked', 'url' => route('reviews.signed.form', $review)];
         }
 
         if ($packet) {
+            $signedCount = $packet->signers()->where('state', 'Signed')->count();
+            $current = in_array($packet->state, ['Draft', 'Released', 'All signed'], true) ? ElectronicReviews::current($packet) : true;
+            $reason = $current === false ? ElectronicReviews::currentMismatchReason($packet) : null;
+            $badge = match ($packet->state) {
+                'Draft' => 'Signing preview prepared',
+                'Released' => 'Released for signatures ('.$signedCount.' of 3 signed)',
+                'All signed' => $current ? 'Waiting for independent check (3 of 3 signed)' : 'Needs checking (3 of 3 signed)',
+                'Checked' => 'Checked',
+                'Declined' => 'Declined — needs review',
+                default => $review->state,
+            };
+
             return [
                 'label' => match ($packet->state) {
                     'Draft' => 'Check and release for signatures',
                     'Released' => 'View outstanding signatures',
-                    'All signed' => LearningAccess::manager($user) && $packet->prepared_by !== $user->id
-                        ? 'Open independent check' : 'View review awaiting independent check',
+                    'All signed' => $current
+                        ? (LearningAccess::manager($user) && $packet->prepared_by !== $user->id
+                            ? 'Open independent check' : 'View review awaiting independent check')
+                        : 'Check what changed on this signing record',
                     'Declined' => 'Review declined signature',
                     default => 'Open participant signing record',
                 },
+                'badge' => $badge,
+                'reason' => $reason,
                 'url' => route('electronic-reviews.show', $packet),
             ];
         }
 
         return $paper
-            ? ['label' => 'Open signed-copy check', 'url' => route('reviews.signed.form', $review)]
-            : ['label' => 'Prepare for participant signatures', 'url' => route('electronic-reviews.prepare-form', $review)];
+            ? ['label' => 'Open signed-copy check', 'badge' => 'Signed copy awaiting check', 'url' => route('reviews.signed.form', $review)]
+            : ['label' => 'Prepare for participant signatures', 'badge' => $review->state, 'url' => route('electronic-reviews.prepare-form', $review)];
     }
 }

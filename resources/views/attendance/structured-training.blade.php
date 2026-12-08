@@ -2,8 +2,15 @@
     <h2 id="register-delivery-title">1. Delivery</h2>
     <p class="muted">What did the group learn?</p>
     @if(!empty($plannedLessonPlan))
+        @php
+            $planCode = trim((string) ($plannedLessonPlan['code'] ?? ''));
+            $planTitle = trim((string) ($plannedLessonPlan['title'] ?? ''));
+            $planHeading = $planCode !== '' && $planTitle !== '' && ! preg_match('/^'.preg_quote($planCode, '/').'(?:[:\s—–-]|$)/u', $planTitle)
+                ? $planCode.' — '.$planTitle
+                : ($planTitle !== '' ? $planTitle : $planCode);
+        @endphp
         <div class="notice" data-lesson-plan>
-            <strong>Planned lesson plan: {{ $plannedLessonPlan['code'] ?? '' }} — {{ $plannedLessonPlan['title'] ?? '' }}</strong>
+            <strong>Planned lesson plan: {{ $planHeading }}</strong>
             @if(!empty($plannedLessonPlan['summary']))<p>{{ $plannedLessonPlan['summary'] }}</p>@endif
             @if(!empty($plannedLessonPlan['eligible_minutes']))<p class="muted">Planned eligible OTJ: {{ $plannedLessonPlan['eligible_minutes'] }} minutes ({{ number_format($plannedLessonPlan['eligible_minutes'] / 60, 2) }} hours) · Version {{ $plannedLessonPlan['version'] ?? '1.0' }}</p>@endif
             @if(!empty($plannedLessonPlan['reconciliation_note']))<p class="muted">{{ $plannedLessonPlan['reconciliation_note'] }}</p>@endif

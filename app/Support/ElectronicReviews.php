@@ -193,6 +193,51 @@ class ElectronicReviews
         }
     }
 
+    public static function currentMismatchReason(Packet $p): ?string
+    {
+        if (! self::intact($p)) {
+            return 'The participant signing record failed its integrity check.';
+        }
+        if ($p->expires_on->lt(today())) {
+            return 'The signing window ended on '.$p->expires_on->format('d M Y').'.';
+        }
+        try {
+            $a = Apprentice::findOrFail($p->apprentice_id);
+            $r = Review::findOrFail($p->progress_review_draft_id);
+            $saved = $p->snapshot['binding'] ?? [];
+            $authority = Authority::find($saved['authority_id'] ?? null);
+            $plan = DeliveryPlan::approved($a);
+
+            if ($r->state !== 'Ready for signatures' || $r->version !== ($saved['review_version'] ?? null) || SignedReviews::reviewHash($r) !== ($saved['review_hash'] ?? null)) {
+                return 'The underlying progress review changed after this signing record was prepared.';
+            }
+            if (! $plan || ($saved['plan_hash'] ?? null) !== $plan['hash']) {
+                return 'The apprentice’s approved delivery plan changed after this signing record was prepared.';
+            }
+            if (! $authority || ! self::authorityValid($authority, $a) || $authority->version !== ($saved['authority_version'] ?? null)) {
+                return 'The named employer signing authority expired, was revoked or changed.';
+            }
+            if (($saved['profile_hash'] ?? null) !== self::profile($a)) {
+                return 'The apprentice’s profile (programme, employer, start date or assigned staff) changed after this signing record was prepared.';
+            }
+            $current = self::bindings($a, $r, $authority, false);
+            if (($saved['participants'] ?? null) !== ($current['participants'] ?? null)) {
+                return 'A participant account (apprentice, employer representative or Learning & Progress Mentor) changed password/session version, identity or assigned duty after this signing record was prepared.';
+            }
+            if (ReviewedImports::hash($saved) !== ReviewedImports::hash($current)) {
+                return 'The linked signing bindings changed after this signing record was prepared.';
+            }
+
+            return null;
+        } catch (ValidationException $e) {
+            $first = collect($e->errors())->flatten()->first();
+
+            return is_string($first) && $first !== '' ? $first : 'A linked review, authority or participant requirement is no longer met.';
+        } catch (\Throwable) {
+            return 'A linked review, participant account or employer signing authority could not be verified.';
+        }
+    }
+
     public static function prepare(User $u, int $auth, Review $review, array $d): Packet
     {
         return DB::transaction(function () use ($u, $auth, $review, $d) {

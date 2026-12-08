@@ -136,6 +136,7 @@ class ElectronicReviewController extends Controller
             'staff' => $staff,
             'manager' => $manager,
             'current' => $current,
+            'mismatchReason' => $current === false && $staff ? E::currentMismatchReason($packet) : null,
             'canCheck' => $manager && $packet->prepared_by !== $r->user()->id && ! $own,
             'events' => $events,
         ]);

@@ -156,6 +156,6 @@ class Patch05FoundationSkillsOtjAndNavTest extends TestCase
 
         $this->actingAs($admin)->get(route('apprentices.show', $apprentice))
             ->assertOk()
-            ->assertSee('Create tutor group for this apprentice');
+            ->assertSee('Change teaching group');
     }
 }

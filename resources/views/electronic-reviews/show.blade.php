@@ -34,6 +34,9 @@
         <h2 id="signoff-status">GTA needs to check this record</h2>
         @if($packet->expires_on->lt(today()))
             <p>The signing window ended on {{ $packet->expires_on->format('d M Y') }}.</p>
+        @elseif($staff && !empty($mismatchReason))
+            <p>{{ $mismatchReason }}</p>
+            <p class="muted">Original signatures are preserved. Withdraw this packet if a fresh signing record is needed after checking the underlying change.</p>
         @else
             <p>The review, a participant’s account or the employer’s signing authority needs checking before signing can continue.</p>
         @endif

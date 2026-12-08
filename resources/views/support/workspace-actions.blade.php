@@ -12,6 +12,7 @@
     <form method="post" action="{{ $actionForm }}">
         @csrf
         <input type="hidden" name="_support_form" value="{{ $actionForm }}">
+        <input type="hidden" name="register_area" value="{{ $registerArea ?? 'support' }}">
         <input type="hidden" name="target_type" value="smart">
         <input type="hidden" name="apprentice_id" value="{{ $apprentice->id }}">
         <input type="hidden" name="request_uuid" value="{{ $restoreAction ? old('request_uuid') : \Illuminate\Support\Str::uuid() }}">
