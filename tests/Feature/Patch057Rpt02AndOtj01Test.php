@@ -142,6 +142,8 @@ class Patch057Rpt02AndOtj01Test extends TestCase
             ->assertSee('12.00 hours')
             ->assertSee('FS02: Tools, Equipment and Safe Lifting')
             ->assertSee('Unverified — delivered subjects not recorded (staff follow-up needed)')
+            ->assertDontSee('@else')
+            ->assertDontSee('@endif')
             ->assertSee('Open register');
 
         // 12 -> 6 -> 12 hours correction & restoration without duplicate credit
