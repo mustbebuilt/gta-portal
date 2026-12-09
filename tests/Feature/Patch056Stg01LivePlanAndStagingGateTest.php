@@ -6,9 +6,12 @@ use App\Models\Apprentice;
 use App\Models\Employer;
 use App\Models\IndividualDeliveryPlan;
 use App\Models\Programme;
+use App\Models\ProgrammeSetupTemplate68;
+use App\Models\TrainingPlanWorkspace;
 use App\Models\User;
 use App\Support\DeliveryPlan;
 use App\Support\PortalNavigation;
+use App\Support\Rpl68;
 use App\Support\StagingAcceptance;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Http\Request;
@@ -148,6 +151,84 @@ class Patch056Stg01LivePlanAndStagingGateTest extends TestCase
             'kind' => 'delivery_plan',
             'event' => 'stg01_references_reconciled',
         ]);
+    }
+
+    public function test_stg01_rpl_binding_migration_keeps_setup68_plan_approved_and_pdf_downloadable(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin', 'active' => true, 'email_verified_at' => now()]);
+        $employer = Employer::factory()->create(['name' => 'Fictional Garage']);
+        $programme = Programme::where('standard_code', 'ST0499')->where('version', '1.3')->first()
+            ?? Programme::factory()->create(['standard_code' => 'ST0499', 'version' => '1.3', 'active' => true]);
+        $apprentice = Apprentice::factory()->create([
+            'reference' => 'STG01-RPL-261',
+            'programme_id' => $programme->id,
+            'employer_id' => $employer->id,
+            'start_date' => today()->subDays(10),
+        ]);
+
+        // Seed the cleaned template via migration 1
+        $m1 = require database_path('migrations/2026_12_09_000001_stg01_remove_staging_plan_placeholders.php');
+        $m1->up();
+        $template = ProgrammeSetupTemplate68::where('programme_id', $programme->id)->firstOrFail();
+
+        // Simulate a workspace & plan created under the previous staging template hash (same 626.5h & KSB count)
+        $calc = Rpl68::calculate($template->template, ['mode' => 'none', 'adjustments' => []]);
+        $oldSetupRpl = [
+            'template_id' => $template->id,
+            'template_hash' => str_repeat('b', 64),
+            'template_version' => max(1, $template->version - 1),
+            'mode' => 'none',
+            'adjustments' => [],
+            'remaining_confirmed' => true,
+            'calculation' => $calc,
+        ];
+        $oldBinding = Rpl68::hash($oldSetupRpl);
+
+        $workspace = new TrainingPlanWorkspace(['apprentice_id' => $apprentice->id]);
+        $workspace->source_hash = str_repeat('b', 64);
+        $workspace->history = [];
+        $workspace->setup_rpl = $oldSetupRpl;
+        $workspace->save();
+
+        $draft = [
+            'identity' => DeliveryPlan::identity($apprentice),
+            'rpl_binding' => $oldBinding,
+            'details' => [
+                'target_hours' => 626.5,
+                'basis' => 'Full training retained',
+                'source_ref' => $template->template['source_ref'],
+                'ksb_ref' => $template->template['ksb_ref'],
+                'qualifications_ref' => $template->template['qualifications_ref'],
+                'release_ref' => $template->template['release_ref'],
+            ],
+            'blocks' => [['number' => 1, 'title' => 'Foundation', 'start' => today()->subDays(10)->toDateString(), 'end' => today()->addDays(68)->toDateString(), 'hours' => 60]],
+        ];
+        $approved = [...$draft, 'approved_by' => $admin->id, 'approved_at' => now()->toIso8601String()];
+        $approved['hash'] = hash('sha256', json_encode($approved, JSON_THROW_ON_ERROR));
+
+        $plan = new IndividualDeliveryPlan(['apprentice_id' => $apprentice->id]);
+        $plan->draft = $draft;
+        $plan->approved = $approved;
+        $plan->active = true;
+        $plan->version = 1;
+        $plan->history = [];
+        $plan->save();
+
+        // Before migration 2, DeliveryPlan::approved() is null due to old template_hash
+        $this->assertNull(DeliveryPlan::approved($apprentice));
+
+        // Run migration 2
+        $m2 = require database_path('migrations/2026_12_09_000002_stg01_reconcile_setup_rpl_template_hashes.php');
+        $m2->up();
+
+        // After migration 2, approved plan is active with 626.5h and PDF downloads 200
+        $reconciled = DeliveryPlan::approved($apprentice->fresh());
+        $this->assertNotNull($reconciled);
+        $this->assertSame(626.5, (float) $reconciled['details']['target_hours']);
+        $this->actingAs($admin)
+            ->get(route('delivery.pdf', $apprentice))
+            ->assertOk()
+            ->assertHeader('content-type', 'application/pdf');
     }
 
     public function test_staging_acceptance_menu_and_routes_are_hidden_and_404_in_production(): void
