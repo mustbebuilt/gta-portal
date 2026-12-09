@@ -58,20 +58,22 @@ class DeliveryPlan
 
     public static function approved(Apprentice $a): ?array
     {
-        $row = ReportRead85::rows(IndividualDeliveryPlan::class, $a->id, fn () => IndividualDeliveryPlan::where('apprentice_id', $a->id)->get())->first();
-        if (! $row?->active || ! $row->approved || ! self::identityMatches($a, $row->approved['identity'] ?? null)) {
-            return null;
-        }
-
-        if ($binding = $row->approved['rpl_binding'] ?? null) {
-            $position = self::rplPosition($a, $binding);
-            if (! $position || ! self::targetMatches($position, $row->approved['details']['target_hours'] ?? null)) {
+        return ReportRead85::remember('approved_plan:'.$a->id, function () use ($a): ?array {
+            $row = ReportRead85::rows(IndividualDeliveryPlan::class, $a->id, fn () => IndividualDeliveryPlan::where('apprentice_id', $a->id)->get())->first();
+            if (! $row?->active || ! $row->approved || ! self::identityMatches($a, $row->approved['identity'] ?? null)) {
                 return null;
             }
-        }
 
-        // A later blank-task release does not rewrite an already approved individual plan.
-        return $row->approved;
+            if ($binding = $row->approved['rpl_binding'] ?? null) {
+                $position = self::rplPosition($a, $binding);
+                if (! $position || ! self::targetMatches($position, $row->approved['details']['target_hours'] ?? null)) {
+                    return null;
+                }
+            }
+
+            // A later blank-task release does not rewrite an already approved individual plan.
+            return $row->approved;
+        });
     }
 
     public static function rplPosition(Apprentice $apprentice, string $binding, bool $lock = false): ?array

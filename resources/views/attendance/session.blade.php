@@ -2,7 +2,7 @@
 @section('title',$session->name)
 @section('content')
 <link rel="stylesheet" href="{{ asset('assets/register120.css') }}?v=128-register-1">
-<header class="page-heading"><div><p class="eyebrow">Apprentice Register</p><h1>{{ $session->group->name }}</h1><p>{{ $session->session_date->format('d M Y') }} · {{ $session->start_time }}–{{ $session->end_time }}</p><span class="status">{{ $session->state }}</span></div><a class="button" href="{{ route('attendance.index', $nextScope83) }}">Back to sessions</a></header>
+<header class="page-heading"><div><p class="eyebrow">Apprentice Register</p><h1>{{ $session->group->name }}</h1><p>{{ $session->session_date->format('d M Y') }} · {{ $session->start_time }}–{{ $session->end_time }}</p><span class="status">{{ $session->registerStatusLabel() }}</span></div><a class="button" href="{{ route('attendance.index', $nextScope83) }}">Back to sessions</a></header>
 @include('learning.errors')
 @include('attendance.register-readiness')
 @if($session->state === 'Cancelled')

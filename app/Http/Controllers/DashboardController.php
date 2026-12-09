@@ -106,7 +106,7 @@ class DashboardController extends Controller
     private function data(Request $r,bool $includeAttendance=true): array
     {
         abort_unless(in_array($r->user()->role, ['admin', 'ceo', 'tutor', 'apprentice'], true), 403);
-        $visible = Apprentice::visibleTo($r->user())->with(['groupRecord', 'tutor'])->orderBy('last_name')->get();
+        $visible = Apprentice::visibleTo($r->user())->with(['groupRecord', 'tutor', 'programmeRecord', 'employerRecord'])->orderBy('last_name')->get();
         $groups = TutorGroup::whereIn('id', $visible->pluck('tutor_group_id')->filter())->orderBy('name')->get();
         $scope = $visible;
         if ($r->filled('group')) {

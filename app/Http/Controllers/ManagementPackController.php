@@ -17,11 +17,14 @@ class ManagementPackController extends Controller
     private function people(Request $r)
     {
         $r->validate(['group'=>['nullable','integer','exists:tutor_groups,id']]);
-        return Apprentice::with(['tutor','programmeRecord','groupRecord'])->when($r->filled('group'),fn($q)=>$q->where('tutor_group_id',$r->integer('group')))->orderBy('id')->get();
+        return Apprentice::with(['tutor','programmeRecord','employerRecord','groupRecord'])->when($r->filled('group'),fn($q)=>$q->where('tutor_group_id',$r->integer('group')))->orderBy('id')->get();
     }
     public function index(Request $r)
     {
-        $this->allowed($r);return view('management.index',['snapshot'=>ManagementSnapshot::capture($this->people($r)),'groups'=>TutorGroup::orderBy('name')->get(),'packs'=>ManagementPack::orderByDesc('id')->paginate(15)]);
+        $this->allowed($r);
+        $people = $this->people($r);
+        $snapshot = \App\Support\ReportRead85::run($people, fn () => ManagementSnapshot::capture($people));
+        return view('management.index',['snapshot'=>$snapshot,'groups'=>TutorGroup::orderBy('name')->get(),'packs'=>ManagementPack::orderByDesc('id')->paginate(15)]);
     }
     public function capture(Request $r)
     {

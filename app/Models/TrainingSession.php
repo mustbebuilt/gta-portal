@@ -42,4 +42,22 @@ class TrainingSession extends Model
     {
         return now()->gte(Carbon::parse($this->session_date->toDateString().' '.$this->end_time, config('app.timezone')));
     }
+
+    public function registerStatusLabel(): string
+    {
+        if ($this->state === 'Cancelled') {
+            return 'Cancelled';
+        }
+        if (! $this->ended()) {
+            return 'Planned';
+        }
+        $marks = $this->relationLoaded('marks') ? $this->marks : $this->marks()->get(['apprentice_id', 'code']);
+        $markedCount = $marks->filter(fn ($m) => filled($m->code))->count();
+        if ($markedCount === 0) {
+            return 'Ended — register not marked';
+        }
+        $memberCount = is_array($this->members) ? count(array_unique(array_map('intval', $this->members))) : 0;
+
+        return $memberCount > 0 && $markedCount >= $memberCount ? 'Submitted' : 'Partially marked';
+    }
 }

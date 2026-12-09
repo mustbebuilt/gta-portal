@@ -4,11 +4,34 @@ namespace App\Support;
 
 use App\Models\Apprentice;
 use App\Models\ExtraTraining;
+use App\Models\RegisterTrainingRecord;
 use App\Models\TrainingSession;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
 
 class OtjPosition
 {
+    private static function deliveredSubjectsSummary(TrainingSession $session, ?RegisterTrainingRecord $trainingRecord): ?string
+    {
+        $parts = [];
+        $details = is_array($trainingRecord?->details) ? $trainingRecord->details : [];
+        if (! empty($details['scheme_of_work']['subject'])) {
+            $parts[] = trim((string) $details['scheme_of_work']['subject']);
+        }
+        foreach ($details['items'] ?? [] as $item) {
+            $label = trim((string) ($item['label'] ?? $item['topic'] ?? $item['title'] ?? ''));
+            if ($label !== '' && ! in_array($label, $parts, true)) {
+                $parts[] = $label;
+            }
+        }
+        if ($parts !== []) {
+            return implode('; ', $parts);
+        }
+        $legacy = trim((string) ($session->delivered_learning ?? ''));
+
+        return $legacy !== '' ? $legacy : null;
+    }
+
     public static function forApprentice(Apprentice $a): array
     {
         $frameIds = ReportRead85::ids();
@@ -19,67 +42,98 @@ class OtjPosition
                 foreach ($frameIds as $id) {
                     $byApprentice[$id] = ['rows' => [], 'pending' => 0, 'invalid' => 0];
                 }
-                TrainingSession::orderBy('session_date')
+                $nowLocal = now(config('app.timezone'))->format('Y-m-d H:i:s');
+                $sessions = DB::table('training_sessions')
+                    ->orderBy('session_date')
                     ->orderBy('id')
-                    ->select(['id', 'name', 'session_date', 'start_time', 'end_time', 'state', 'members', 'version'])
-                    ->chunk(200, function ($sessions) use ($frameIds, $allowed, &$byApprentice): void {
-                        $endedSessions = $sessions->filter(fn (TrainingSession $s) => $s->ended())->values();
-                        if ($endedSessions->isEmpty()) {
-                            return;
-                        }
-                        $endedSessions->load(['marks' => fn ($q) => $q
-                            ->whereIn('apprentice_id', $frameIds)
-                            ->select('id', 'training_session_id', 'apprentice_id', 'code', 'otj_confirmed', 'otj_minutes')]);
-                        foreach ($endedSessions as $s) {
-                            $raw = $s->members;
-                            if (! is_array($raw)) {
-                                continue;
-                            }
-                            $matchedIds = [];
-                            foreach ($raw as $member) {
-                                if (is_int($member) && isset($allowed[$member])) {
-                                    $matchedIds[$member] = true;
-                                } elseif (is_string($member) && ctype_digit($member) && isset($allowed[(int) $member])) {
-                                    $matchedIds[(int) $member] = true;
-                                }
-                            }
-                            if (! $matchedIds) {
-                                continue;
-                            }
-                            $roster = RegisterFollowup::roster($s);
-                            if (! $roster['shape'] || $roster['duplicates']) {
-                                foreach (array_keys($matchedIds) as $aid) {
-                                    $byApprentice[$aid]['invalid']++;
-                                }
+                    ->get(['id', 'name', 'session_date', 'end_time', 'state', 'members', 'version']);
 
-                                continue;
-                            }
-                            $marksByApprentice = $s->marks->keyBy('apprentice_id');
-                            foreach (array_keys($matchedIds) as $aid) {
-                                $mark = $marksByApprentice->get($aid);
-                                $minutes = 0;
-                                $state = 'Excluded';
-                                if ($s->state === 'Cancelled') {
-                                    $state = 'Cancelled';
-                                } elseif (! $mark || ! $mark->code) {
-                                    $state = 'Register not marked';
-                                    $byApprentice[$aid]['pending']++;
-                                } elseif (in_array($mark->code, ['O', 'T'], true)) {
-                                    if (! $mark->otj_confirmed) {
-                                        $state = 'OTJ not confirmed';
-                                        $byApprentice[$aid]['pending']++;
-                                    } elseif ($mark->otj_minutes === null || $mark->otj_minutes < 0) {
-                                        $state = 'Minutes need checking';
-                                        $byApprentice[$aid]['invalid']++;
-                                    } else {
-                                        $minutes = (int) $mark->otj_minutes;
-                                        $state = 'Confirmed';
-                                    }
-                                }
-                                $byApprentice[$aid]['rows'][] = ['kind' => 'session', 'id' => $s->id, 'date' => $s->session_date->toDateString(), 'title' => $s->name, 'minutes' => $minutes, 'state' => $state, 'code' => $mark?->code, 'source_version' => $s->version];
+                $endedRows = [];
+                $endedIds = [];
+                foreach ($sessions as $s) {
+                    $dateStr = substr((string) $s->session_date, 0, 10);
+                    $endTime = strlen((string) $s->end_time) === 5 ? $s->end_time.':00' : (string) $s->end_time;
+                    if ($dateStr.' '.$endTime > $nowLocal) {
+                        continue;
+                    }
+                    $raw = is_string($s->members) ? json_decode($s->members, true) : $s->members;
+                    if (! is_array($raw)) {
+                        continue;
+                    }
+                    $matchedIds = [];
+                    $shapeOk = array_is_list($raw);
+                    $seen = [];
+                    $duplicates = false;
+                    foreach ($raw as $member) {
+                        if (is_int($member) && $member > 0) {
+                            $mid = $member;
+                        } elseif (is_string($member) && ctype_digit($member) && (int) $member > 0) {
+                            $mid = (int) $member;
+                        } else {
+                            $shapeOk = false;
+                            continue;
+                        }
+                        if (isset($seen[$mid])) {
+                            $duplicates = true;
+                        }
+                        $seen[$mid] = true;
+                        if (isset($allowed[$mid])) {
+                            $matchedIds[$mid] = true;
+                        }
+                    }
+                    if (! $matchedIds) {
+                        continue;
+                    }
+                    if (! $shapeOk || $duplicates) {
+                        foreach (array_keys($matchedIds) as $aid) {
+                            $byApprentice[$aid]['invalid']++;
+                        }
+                        continue;
+                    }
+                    $endedIds[] = (int) $s->id;
+                    $endedRows[] = [$s, $dateStr, array_keys($matchedIds)];
+                }
+
+                $marksMap = [];
+                if ($endedIds !== []) {
+                    foreach (array_chunk($endedIds, 500) as $idChunk) {
+                        $marks = DB::table('attendance_marks')
+                            ->whereIn('training_session_id', $idChunk)
+                            ->whereIn('apprentice_id', $frameIds)
+                            ->get(['training_session_id', 'apprentice_id', 'code', 'otj_confirmed', 'otj_minutes']);
+                        foreach ($marks as $m) {
+                            $marksMap[(int) $m->training_session_id][(int) $m->apprentice_id] = $m;
+                        }
+                    }
+                }
+
+                foreach ($endedRows as [$s, $dateStr, $matchedIds]) {
+                    $sid = (int) $s->id;
+                    $sessionMarks = $marksMap[$sid] ?? [];
+                    foreach ($matchedIds as $aid) {
+                        $mark = $sessionMarks[$aid] ?? null;
+                        $minutes = 0;
+                        $state = 'Excluded';
+                        if ($s->state === 'Cancelled') {
+                            $state = 'Cancelled';
+                        } elseif (! $mark || ! $mark->code) {
+                            $state = 'Register not marked';
+                            $byApprentice[$aid]['pending']++;
+                        } elseif (in_array($mark->code, ['O', 'T'], true)) {
+                            if (! $mark->otj_confirmed) {
+                                $state = 'OTJ not confirmed';
+                                $byApprentice[$aid]['pending']++;
+                            } elseif ($mark->otj_minutes === null || (int) $mark->otj_minutes < 0) {
+                                $state = 'Minutes need checking';
+                                $byApprentice[$aid]['invalid']++;
+                            } else {
+                                $minutes = (int) $mark->otj_minutes;
+                                $state = 'Confirmed';
                             }
                         }
-                    });
+                        $byApprentice[$aid]['rows'][] = ['kind' => 'session', 'id' => $sid, 'date' => $dateStr, 'title' => $s->name, 'minutes' => $minutes, 'state' => $state, 'code' => $mark?->code, 'source_version' => (int) $s->version];
+                    }
+                }
 
                 return $byApprentice;
             });
@@ -91,6 +145,9 @@ class OtjPosition
             $pending = 0;
             $invalid = 0;
             $sessions = TrainingSession::with(['marks' => fn ($q) => $q->where('apprentice_id', $a->id)])->where(fn ($query) => $query->whereJsonContains('members', $a->id)->orWhereJsonContains('members', (string) $a->id))->orderBy('session_date')->orderBy('id')->get();
+            $trainingRecords = $sessions->isEmpty()
+                ? collect()
+                : RegisterTrainingRecord::whereIn('training_session_id', $sessions->pluck('id')->all())->get()->keyBy('training_session_id');
             foreach ($sessions as $s) {
                 if (! $s->ended()) {
                     continue;
@@ -121,7 +178,9 @@ class OtjPosition
                         $state = 'Confirmed';
                     }
                 }
-                $rows[] = ['kind' => 'session', 'id' => $s->id, 'date' => $s->session_date->toDateString(), 'title' => $s->name, 'minutes' => $minutes, 'state' => $state, 'code' => $mark?->code, 'source_version' => $s->version];
+                $deliveredSubjects = self::deliveredSubjectsSummary($s, $trainingRecords->get($s->id));
+                $subjectsMissing = $state === 'Confirmed' && $deliveredSubjects === null;
+                $rows[] = ['kind' => 'session', 'id' => $s->id, 'date' => $s->session_date->toDateString(), 'title' => $s->name, 'minutes' => $minutes, 'state' => $state, 'code' => $mark?->code, 'source_version' => $s->version, 'delivered_subjects' => $deliveredSubjects, 'subjects_missing' => $subjectsMissing];
             }
         }
         foreach (ReportRead85::rows(ExtraTraining::class, $a->id, fn () => ExtraTraining::where('apprentice_id', $a->id)->orderBy('training_date')->orderBy('id')->get())->sortBy(fn ($row) => [$row->training_date->toDateString(), $row->id]) as $e) {

@@ -12,6 +12,9 @@ class ReportRead85
 
     public static function run(Collection $people, callable $read): mixed
     {
+        if ($people instanceof \Illuminate\Database\Eloquent\Collection) {
+            $people->loadMissing(['programmeRecord', 'employerRecord']);
+        }
         $previous = self::$frame;
         self::$frame = ['ids' => $people->pluck('id')->all(), 'people' => $people->keyBy('id'), 'tables' => [], 'memo' => []];
         try {
@@ -37,6 +40,10 @@ class ReportRead85
     {
         if (self::$frame !== null && isset(self::$frame['people'][$person->id])) {
             return self::$frame['people'][$person->id]->programmeRecord;
+        }
+
+        if ($person->relationLoaded('programmeRecord')) {
+            return $person->programmeRecord;
         }
 
         return $person->programmeRecord()->first();

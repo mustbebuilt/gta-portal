@@ -19,7 +19,7 @@ class OtjLedgerController extends Controller
         $ledger = OtjPosition::forApprentice($apprentice);
         $staff = LearningAccess::manager($r->user()) || LearningAccess::tutor($r->user(), $apprentice);
         $needsAttention = $staff ? collect($ledger['rows'])->filter(static fn (array $row): bool => match ($row['kind']) {
-            'session' => in_array($row['state'], ['Register not marked', 'OTJ not confirmed', 'Minutes need checking'], true),
+            'session' => in_array($row['state'], ['Register not marked', 'OTJ not confirmed', 'Minutes need checking'], true) || ! empty($row['subjects_missing']),
             'extra' => $row['state'] === 'Awaiting approval / check',
             default => $row['data_check'] ?? false,
         })->values() : collect();
