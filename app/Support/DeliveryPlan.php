@@ -28,6 +28,29 @@ class DeliveryPlan
         return hash('sha256', file_get_contents(resource_path('data/'.$key.'-tasks.json')).file_get_contents(resource_path('data/'.$key.'-catalogue.json')));
     }
 
+    public static function containsStagingPlaceholder(?string $value): bool
+    {
+        if ($value === null || trim($value) === '') {
+            return false;
+        }
+
+        return (bool) preg_match('/\b(staging only|staging review|staging baseline|importer testing)\b/i', $value);
+    }
+
+    public static function hasStagingPlaceholderDetails(?array $details): bool
+    {
+        if (! is_array($details)) {
+            return false;
+        }
+        foreach (['source_ref', 'ksb_ref', 'qualifications_ref', 'release_ref'] as $field) {
+            if (self::containsStagingPlaceholder(is_string($details[$field] ?? null) ? $details[$field] : null)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public static function draftHash(array $draft): string
     {
         return hash('sha256', json_encode($draft, JSON_THROW_ON_ERROR));

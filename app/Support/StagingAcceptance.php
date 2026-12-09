@@ -26,7 +26,8 @@ class StagingAcceptance {
   'receipt-operations'=>['Message evidence and follow-up','Declared normalised fixture imports, independent apply/conflict/correction/closure and no-retry/preferences preserved; actual provider mapping belongs to the optional live pilot.'],
   'live-messaging'=>['Live messaging service pilot','Only if included: actual authorised SMTP/SMS sender/verified recipient/consent, controlled provider/service evidence and resource/scheduler acceptance.'],
  ];
- public static function allowed(User $u):bool {return LearningAccess::manager($u);}
+ public static function available():bool {return !app()->isProduction();}
+ public static function allowed(User $u):bool {return self::available()&&LearningAccess::manager($u);}
  private static function fail(string $m='The source or record changed. Reload; changed source requires a new run.'):never {throw ValidationException::withMessages(['acceptance'=>$m]);}
  private static function actor(User $u,int $auth):User {$u=User::whereKey($u->id)->lockForUpdate()->firstOrFail();abort_unless(self::allowed($u)&&$u->auth_version===$auth,403);return $u;}
  private static function event(Run $r,User $u,string $event,int $version,array $payload=[]):void {DB::table('staging_acceptance_events')->insert(['run_id'=>$r->id,'actor_id'=>$u->id,'event'=>$event,'record_version'=>$version,'payload'=>Crypt::encryptString(json_encode($payload,JSON_THROW_ON_ERROR)),'created_at'=>now()]);}

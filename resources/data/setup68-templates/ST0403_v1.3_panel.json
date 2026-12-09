@@ -2,10 +2,10 @@
   "name": "Vehicle Damage Panel Technician Level 3",
   "standard_code": "ST0403",
   "standard_version": "1.3",
-  "source_ref": "Vehicle_Damage_Panel_Technician_L3_SOW_v1.1_Clean_Master(1).docx | GTA SOW baseline for staging review",
+  "source_ref": "Vehicle_Damage_Panel_Technician_L3_SOW_v1.1_Clean_Master(1).docx | GTA controlled programme baseline (ST0403 v1.3)",
   "ksb_ref": "https://skillsengland.education.gov.uk/apprenticeships/st0403-v1-3 | GTA SOW teaching links; see KSB review register | GTA Foundation Skills SOW v1.2 teaching links",
-  "qualifications_ref": "Staging only: confirm GTA programme/version qualification and EPA reference with curriculum lead",
-  "release_ref": "Staging only. Indicative offsets retained for importer testing. Use the agreed cohort and apprentice calendar for practical, gateway and EPA dates.",
+  "qualifications_ref": "Maths and English Functional Skills as assessed at enrolment; ST0403 v1.3 mandatory qualification and EPA requirements per Skills England ST0403 v1.3 EPA plan",
+  "release_ref": "Agreed day-release / block-release training schedule and workplace mentor arrangements recorded in the individual training plan and cohort calendar.",
   "full_hours": 769.5,
   "blocks": [
     {

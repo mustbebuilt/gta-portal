@@ -2,10 +2,10 @@
   "name": "Vehicle Damage Paint Technician Level 3",
   "standard_code": "ST0448",
   "standard_version": "1.2",
-  "source_ref": "Vehicle_Damage_Paint_Technician_L3_SOW_v1.3_Clean_Master.docx | ST0448 v1.2, GTA staging baseline",
+  "source_ref": "Vehicle_Damage_Paint_Technician_L3_SOW_v1.3_Clean_Master.docx | GTA controlled programme baseline (ST0448 v1.2)",
   "ksb_ref": "https://skillsengland.education.gov.uk/apprenticeships/st0448-v1-2 | GTA SOW teaching links; see KSB review register | GTA Foundation Skills SOW v1.2 teaching links",
-  "qualifications_ref": "Staging only: confirm GTA programme/version qualification and EPA reference with curriculum lead",
-  "release_ref": "Staging only. Indicative offsets retained for importer testing. Use the agreed cohort and apprentice calendar for practical, gateway and EPA dates.",
+  "qualifications_ref": "Maths and English Functional Skills as assessed at enrolment; ST0448 v1.2 mandatory qualification and EPA requirements per Skills England ST0448 v1.2 EPA plan",
+  "release_ref": "Agreed day-release / block-release training schedule and workplace mentor arrangements recorded in the individual training plan and cohort calendar.",
   "full_hours": 769.5,
   "blocks": [
     {

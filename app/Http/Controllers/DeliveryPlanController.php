@@ -93,6 +93,11 @@ class DeliveryPlanController extends Controller
     {
         abort_unless(Access::manager($r->user()), 403);
         $data = $r->validate(['version' => ['required', 'integer', 'min:0'], 'source_ref' => ['required', 'string', 'max:2000'], 'ksb_ref' => ['required', 'string', 'max:2000'], 'qualifications_ref' => ['required', 'string', 'max:2000'], 'release_ref' => ['required', 'string', 'max:2000'], 'target_hours' => ['required', 'numeric', 'gt:0', 'max:10000'], 'practical_end_date'=>['nullable','date_format:Y-m-d'], 'apprenticeship_end_date'=>['nullable','date_format:Y-m-d'], 'basis' => ['required', Rule::in(['Full training retained', 'Controlled individual plan', 'Current Autocare RPL assessment'])]]);
+        foreach (['source_ref', 'ksb_ref', 'qualifications_ref', 'release_ref'] as $refField) {
+            if (DeliveryPlan::containsStagingPlaceholder($data[$refField] ?? null)) {
+                throw ValidationException::withMessages([$refField => 'Replace staging or importer placeholder wording with the approved live reference before saving.']);
+            }
+        }
         DB::transaction(function () use ($r, $apprentice, $data): void {
             [$a, $row] = $this->lock($r, $apprentice);
             $before = $row->draft;
@@ -173,6 +178,9 @@ class DeliveryPlanController extends Controller
             $blocks = $d['blocks'] ?? []; $details = $d['details'] ?? [];
             if (count($blocks) !== 12 || collect($blocks)->contains(fn ($b) => ! filled($b['start']) || ! filled($b['end']) || $b['hours'] === null) || ! $a->start_date || ! filled($a->employerLabel()) || ! filled($details['source_ref'] ?? null) || ! filled($details['ksb_ref'] ?? null) || ! filled($details['qualifications_ref'] ?? null) || ! filled($details['release_ref'] ?? null) || ! isset($details['target_hours']) || abs(array_sum(array_column($blocks, 'hours')) - (float) $details['target_hours']) > 0.001) {
                 throw ValidationException::withMessages(['version' => 'Complete all twelve dated blocks/hours and the controlled source references. Planned hours must equal the occupational target; first learning and employer must be recorded.']);
+            }
+            if (DeliveryPlan::hasStagingPlaceholderDetails($details)) {
+                throw ValidationException::withMessages(['version' => 'Staging or importer placeholder wording cannot be approved as a live source reference. Update the plan details with approved live references first.']);
             }
             if (isset($details['practical_end_date'], $details['apprenticeship_end_date'])) {
                 $practical = $details['practical_end_date'];

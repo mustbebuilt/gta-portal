@@ -6,7 +6,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 class StagingAcceptanceController extends Controller {
- private function manager(Request $r):void {abort_unless(Acceptance::allowed($r->user()),403);}
+ private function manager(Request $r):void {abort_unless(Acceptance::available(),404);abort_unless(Acceptance::allowed($r->user()),403);}
  private function privateView(string $view,array $data=[]) {return response()->view('acceptance.'.$view,$data)->header('Cache-Control','no-store, private')->header('Referrer-Policy','no-referrer');}
  private function details(Request $r):array {
   $d=$r->validate(['title'=>['required','string','max:160'],'target'=>['required','string','max:200'],'reference'=>['required','string','max:300'],'programmes'=>['required','string','max:2000'],'exclusions'=>['required','string','max:2000'],'live_messaging'=>['nullable','boolean'],'confirmed'=>['accepted']]);return [...collect($d)->only(['title','target','reference','programmes','exclusions'])->all(),'live_messaging'=>$r->boolean('live_messaging')];

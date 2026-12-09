@@ -122,7 +122,9 @@ class PortalNavigation
         if($manage) {
             $links[]=$item('Evidence recovery rehearsals','evidence-restore.index',[],['evidence-restore.*']);
             $links[]=$item('Staff caseload handovers','staff-handovers.index',[],['staff-handovers.*']);
-            $links[]=$item('Staging acceptance','acceptance.index',[],['acceptance.*']);
+            if (\App\Support\StagingAcceptance::available()) {
+                $links[]=$item('Staging acceptance','acceptance.index',[],['acceptance.*']);
+            }
             $links[]=$item('Reminder delivery outcomes','receipt-operations.index',[],['receipt-operations.*']);
             $links[]=$item('Apprentice reminder delivery','apprentice-notifications.index',[],['apprentice-notifications.*']);
             $links[]=$item('Reminder mail pilot','reminder-mail.index',[],['reminder-mail.*']);
