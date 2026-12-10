@@ -163,15 +163,22 @@ html[data-theme="dark"] .gta-blueprint .sidebar nav.grouped-navigation a[aria-cu
 .gta-blueprint .rol-badge {
     display: inline-flex;
     align-items: center;
-    padding: 3px 9px;
-    border-radius: 9999px;
-    background: #b91c1c;
-    color: #ffffff;
-    font-size: 12px;
+    min-height: 30px;
+    padding: 4px 10px;
+    border-radius: 6px;
+    background: #fde8e8;
+    color: #9b1c1c;
+    border: 1px solid #f8b4b4;
+    font-size: 13px;
     font-weight: 700;
     line-height: 1.2;
-    letter-spacing: .2px;
+    letter-spacing: .1px;
     white-space: nowrap;
+}
+html[data-theme="dark"] .gta-blueprint .rol-badge {
+    background: #4c1d24;
+    color: #fecaca;
+    border-color: #991b1b;
 }
 
 @media (max-width: 1099px) {

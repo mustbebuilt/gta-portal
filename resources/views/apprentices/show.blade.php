@@ -6,7 +6,7 @@
         <h1 class="rol-name-line">
             <span>{{ $apprentice->first_name }} {{ $apprentice->last_name }}</span>
             @if(($canRetention ?? false) && ($rolScore?->assessed) && ($rolScore->score ?? 0) >= 30)
-                <span class="rol-badge" data-rol-badge="{{ $rolScore->score }}" aria-label="Risk of Leaving score {{ $rolScore->score }}%">RoL {{ $rolScore->score }}%</span>
+                <span class="rol-badge" data-rol-badge="{{ $rolScore->score }}" aria-label="Risk of Leaving, {{ $rolScore->score }}%">RoL {{ $rolScore->score }}%</span>
             @endif
         </h1>
         <p class="eyebrow">{{ $apprentice->reference }}</p>

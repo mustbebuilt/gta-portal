@@ -63,7 +63,7 @@
                         <p class="muted">{{ $task->due_date ? 'Due '.$task->due_date->format('j M Y') : 'Due date not set' }}</p>
                         @if(!$isReflection && !$release['open'])<p>{{ $release['label'] }}</p>@endif
                     </div>
-                    <span class="status {{ $task->status === 'Approved' ? 'achieved' : ($task->markingOverdue() ? 'red' : 'neutral') }}">
+                    <span class="status {{ $task->status === 'Approved' ? 'achieved' : ($task->markingOverdue() ? 'red' : ($task->status === 'Awaiting marking' ? 'green' : 'neutral')) }}">
                         {{ $task->markingOverdue() ? 'Overdue marking' : (['Referred' => 'Returned for changes'][$task->status] ?? $task->status) }}
                     </span>
                 </article>

@@ -51,13 +51,22 @@ class TrainingSession extends Model
         if (! $this->ended()) {
             return 'Planned';
         }
-        $marks = $this->relationLoaded('marks') ? $this->marks : $this->marks()->get(['apprentice_id', 'code']);
-        $markedCount = $marks->filter(fn ($m) => filled($m->code))->count();
-        if ($markedCount === 0) {
+        $marks = $this->relationLoaded('marks') ? $this->marks : $this->marks()->get(['apprentice_id', 'code', 'otj_confirmed']);
+        $marked = $marks->filter(fn ($m) => filled($m->code));
+        if ($marked->isEmpty()) {
             return 'Ended — register not marked';
         }
+
+        $hasSubmissionEvent = collect($this->history ?? [])->contains(fn ($e) => in_array($e['event'] ?? null, ['register_saved', 'attendance_saved', 'submitted', 'attendance_corrected'], true));
+        $attended = $marked->filter(fn ($m) => in_array($m->code, ['O', 'T'], true));
+        $allAttendedConfirmed = $attended->isNotEmpty() && $attended->every(fn ($m) => (bool) $m->otj_confirmed);
+
+        if (! $hasSubmissionEvent && ! $allAttendedConfirmed) {
+            return 'Marked — awaiting submission';
+        }
+
         $memberCount = is_array($this->members) ? count(array_unique(array_map('intval', $this->members))) : 0;
 
-        return $memberCount > 0 && $markedCount >= $memberCount ? 'Submitted' : 'Partially marked';
+        return $memberCount > 0 && $marked->count() >= $memberCount ? 'Submitted' : 'Partially marked';
     }
 }

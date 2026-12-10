@@ -35,6 +35,27 @@
     .journey-vehicle img { width: 21px; height: 32px; }
     .journey-vehicle--neutral { width: 22px; height: 22px; }
 }
+.journey-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    align-items: center;
+    margin: 10px 0;
+    font-size: 13px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .4px;
+}
+.journey-legend > span { display: inline-flex; align-items: center; gap: 6px; }
+.journey-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.journey-dot--recorded { background: #187545; }
+.journey-dot--upcoming { background: #94a3b8; }
+.journey-pin--recorded { background: #187545; border-color: #ffffff; }
+.journey-pin--upcoming { background: #94a3b8; border-color: #ffffff; }
+.journey-stop--upcoming .panel { opacity: .9; border-style: dashed; }
+@media (prefers-reduced-motion: reduce) {
+    .journey-vehicle { box-shadow: 0 0 0 3px #5ed2f277; animation: none; }
+}
 @media print {
     .journey-vehicle { display: none; }
 }
