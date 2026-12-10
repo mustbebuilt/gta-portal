@@ -5,10 +5,11 @@
 <link rel="stylesheet" href="{{ asset('assets/task-sheet.css') }}?v=3">
 <div class="task-sheet">
 @php($isKnowledge = $task->template['kind'] === 'knowledge')
+@php($isJobcard = $task->template['kind'] === 'jobcard')
 @php($isEditing = !$isKnowledge && $task->editable() && ($reflection ? ($reflectionLearner && $reflection['end_open']) : $learner))
 @php($showLearnerFeedback = $reflectionLearner && in_array($task->status, ['Approved', 'Referred'], true))
 @php($markingFocus = $queue !== null && $tutor && $task->status === 'Awaiting marking')
-<header class="page-heading task-sheet-heading"><div><p class="eyebrow">{{ $apprentice->first_name }} {{ $apprentice->last_name }} · Block {{ $task->block }}</p><h1>{{ $task->title }}</h1><p>{{ $task->theme }}</p><span class="status {{ $task->status==='Approved'?'achieved':($task->markingOverdue()?'red':'neutral') }}">{{ $task->markingOverdue()?'Overdue marking':$task->status }}</span></div><div class="toolbar">
+<header class="page-heading task-sheet-heading"><div><p class="eyebrow">{{ $apprentice->first_name }} {{ $apprentice->last_name }} · Block {{ $task->block }}</p><h1>{{ $task->title }}</h1><p>{{ $task->theme }}</p><span class="status {{ $task->status==='Approved'?'achieved':($task->markingOverdue()?'red':($task->status==='Awaiting marking'?'green':'neutral')) }}">{{ $task->markingOverdue()?'Overdue marking':$task->status }}</span></div><div class="toolbar">
     @unless(\App\Support\Workday83::returnParameters(request()))
         @if($queue !== null)
             <a class="button" href="{{ route('marking.index', $queue) }}">Back to Work to mark</a>
@@ -47,8 +48,8 @@
 @if($planning->isNotEmpty())<details class="panel" @unless($markingFocus) open @endunless><summary>Approved Block 9 planning guidance</summary><p class="muted">Use the existing answer fields for this guidance.</p>@foreach($planning as $activity)<p><strong>{{ $activity['code'] }}:</strong> {{ $activity['instruction'] }}</p>@endforeach</details>@endif
 @if($practicalBrief && !$markingFocus)
     @include('learning.practical-brief', ['brief' => $practicalBrief])
-@else
-<details class="panel" @if(!$reflection && !$markingFocus && ($presentation || (isset($task->template['catalogueId']) && $task->template['catalogueId']!=='autocare')))open @endif><summary>Task instructions and source</summary><p class="recorded-answer">{{ $task->template['instructions'] }}</p><p class="muted">Source: {{ $task->template['filename'] }} · Version {{ $task->template['version'] }}. </p></details>
+@elseif(!$isJobcard)
+<details class="panel" @if(!$reflection && !$markingFocus && ($presentation || (isset($task->template['catalogueId']) && $task->template['catalogueId']!=='autocare')))open @endif><summary>Task instructions and source</summary><p class="recorded-answer">{{ $task->template['instructions'] ?? '' }}</p><p class="muted">Source: {{ $task->template['filename'] }} · Version {{ $task->template['version'] ?? '' }}. </p></details>
 @endif
 @if($presentation && (!$practicalBrief || $markingFocus))
 <details class="panel">
@@ -96,16 +97,21 @@
                 @include('learning.activity-checklist', ['answers'=>$currentAnswers, 'editing'=>true])
                 @include('learning.fields', ['fields'=>$fields,'values'=>$currentAnswers,'readonly'=>false])
             @endif
-            <details class="panel" @if($errors->has('file') || $errors->has('files') || $errors->has('files.*') || $errors->has('description') || $errors->has('kind') || $errors->has('camera_photo') || $errors->has('camera_description')) open @endif>
+            @php($requiresChecklist = \App\Support\TaskCatalogue::savedKey($task) === 'autocare' && $task->reference === 'b1-t3' && ! $currentEvidence->contains('kind', 'inspection-checklist'))
+            @php($defaultEvidenceKind = old('kind', $requiresChecklist ? 'inspection-checklist' : 'supporting-evidence'))
+            <details class="panel" @if($requiresChecklist || $errors->has('file') || $errors->has('files') || $errors->has('files.*') || $errors->has('description') || $errors->has('kind') || $errors->has('camera_photo') || $errors->has('camera_description')) open @endif>
                 <summary>Add evidence files</summary>
+                @if($requiresChecklist)
+                    <p class="notice"><strong>Required evidence:</strong> Upload your completed Inspection checklist using the <strong>Inspection checklist</strong> evidence type below before submitting.</p>
+                @endif
                 <label for="task-combined-file">Choose files (PDF, JPEG, PNG or DOCX). Up to five uploads per save, including any photo taken below. 15 MB each.</label>
                 <input id="task-combined-file" data-evidence-file name="files[]" type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.docx">
-                <div data-file-details @if($errors->hasAny(['kind','description','files.*'])) data-keep-open @endif>
+                <div data-file-details @if($requiresChecklist || $errors->hasAny(['kind','description','files.*'])) data-keep-open @endif>
                 <label for="task-combined-kind">Evidence type for these files</label>
                 <select id="task-combined-kind" data-evidence-kind name="kind">
-                    <option value="supporting-evidence" @selected(old('kind') === 'supporting-evidence')>Supporting evidence</option>
-                    <option value="inspection-checklist" @selected(old('kind') === 'inspection-checklist')>Inspection checklist</option>
-                    <option value="workplace-photo" @selected(old('kind') === 'workplace-photo')>Workplace photo</option>
+                    <option value="supporting-evidence" @selected($defaultEvidenceKind === 'supporting-evidence')>Supporting evidence</option>
+                    <option value="inspection-checklist" @selected($defaultEvidenceKind === 'inspection-checklist')>Inspection checklist</option>
+                    <option value="workplace-photo" @selected($defaultEvidenceKind === 'workplace-photo')>Workplace photo</option>
                 </select>
                 <label for="task-photo-description">Evidence note (required for workplace photos)</label>
                 <textarea id="task-photo-description" data-photo-description name="description" rows="3" maxlength="5000">{{ old('description') }}</textarea>
@@ -148,6 +154,9 @@
         <p><a class="button primary" href="#task-decision">Go to marking decision</a></p>
     @endif
 </section>
+@if($isJobcard)
+<details class="panel"><summary>Task instructions and source</summary><p class="recorded-answer">{{ $task->template['instructions'] ?? '' }}</p><p class="muted">Source: {{ $task->template['filename'] }} · Version {{ $task->template['version'] ?? '' }}.</p></details>
+@endif
 @if($tutor && ($task->status === 'Awaiting marking' || ($isKnowledge && $task->editable())))
     @include('learning.task-decision')
 @endif

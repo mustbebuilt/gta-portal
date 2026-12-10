@@ -183,18 +183,20 @@ return [$u, $a, $t, $admin, $p];
         $this->travelTo(now()->setDate(2026, 11, 16)->setTime(12, 0));
         [$a,$admin,$ceo,$tutor,$u,$adviser,$plan,$mentor,$review] = $this->readyFixture();
         $record = $this->uploadCopy($a, $review, $admin);
-        $this->assertCount(1, J::for($u, $a)['events']);
+        $this->assertCount(2, J::for($u, $a)['events']);
         SignedReviews::confirm($record, $ceo, 1);
         $data = J::for($u, $a);
-        $this->assertCount(2, $data['events']);
-        $event = $data['events'][1];
+        $this->assertCount(3, $data['events']);
+        $event = collect($data['events'])->firstWhere('title', 'Checked progress review');
+        $this->assertNotNull($event);
         $this->assertSame('2026-11-06', $event['date']);
         $this->assertNull($event['url']);
         $this->assertSame('2027-01-15', $data['nextStep']['review']['next_due']);
         $this->actingAs($u)->get(route('journey.show', $a))->assertOk()->assertSee('Checked progress review')->assertSee('06/11/2026')->assertSee('15/01/2027')->assertDontSee('Fictional recorded three-way review')->assertDontSee('source.pdf');
         $staff = J::for($tutor, $a);
-        $this->assertSame(route('reviews.signed.form', $review), $staff['events'][1]['url']);
-        $this->actingAs($tutor)->get($staff['events'][1]['url'])->assertOk();
+        $staffReview = collect($staff['events'])->firstWhere('title', 'Checked progress review');
+        $this->assertSame(route('reviews.signed.form', $review), $staffReview['url']);
+        $this->actingAs($tutor)->get($staffReview['url'])->assertOk();
     }
 
     public function test_withdrawn_copy_retires_review_milestone(): void
@@ -203,7 +205,8 @@ return [$u, $a, $t, $admin, $p];
         $record = $this->uploadCopy($a, $review, $admin);
         SignedReviews::confirm($record, $ceo, 1);
         SignedReviews::withdraw($record->fresh(), $admin, 2, 'Fictional correction');
-        $this->assertCount(1, J::for($u, $a)['events']);
+        $this->assertCount(2, J::for($u, $a)['events']);
+        $this->assertNull(collect(J::for($u, $a)['events'])->firstWhere('title', 'Checked progress review'));
         $this->assertNull(J::for($u, $a)['nextStep']['review']['next_due']);
     }
 
@@ -213,7 +216,8 @@ return [$u, $a, $t, $admin, $p];
         $record = $this->uploadCopy($a, $review, $admin);
         SignedReviews::confirm($record, $ceo, 1);
         $record->refresh()->update(['snapshot_hash' => str_repeat('0', 64)]);
-        $this->assertCount(1, J::for($u, $a)['events']);
+        $this->assertCount(2, J::for($u, $a)['events']);
+        $this->assertNull(collect(J::for($u, $a)['events'])->firstWhere('title', 'Checked progress review'));
         $this->assertSame(1, J::for($u, $a)['reviewChecks']);
         $this->actingAs($u)->get(route('journey.show', $a))->assertOk()->assertSee('A checked review record needs source checking');
     }
@@ -261,7 +265,8 @@ return [$u, $a, $t, $admin, $p];
         SignedReviews::confirm($record,$ceo,1);
         $record->refresh()->update($kind === 'self' ? ['checked_by' => $admin->id] : ['checked_at' => now()->addDay()]);
         $data = J::for($u,$a);
-        $this->assertCount(1,$data['events']);
+        $this->assertCount(2,$data['events']);
+        $this->assertNull(collect($data['events'])->firstWhere('title', 'Checked progress review'));
         $this->assertSame(1,$data['reviewChecks']);
         $this->assertNull($data['nextStep']['review']['next_due']);
     }

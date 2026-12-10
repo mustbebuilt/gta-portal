@@ -239,7 +239,7 @@
                 <h2 class="rol-name-line">
                     <span>{{ $person->first_name }} {{ $person->last_name }}</span>
                     @if($rol && $rol->assessed && ($rol->score ?? 0) >= 30)
-                        <span class="rol-badge" data-rol-badge="{{ $rol->score }}" aria-label="Risk of Leaving score {{ $rol->score }}%">RoL {{ $rol->score }}%</span>
+                        <span class="rol-badge" data-rol-badge="{{ $rol->score }}" aria-label="Risk of Leaving, {{ $rol->score }}%">RoL {{ $rol->score }}%</span>
                     @endif
                 </h2>
                 <p class="muted">{{ $person->reference }} · {{ $person->groupLabel() ?? 'Group not assigned' }}</p>

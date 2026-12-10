@@ -7,7 +7,8 @@ class JourneyOverview {
   abort_unless(LearningAccess::training($user,$a),403);
   $review=ReviewNextStep::for($user,$a);$events=array_merge(JourneyEvents::for($a),$review['milestones']);
   usort($events,fn($x,$y)=>strcmp($x['date'],$y['date'])?:strcmp($x['title'],$y['title']));
+  $upcoming=JourneyEvents::upcoming($a);
   $position=ApprenticeExperience::home($a);$position['review']=$review['cycle'];
-  return ['events'=>$events,'blocks'=>$position['blocks'],'nextStep'=>$position,'appointment'=>$review['appointment'],'appointmentLimited'=>$review['limited'],'reviewChecks'=>$review['checks'],'reviewSchedule'=>$review,'gatewaySummary'=>GatewaySummary::for($user,$a)];
+  return ['events'=>$events,'upcoming'=>$upcoming,'blocks'=>$position['blocks'],'nextStep'=>$position,'appointment'=>$review['appointment'],'appointmentLimited'=>$review['limited'],'reviewChecks'=>$review['checks'],'reviewSchedule'=>$review,'gatewaySummary'=>GatewaySummary::for($user,$a)];
  }
 }
