@@ -169,8 +169,15 @@ class SupportReferralController extends Controller
                     ->first(fn (SupportConcern $c) => SupportRegisterArea::forConcern($c) === SupportRegisterArea::SUPPORT);
 
                 if (! $activeSupportMarker) {
+                    $hasBulkSupportMarker = DB::table('apprentice_markers')
+                        ->where('apprentice_id', $lockedApprentice->id)
+                        ->whereNotIn('code', self::NON_PLAN_MARKERS)
+                        ->get(['code', 'register_area'])
+                        ->contains(fn ($m) => SupportRegisterArea::forCode($m->code, $m->register_area) === SupportRegisterArea::SUPPORT);
                     throw ValidationException::withMessages([
-                        'marker_code' => 'An active Support marker is required before opening a new Support Plan. Select a Support marker in this workflow.',
+                        'marker_code' => $hasBulkSupportMarker
+                            ? 'An active classified Support review record is required before opening a new Support Plan. Inclusion markers saved through bulk inclusion do not open a formal Support review record on their own — select a Support marker below to open one.'
+                            : 'An active Support marker is required before opening a new Support Plan. Select a Support marker in this workflow.',
                     ]);
                 }
 
