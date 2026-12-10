@@ -15,9 +15,11 @@ class ManagementSnapshot
     {
         $ids = $people->pluck('id')->all();
         $attendance = AttendanceLedger::forIds($ids);
-        $tasksByApprentice = $ids ? LearningTask::whereIn('apprentice_id', $ids)
+        $tasksByApprentice = $ids ? \Illuminate\Support\Facades\DB::table('learning_tasks')
+            ->whereIn('apprentice_id', $ids)
             ->get(['id', 'apprentice_id', 'version', 'status', 'due_date', 'submitted_at', 'template->sha256 as template_sha256'])
             ->groupBy('apprentice_id') : collect();
+        $overdueCutoff = now()->subDays(7);
         $qualificationsByApprentice = $ids ? Qualification::whereIn('apprentice_id', $ids)->get()->groupBy('apprentice_id') : collect();
         $topicsByApprentice = $ids ? TrainingTopic::whereIn('apprentice_id', $ids)->get(['id', 'apprentice_id', 'status', 'planned_hours'])->groupBy('apprentice_id') : collect();
         $actionsByApprentice = $ids ? SmartAction::with(['task' => fn ($q) => $q->select('id', 'apprentice_id', 'reference', 'block', 'title', 'status', 'due_date', 'submitted_at')])
@@ -28,7 +30,7 @@ class ManagementSnapshot
 
         $rows = [];
         $checks = [];
-        ReportRead85::run($people, function () use ($people, $attendance, $tasksByApprentice, $qualificationsByApprentice, $topicsByApprentice, $actionsByApprentice, $reviewsByApprentice, $signedByApprentice, $outcomesByApprentice, &$rows, &$checks): void {
+        ReportRead85::run($people, function () use ($people, $attendance, $tasksByApprentice, $overdueCutoff, $qualificationsByApprentice, $topicsByApprentice, $actionsByApprentice, $reviewsByApprentice, $signedByApprentice, $outcomesByApprentice, &$rows, &$checks): void {
             foreach ($people as $a) {
                 $tasks = $tasksByApprentice->get($a->id, collect());
                 $qualifications = $qualificationsByApprentice->get($a->id, collect());
@@ -52,13 +54,13 @@ class ManagementSnapshot
                 if ($qualifications->contains(fn ($q) => $q->position() === 'Date check')) { $issues[] = 'Qualification start/target dates need checking'; }
                 if ($otj['pending_sources'] || $otj['invalid_sources']) { $issues[] = 'OTJ sources await confirmation or reconciliation'; }
                 $checks[] = ['apprentice_id' => $a->id, 'reference' => $a->reference, 'issues' => $issues];
-                $rows[] = ['id' => $a->id, 'reference' => $a->reference, 'name' => $a->first_name.' '.$a->last_name, 'programme' => $a->programmeLabel(), 'tutor' => $a->tutor?->name, 'group' => $a->groupLabel(), 'task_counts' => ['assigned' => $tasks->count(), 'approved' => $tasks->where('status', 'Approved')->count(), 'awaiting' => $tasks->where('status', 'Awaiting marking')->count(), 'overdue_marking' => $tasks->filter(fn ($t) => $t->markingOverdue())->count(), 'source_required' => $tasks->where('status', 'Source required')->count()],
+                $rows[] = ['id' => $a->id, 'reference' => $a->reference, 'name' => $a->first_name.' '.$a->last_name, 'programme' => $a->programmeLabel(), 'tutor' => $a->tutor?->name, 'group' => $a->groupLabel(), 'task_counts' => ['assigned' => $tasks->count(), 'approved' => $tasks->where('status', 'Approved')->count(), 'awaiting' => $tasks->where('status', 'Awaiting marking')->count(), 'overdue_marking' => $tasks->filter(fn ($t) => $t->status === 'Awaiting marking' && $t->submitted_at && \Carbon\Carbon::parse($t->submitted_at)->lt($overdueCutoff))->count(), 'source_required' => $tasks->where('status', 'Source required')->count()],
                     'attendance' => $attendance[$a->id]['report'], 'otj' => $otj, 'otj_sources' => $otjPosition['rows'], 'plan_hash' => $plan['hash'] ?? null,
                     'qualifications' => $qualifications->map(fn ($q) => ['id' => $q->id, 'version' => $q->version, 'subject' => $q->subject, 'title' => $q->title, 'level' => $q->level, 'status' => $q->status, 'result' => $q->result, 'target' => $q->target()?->toDateString(), 'position' => $q->position()])->all(),
                     'topics' => ['assigned' => $topics->filter(fn ($t) => (float) $t->planned_hours > 0)->count(), 'completed' => $topics->filter(fn ($t) => (float) $t->planned_hours > 0 && $t->status === 'Completed')->count()],
                     'actions' => ['open' => $actions->filter(fn ($x) => $x->currentStatus() !== 'Completed')->count(), 'overdue' => $actions->filter(fn ($x) => $x->overdue())->count()],
                     'reviews' => ['draft' => $reviews->where('state', 'Draft')->count(), 'ready_for_signatures' => $reviews->where('state', 'Ready for signatures')->whereNotIn('id', $confirmedReviewIds)->count(), 'confirmed_copies' => $reviewCycle['confirmed_count'], 'cycle' => $reviewCycle, 'completed_history' => 'Confirmed external signed copies only; whole-history compliance not verified'],
-                    'outcome' => collect($outcomesByApprentice->get($a->id)?->context ?? [])->only('status', 'achievement')->all(), 'source_versions' => ['signed_copies' => $signedRecords->map(fn ($r) => $r->only('id', 'version', 'snapshot_hash', 'checked_at', 'withdrawn_at'))->all(), 'reviews' => $reviews->map(fn ($r) => $r->only('id', 'version', 'state'))->all(), 'apprentice' => $a->version, 'tasks' => $tasks->map(fn ($t) => ['id' => $t->id, 'version' => $t->version, 'template_hash' => $t->template_sha256])->all()]];
+                    'outcome' => collect($outcomesByApprentice->get($a->id)?->context ?? [])->only('status', 'achievement')->all(), 'source_versions' => ['signed_copies' => $signedRecords->map(fn ($r) => $r->only('id', 'version', 'snapshot_hash', 'checked_at', 'withdrawn_at'))->all(), 'reviews' => $reviews->map(fn ($r) => $r->only('id', 'version', 'state'))->all(), 'apprentice' => $a->version, 'tasks' => $tasks->map(fn ($t) => ['id' => (int) $t->id, 'version' => (int) $t->version, 'template_hash' => $t->template_sha256])->all()]];
             }
         });
         return ['captured_at' => now()->toIso8601String(), 'scope_apprentice_ids' => $ids, 'apprentices' => $rows, 'checks' => $checks, 'summary' => ['apprentices' => count($rows), 'waiting_tasks' => array_sum(array_column(array_column($rows, 'task_counts'), 'awaiting')), 'overdue_marking' => array_sum(array_column(array_column($rows, 'task_counts'), 'overdue_marking')), 'overdue_actions' => array_sum(array_column(array_column($rows, 'actions'), 'overdue')), 'records_with_checks' => count(array_filter($checks, fn ($c) => count($c['issues']) > 0))],

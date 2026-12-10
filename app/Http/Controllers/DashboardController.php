@@ -78,7 +78,7 @@ class DashboardController extends Controller
 
     public function report(Request $r): View
     {
-        $data = $this->data($r);
+        $data = $this->data($r, true, false);
         $data['reviewCycles'] = \App\Support\SignedReviews::cyclesSummaryByApprentice($data['apprentices']->pluck('id')->all());
 
         return view('dashboard.report', $data);
@@ -86,7 +86,7 @@ class DashboardController extends Controller
 
     public function pdf(Request $r): Response
     {
-        return PortalPdf::response('pdf.operational', $this->data($r), 'GTA-Operational-Report-'.today()->format('Y-m-d'));
+        return PortalPdf::response('pdf.operational', $this->data($r, true, false), 'GTA-Operational-Report-'.today()->format('Y-m-d'));
     }
 
     public function inspection(Request $r): View
@@ -103,7 +103,7 @@ class DashboardController extends Controller
         return response()->view('dashboard.journey', ['apprentice' => $apprentice]+\App\Support\JourneyOverview::for($r->user(),$apprentice))->header('Cache-Control','no-store, private')->header('Referrer-Policy','no-referrer');
     }
 
-    private function data(Request $r,bool $includeAttendance=true): array
+    private function data(Request $r, bool $includeAttendance = true, bool $allTasks = true): array
     {
         abort_unless(in_array($r->user()->role, ['admin', 'ceo', 'tutor', 'apprentice'], true), 403);
         $visible = Apprentice::visibleTo($r->user())->with(['groupRecord', 'tutor', 'programmeRecord', 'employerRecord'])->orderBy('last_name')->get();
@@ -119,18 +119,44 @@ class DashboardController extends Controller
         }
         $ids = $scope->pluck('id');
         $scopeById = $scope->keyBy('id');
-        // Dashboard and operational reports need decision metadata, not complete task instructions, answers or evidence history.
-        // This projection is used only for read responses; task forms and writes fetch their original records.
-        $tasks = LearningTask::whereIn('apprentice_id', $ids)
-            ->get(['id', 'apprentice_id', 'reference', 'block', 'title', 'theme', 'status', 'due_date', 'submitted_at', 'template->kind as summary_kind', 'template->catalogueId as summary_catalogue']);
-        foreach ($tasks as $task) {
-            $attributes = $task->getAttributes();
-            $attributes['template'] = json_encode(['kind' => $task->summary_kind ?? 'source-pending', 'catalogueId' => $task->summary_catalogue ?? 'autocare'], JSON_THROW_ON_ERROR);
-            unset($attributes['summary_kind'], $attributes['summary_catalogue']);
-            $task->setRawAttributes($attributes, true);
-            if ($person = $scopeById->get($task->apprentice_id)) {
-                $task->setRelation('apprentice', $person);
+        if ($allTasks) {
+            // Dashboard and operational reports need decision metadata, not complete task instructions, answers or evidence history.
+            // This projection is used only for read responses; task forms and writes fetch their original records.
+            $tasks = LearningTask::whereIn('apprentice_id', $ids)
+                ->get(['id', 'apprentice_id', 'reference', 'block', 'title', 'theme', 'status', 'due_date', 'submitted_at', 'template->kind as summary_kind', 'template->catalogueId as summary_catalogue']);
+            foreach ($tasks as $task) {
+                $attributes = $task->getAttributes();
+                $attributes['template'] = json_encode(['kind' => $task->summary_kind ?? 'source-pending', 'catalogueId' => $task->summary_catalogue ?? 'autocare'], JSON_THROW_ON_ERROR);
+                unset($attributes['summary_kind'], $attributes['summary_catalogue']);
+                $task->setRawAttributes($attributes, true);
+                if ($person = $scopeById->get($task->apprentice_id)) {
+                    $task->setRelation('apprentice', $person);
+                }
             }
+            $totalTasksCount = $tasks->count();
+            $approvedTasksCount = $tasks->where('status', 'Approved')->count();
+            $waitingTasks = $tasks->where('status', 'Awaiting marking');
+        } else {
+            $statusCounts = $ids->isEmpty()
+                ? collect()
+                : \Illuminate\Support\Facades\DB::table('learning_tasks')
+                    ->whereIn('apprentice_id', $ids)
+                    ->selectRaw('status, COUNT(*) as total')
+                    ->groupBy('status')
+                    ->pluck('total', 'status');
+            $totalTasksCount = (int) $statusCounts->sum();
+            $approvedTasksCount = (int) ($statusCounts['Approved'] ?? 0);
+            $tasks = $ids->isEmpty()
+                ? collect()
+                : LearningTask::whereIn('apprentice_id', $ids)
+                    ->where('status', 'Awaiting marking')
+                    ->get(['id', 'apprentice_id', 'reference', 'block', 'title', 'theme', 'status', 'due_date', 'submitted_at']);
+            foreach ($tasks as $task) {
+                if ($person = $scopeById->get($task->apprentice_id)) {
+                    $task->setRelation('apprentice', $person);
+                }
+            }
+            $waitingTasks = $tasks;
         }
         $topics = TrainingTopic::whereIn('apprentice_id', $ids)->get();
         $qualifications = Qualification::whereIn('apprentice_id', $ids)->get();
@@ -142,8 +168,7 @@ class DashboardController extends Controller
                 $action->setRelation('apprentice', $person);
             }
         }
-        $waitingTasks = $tasks->where('status', 'Awaiting marking');
-        $metrics = ['apprentices' => $scope->count(), 'approved' => $tasks->where('status', 'Approved')->count(), 'tasks' => $tasks->count(), 'awaiting' => $waitingTasks->count(), 'overdue_marking' => $waitingTasks->filter(fn ($t) => $t->markingOverdue())->count(), 'marking_date_checks' => $waitingTasks->filter(fn ($t) => ! $t->submitted_at)->count(), 'overdue_actions' => $actions->filter(fn ($a) => $a->overdue())->count(), 'qualifications_achieved' => $qualifications->filter(fn ($q) => $q->achieved())->count(), 'qualifications_overdue' => $qualifications->filter(fn ($q) => $q->position() === 'Overdue')->count(), 'qualification_date_checks' => $qualifications->filter(fn ($q) => $q->position() === 'Date check')->count()];
+        $metrics = ['apprentices' => $scope->count(), 'approved' => $approvedTasksCount, 'tasks' => $totalTasksCount, 'awaiting' => $waitingTasks->count(), 'overdue_marking' => $waitingTasks->filter(fn ($t) => $t->markingOverdue())->count(), 'marking_date_checks' => $waitingTasks->filter(fn ($t) => ! $t->submitted_at)->count(), 'overdue_actions' => $actions->filter(fn ($a) => $a->overdue())->count(), 'qualifications_achieved' => $qualifications->filter(fn ($q) => $q->achieved())->count(), 'qualifications_overdue' => $qualifications->filter(fn ($q) => $q->position() === 'Overdue')->count(), 'qualification_date_checks' => $qualifications->filter(fn ($q) => $q->position() === 'Date check')->count()];
 
         $tutorMarking = [];
         if ($r->user()->role !== 'apprentice') {

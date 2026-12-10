@@ -59,20 +59,45 @@ class DeliveryPlan
     public static function approved(Apprentice $a): ?array
     {
         return ReportRead85::remember('approved_plan:'.$a->id, function () use ($a): ?array {
-            $row = ReportRead85::rows(IndividualDeliveryPlan::class, $a->id, fn () => IndividualDeliveryPlan::where('apprentice_id', $a->id)->get())->first();
-            if (! $row?->active || ! $row->approved || ! self::identityMatches($a, $row->approved['identity'] ?? null)) {
+            $frameIds = ReportRead85::ids();
+            if ($frameIds !== null && in_array($a->id, $frameIds, true)) {
+                $rawByApprentice = ReportRead85::remember('approved_plans_raw', function () use ($frameIds): array {
+                    $map = [];
+                    $rows = \Illuminate\Support\Facades\DB::table('individual_delivery_plans')
+                        ->whereIn('apprentice_id', $frameIds)
+                        ->where('active', true)
+                        ->whereNotNull('approved')
+                        ->orderBy('id')
+                        ->get(['apprentice_id', 'approved']);
+                    foreach ($rows as $row) {
+                        $aid = (int) $row->apprentice_id;
+                        if (! array_key_exists($aid, $map)) {
+                            $decoded = is_string($row->approved) ? json_decode($row->approved, true) : $row->approved;
+                            $map[$aid] = is_array($decoded) ? $decoded : null;
+                        }
+                    }
+
+                    return $map;
+                });
+                $approved = $rawByApprentice[$a->id] ?? null;
+            } else {
+                $row = IndividualDeliveryPlan::where('apprentice_id', $a->id)->first();
+                $approved = ($row?->active && is_array($row->approved)) ? $row->approved : null;
+            }
+
+            if (! $approved || ! self::identityMatches($a, $approved['identity'] ?? null)) {
                 return null;
             }
 
-            if ($binding = $row->approved['rpl_binding'] ?? null) {
+            if ($binding = $approved['rpl_binding'] ?? null) {
                 $position = self::rplPosition($a, $binding);
-                if (! $position || ! self::targetMatches($position, $row->approved['details']['target_hours'] ?? null)) {
+                if (! $position || ! self::targetMatches($position, $approved['details']['target_hours'] ?? null)) {
                     return null;
                 }
             }
 
             // A later blank-task release does not rewrite an already approved individual plan.
-            return $row->approved;
+            return $approved;
         });
     }
 
