@@ -33,7 +33,8 @@
     @include('setup68.employer-fields', ['employerFields' => old('data', $saved)])
 </details>
 <label><input type="checkbox" name="data[use_contact]" value="1" @checked(old('data.use_contact', $saved['use_contact'] ?? false))> Use the employer’s workplace contact or mentor</label>
-<h2>Employer RPLE Assessment</h2>
+<h2>Employer RPLE Assessment and Release Arrangements</h2>
+<p class="muted">Record the employer agreement reference (or upload the signed agreement) covering employer release and delivery arrangements. This pulls straight through to the Individual Delivery Plan.</p>
 @if(($p['rpl']['mode'] ?? null) === 'applies')
     @if(!$agreementIssue)
         <p>Verified for the saved employer and prior learning record.</p>

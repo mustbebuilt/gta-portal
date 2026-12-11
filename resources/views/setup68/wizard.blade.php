@@ -8,7 +8,32 @@
 @if($errors->any())<div role="alert" class="warn"><h2>Check these details</h2><ul>@foreach($errors->all() as $error)<li>{{$error}}</li>@endforeach</ul></div>@endif
 @php($shownCalc=$batch_calculation??$review['calculation'])
 @if($shownCalc && $step === 4 && $draft->state !== 'Draft')<p>{{isset($batch_calculation)?'Preview of the selected batch — not yet saved.':'Saved training-hours preview. Confirm the setup in Step 7 to apply these hours.'}}</p><div class="metrics">@foreach(['original_hours'=>'Original OTJ','removed_hours'=>'Hours removed','revised_hours'=>'Revised OTJ'] as $key=>$label)<div class="metric">{{$label}}<strong>{{number_format($shownCalc[$key],2)}} <small>hours</small></strong></div>@endforeach<div class="metric">Adjusted KSBs<strong>{{$shownCalc['adjusted_count']}} <small>of {{$shownCalc['ksb_count']}}</small></strong></div></div>@endif
-@if($draft->state==='Complete')<section class="panel"><h2>Setup complete</h2><p>The training plan and OTJ dashboard share the same approved target: <strong>{{number_format($p['approved_hours'],2)}} hours</strong>.</p><p>Use the apprentice login page for first-time access or password help.</p><div class="actions">@if(\App\Support\LearningAccess::manager(auth()->user()))<a class="button primary" href="{{ route('apprentice-onboarding.show', $draft->apprentice_id) }}">Apprentice login and password help</a>@endif<a class="button" href="{{route('apprentices.show',$draft->apprentice_id)}}">Open apprentice record</a><a class="button" href="{{route('delivery.show',$draft->apprentice_id)}}">Training plan</a><a class="button" href="{{route('otj.show',$draft->apprentice_id)}}">OTJ dashboard</a></div></section>@endif
+@if($draft->state === 'Complete')
+@php($setupApprentice = \App\Models\Apprentice::find($draft->apprentice_id))
+@php($planConfirmed = $setupApprentice && \App\Support\DeliveryPlan::approved($setupApprentice) !== null)
+<section class="panel">
+    <h2>Setup complete</h2>
+    @if($planConfirmed)
+        <p>The confirmed delivery plan and OTJ dashboard share the same target: <strong>{{ number_format($p['approved_hours'], 2) }} hours</strong>.</p>
+    @else
+        <p>A complete draft delivery plan has been prepared (<strong>{{ number_format($p['approved_hours'], 2) }} planned occupational hours</strong>). A different Administrator or CEO must now review and confirm it on the delivery plan screen before it counts as approved.</p>
+    @endif
+    <p>Use the apprentice login page for first-time access or password help.</p>
+    <div class="actions">
+        @if(!$planConfirmed)
+            <a class="button primary" href="{{ route('delivery.show', $draft->apprentice_id) }}">Review and confirm delivery plan</a>
+        @endif
+        @if(\App\Support\LearningAccess::manager(auth()->user()))
+            <a class="button @if($planConfirmed) primary @endif" href="{{ route('apprentice-onboarding.show', $draft->apprentice_id) }}">Apprentice login and password help</a>
+        @endif
+        <a class="button" href="{{ route('apprentices.show', $draft->apprentice_id) }}">Open apprentice record</a>
+        @if($planConfirmed)
+            <a class="button" href="{{ route('delivery.show', $draft->apprentice_id) }}">Training plan</a>
+        @endif
+        <a class="button" href="{{ route('otj.show', $draft->apprentice_id) }}">OTJ dashboard</a>
+    </div>
+</section>
+@endif
 @if($draft->state==='Draft'&&$step===5)
     @include('setup68.employer-search')
 @endif

@@ -56,17 +56,19 @@ class Pack82AuditRepairTest extends TestCase
         $draft->refresh(); $this->assertSame('Complete',$draft->state);
         $this->get(route('setup68.index'))->assertOk()->assertSee(route('setup68.show',[$draft,7]),false);
         $a=Apprentice::findOrFail($draft->apprentice_id); $plan=IndividualDeliveryPlan::where('apprentice_id',$a->id)->firstOrFail();
-        $this->assertSame($dates['practical_end'],$plan->approved['details']['practical_end_date']);
+        // D1=B: setup creates a complete draft awaiting independent confirmation
+        $this->assertNull($plan->approved);
+        $this->assertSame($dates['practical_end'],$plan->draft['details']['practical_end_date']);
         $this->assertSame($dates['programme_end'],$a->planned_end_date->toDateString());
-        $this->assertSame($dates['practical_end'],$plan->approved['blocks'][9]['end']);
-        $this->assertCount(12,$plan->approved['blocks']);
+        $this->assertSame($dates['practical_end'],$plan->draft['blocks'][9]['end']);
+        $this->assertCount(12,$plan->draft['blocks']);
         $this->assertSame($state,FS::current($a->id)['maths']['state']);
         $this->assertDatabaseHas('training_topics',['apprentice_id'=>$a->id,'subject'=>'maths','planned_hours'=>2.5,'status'=>'Not Started']);
         $this->assertDatabaseHas('training_topics',['apprentice_id'=>$a->id,'subject'=>'english','planned_hours'=>0,'status'=>'Secure']);
         $this->assertDatabaseCount('qualifications',0);
-        $before=$plan->approved;
+        $before=$plan->draft;
         $this->post(route('setup68.confirm',$draft),['version'=>1,'confirmed'=>1])->assertRedirect();
-        $this->assertSame($before,$plan->fresh()->approved); $this->assertDatabaseCount('training_topics',2);
+        $this->assertSame($before,$plan->fresh()->draft); $this->assertDatabaseCount('training_topics',2);
         $this->get(route('em.index',$a))->assertOk()->assertSee('Assessment information and follow-up');
         // Complete pending information directly in English/maths, without reopening setup.
         $entry=[...$fs['maths'],'state'=>'recorded','initial_assessment'=>'IA later','diagnostic'=>'Diagnostic later','topics'=>[]];
@@ -74,7 +76,7 @@ class Pack82AuditRepairTest extends TestCase
         $this->post(route('em.setup-assessments.save',$a),['subject'=>'maths','version'=>$outcome->version,'data'=>['maths'=>$entry]])->assertRedirect()->assertSessionHasNoErrors();
         $this->assertSame('recorded',FS::current($a->id)['maths']['state']);
         $this->assertSame($state,FS::current($a->id)['english']['state']);
-        $this->assertSame($before,$plan->fresh()->approved);
+        $this->assertSame($before,$plan->fresh()->draft);
         $this->post(route('em.setup-assessments.save',$a),['subject'=>'maths','version'=>$outcome->version,'data'=>['maths'=>$entry]])->assertSessionHasErrors();
     }
 
