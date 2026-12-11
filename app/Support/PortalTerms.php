@@ -13,6 +13,47 @@ use Illuminate\Validation\ValidationException;
 
 class PortalTerms
 {
+    public static function agreedBody(?string $privacyUrl = null): string
+    {
+        $url = $privacyUrl ?? PortalPrivacy::statementUrl();
+
+        return <<<TERMS
+Doncaster, Rotherham and District Motor Trades GTA Ltd (GTA) runs this portal. These terms apply when you use a GTA Portal account as an apprentice, member of staff, employer representative, workplace mentor or other authorised user.
+
+1. Your account
+Use the account GTA issued to you. Keep your password, setup links and security codes private. Follow the security checks GTA asks you to complete. Tell GTA promptly if you think someone else has used your account or if you can see information you should not have access to.
+
+2. Using the portal
+Use the portal for your authorised GTA training, assessment, workplace support or staff duties. Access only the records and tools you need for that role. Take reasonable care to enter accurate information and tell GTA if you spot an important error.
+
+Keep information about other people confidential. Share it only with people authorised to receive it and through an approved channel. Keep any authorised downloads secure. Use GTA’s designated safeguarding route to report a safeguarding concern.
+
+Do not attempt to bypass access controls, disrupt the service or upload harmful files. Tell GTA if your role, employer, mentor assignment or need for access changes.
+
+3. Work and evidence you submit
+You keep any rights you already have in your work. By submitting work that you are entitled to share, you allow GTA to store and use it as needed to deliver training, assess and verify work, administer your programme and keep required records. Remove unnecessary personal or confidential details from workplace evidence and check that you have permission to share any information it needs to contain.
+
+Check that the portal shows important work as received. If an upload fails or a deadline is affected by a portal problem, contact GTA promptly so we can review what happened and agree the next step.
+
+4. If you decline or your access is restricted
+If you confirm that you decline these terms, your portal access will be locked. Declining the terms or losing portal access does not end your apprenticeship or change your training or employment agreements. Your records are kept in line with GTA’s retention arrangements.
+
+If you need to submit work, access your records, attend a review or get support while you cannot use the portal, call GTA on 01302 832831. We’ll help you arrange another way to do what you need to do. If you change your mind about accepting the terms, contact GTA to ask for the terms to be shown again.
+
+GTA may restrict access where reasonably necessary to protect users, accounts or information, or when you are no longer authorised to use the portal. Where appropriate, we’ll explain the reason and how you can ask for a review.
+
+5. Privacy and your rights
+The GTA Privacy Statement ({$url}) explains how we use your personal information and how to contact us about it. Choosing Accept terms and continue records your agreement to these Terms of Use. You can exercise your data protection rights whether or not you accept the terms.
+
+These terms leave your statutory rights and GTA’s legal duties in place, including your right to complain or seek a remedy available under the law.
+
+6. Changes and help
+We’ll publish the current version with its effective date and tell you about material changes. If GTA needs you to accept updated terms, you’ll have an opportunity to read them before making your choice.
+
+For help with the terms or an accessible copy, call GTA on 01302 832831.
+TERMS;
+    }
+
     public static function hashBody(string $version, string $effectiveDate, string $body): string
     {
         return hash('sha256', $version."\n".$effectiveDate."\n".trim($body));

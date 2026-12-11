@@ -332,10 +332,10 @@ class Patch054ReviewGatewayAndTutorGroupTest extends TestCase
             $html = (string) $mail->render();
 
             $this->assertStringContainsString('GTA Portal', $html);
-            $this->assertStringContainsString('Kind regards,', $html);
-            $this->assertStringContainsString('The GTA Portal Team', $html);
+            $this->assertStringContainsString('GTA Portal Team', $html);
+            $this->assertStringContainsString('01302 832831', $html);
             $this->assertStringContainsString('https://gta-portal.example/invite/token', $html);
-            $this->assertStringContainsString(PortalPrivacy::STATEMENT_URL, $html);
+            $this->assertStringContainsString(PortalPrivacy::statementUrl(), $html);
         }
     }
 }
