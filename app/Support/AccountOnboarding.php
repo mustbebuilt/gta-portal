@@ -46,14 +46,15 @@ class AccountOnboarding
         }
         if ($purpose === 'learner_invite') { ApprenticeOnboarding::bindInvitation($user); }
         $token = Str::random(64);
+        $expiresAt = now()->addMinutes(60);
         DB::table('account_onboarding_tokens')->updateOrInsert(['user_id' => $user->id, 'purpose' => $purpose], [
             'token_hash' => hash('sha256', $token), 'auth_version' => $user->auth_version,
             'issuer_id' => $issuer?->id, 'issuer_auth_version' => $issuer?->auth_version,
-            'created_at' => now(), 'expires_at' => now()->addMinutes(60),
+            'created_at' => now(), 'expires_at' => $expiresAt,
         ]);
         // Never trust the request Host header to construct an account link.
         $path = $purpose === 'learner_invite' ? route('apprentice-invitation.accept', [$user->id, $token], false) : ($purpose === 'employer_invite' ? route('employer-onboarding.accept', [$user->id, $token], false) : ($purpose === 'invite' ? route('onboarding.accept', [$user->id, $token], false) : route('account.email.confirm', [$token], false)));
-        $user->notify(new AccountOnboardingLink($purpose, rtrim(config('app.url'), '/').$path));
+        $user->notify(new AccountOnboardingLink($purpose, rtrim(config('app.url'), '/').$path, $expiresAt));
         self::audit($user, $issuer?->id ?? $user->id, $purpose.'_link_prepared');
     }
     public static function valid(User $user, string $purpose, string $token, bool $lock = false): bool

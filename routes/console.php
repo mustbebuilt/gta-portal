@@ -707,6 +707,30 @@ Artisan::command('gta:rol-weekly {--run-key= : Optional run key} {--fictional-on
 Schedule::command('gta:rol-weekly')
     ->mondays()->at('08:00')->timezone('Europe/London')->withoutOverlapping(30);
 
+Artisan::command('gta:terms-publish {version : Published terms version e.g. 1.0} {effective_date : Effective date YYYY-MM-DD} {--enable : Enable first-login terms enforcement immediately} {--actor= : Active admin/CEO email publishing this version}', function () {
+    $version = trim((string) $this->argument('version'));
+    $effectiveDate = trim((string) $this->argument('effective_date'));
+    if ($version === '' || ! preg_match('/^\d{4}-\d{2}-\d{2}$/', $effectiveDate)) {
+        $this->error('Supply a non-empty version and YYYY-MM-DD effective_date.');
+
+        return 1;
+    }
+    $actorEmail = $this->option('actor');
+    $actor = $actorEmail
+        ? User::where('email', $actorEmail)->where('active', true)->whereIn('role', ['admin', 'ceo'])->first()
+        : User::where('active', true)->whereIn('role', ['ceo', 'admin'])->orderByRaw("CASE WHEN role = 'ceo' THEN 0 ELSE 1 END")->first();
+    if (! $actor) {
+        $this->error('No active admin or CEO actor found.');
+
+        return 1;
+    }
+    $enable = (bool) $this->option('enable');
+    $record = \App\Support\PortalTerms::publish($actor, $version, $effectiveDate, \App\Support\PortalTerms::agreedBody(), $enable);
+    $this->info('Published GTA Portal Terms of Use version '.$record->version.' (effective '.$record->effective_date->toDateString().', enabled='.($record->enabled ? 'true' : 'false').', id='.$record->id.').');
+
+    return 0;
+})->purpose('Publish (and optionally enable) the approved GTA Portal Terms of Use version');
+
 require __DIR__.'/setup68-console.php';
 
 require __DIR__.'/pack82-console.php';

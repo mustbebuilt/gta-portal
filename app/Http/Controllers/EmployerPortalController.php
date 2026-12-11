@@ -88,7 +88,7 @@ class EmployerPortalController extends Controller
     public function acceptForm(Request $r, int $user, string $token)
     {
         $u = User::find($user);
-        abort_unless($u && AccountOnboarding::valid($u, 'employer_invite', $token), 403);
+        abort_unless($u && AccountOnboarding::valid($u, 'employer_invite', $token), 403, 'This invitation link is unavailable or has expired. Call GTA on 01302 832831 to ask for a new link, or sign in if you have already set your password.');
 
         return $this->privateView('employer-portal.invitation', ['user' => $user, 'token' => $token])->header('Referrer-Policy', 'no-referrer');
     }
