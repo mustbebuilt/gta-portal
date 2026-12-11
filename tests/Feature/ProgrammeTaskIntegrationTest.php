@@ -304,9 +304,10 @@ class ProgrammeTaskIntegrationTest extends TestCase
         $this->assertSame('Approved', $paper->fresh()->status);
         $job = $this->task($a, $key, 1, 2);
         $job->status = 'Awaiting marking';
-        $job->submissions = [['version' => 1, 'answers' => [], 'decision' => null]];
+        $job->submissions = [['version' => 1, 'answers' => [], 'template_hash' => $job->template['sha256'], 'decision' => null]];
         $job->save();
-        $this->post('/tasks/'.$job->id.'/decision', ['version' => 1, 'decision' => 'Approved', 'decision_date' => today()->toDateString(), 'confirmed' => 1])->assertSessionHasErrors('answers.mentor_confirmation');
+        $this->post('/tasks/'.$job->id.'/decision', ['version' => 1, 'decision' => 'Approved', 'decision_date' => today()->toDateString(), 'confirmed' => 1])->assertSessionHasNoErrors();
+        $this->assertSame('Approved', $job->fresh()->status);
     }
 
     public function test_heavy_vehicle_checklist_keeps_item_labels_and_rejects_conflicting_inspection_states(): void

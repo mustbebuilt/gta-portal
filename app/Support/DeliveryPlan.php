@@ -103,8 +103,12 @@ class DeliveryPlan
 
     public static function rplPosition(Apprentice $apprentice, string $binding, bool $lock = false): ?array
     {
-        $query = TrainingPlanWorkspace::where('apprentice_id', $apprentice->id);
-        $workspace = ($lock ? $query->lockForUpdate() : $query)->first();
+        if (! $lock && ReportRead85::ids() !== null) {
+            $workspace = ReportRead85::rows(TrainingPlanWorkspace::class, $apprentice->id, fn () => TrainingPlanWorkspace::where('apprentice_id', $apprentice->id)->get())->first();
+        } else {
+            $query = TrainingPlanWorkspace::where('apprentice_id', $apprentice->id);
+            $workspace = ($lock ? $query->lockForUpdate() : $query)->first();
+        }
         if (! $workspace) {
             return null;
         }
@@ -112,7 +116,8 @@ class DeliveryPlan
         if (class_exists(Rpl68::class) && $workspace->getRawOriginal('setup_rpl') !== null) {
             $setup = $workspace->setup_rpl;
             if (is_array($setup) && hash_equals($binding, Rpl68::hash($setup))) {
-                $template = ProgrammeSetupTemplate68::find($setup['template_id'] ?? 0);
+                $tid = (int) ($setup['template_id'] ?? 0);
+                $template = ReportRead85::remember('setup_template_68:'.$tid, fn () => ProgrammeSetupTemplate68::find($tid));
                 if (! $template || $template->programme_id !== $apprentice->programme_id) {
                     return null;
                 }

@@ -96,14 +96,60 @@ final class TaskPresentation
 
     public static function decisionFields(LearningTask $task): array
     {
-        $removed = ($task->template['kind'] ?? null) === 'practical' ? [
-            'assessor_mentor_notes', 'assessor_notes', 'observation_notes',
-            'assessor_mentor_name', 'assessor_name', 'assessor_mentor_date', 'assessor_date', 'date',
-            'evidence_ref', 'evidence_reference', 'assessment_ref', 'feedback', 'assessor_feedback',
-        ] : [];
+        $kind = $task->template['kind'] ?? null;
+        $removed = match ($kind) {
+            'practical' => [
+                'assessor_mentor_notes', 'assessor_notes', 'observation_notes',
+                'assessor_mentor_name', 'assessor_name', 'assessor_mentor_date', 'assessor_date', 'date',
+                'evidence_ref', 'evidence_reference', 'assessment_ref', 'feedback', 'assessor_feedback',
+            ],
+            'jobcard' => [
+                'mentor_confirmation', 'sign_mentor_name', 'sign_mentor_date',
+                'assessor_mentor_name', 'assessor_mentor_date',
+            ],
+            default => [],
+        };
 
         return array_values(array_filter($task->template['fields'] ?? [], fn (array $field) =>
-            in_array($field['role'], ['trainer', 'observer'], true) && ! in_array($field['key'], $removed, true)));
+            in_array($field['role'], ['trainer', 'observer'], true)
+            && ! in_array($field['key'], $removed, true)
+            && ! in_array($field['name'] ?? '', $removed, true)));
+    }
+
+    /**
+     * Separate workplace mentor verification status shown to the tutor on workplace job cards.
+     *
+     * @return array{recorded: bool, label: string, detail: string}|null
+     */
+    public static function mentorVerificationStatus(LearningTask $task): ?array
+    {
+        if (($task->template['kind'] ?? null) !== 'jobcard') {
+            return null;
+        }
+        $answers = is_array($task->answers) ? $task->answers : [];
+        $latest = collect($task->submissions ?? [])->last();
+        $source = is_array($latest['decision']['source_fields'] ?? null) ? $latest['decision']['source_fields'] : [];
+        $submitted = is_array($latest['answers'] ?? null) ? $latest['answers'] : [];
+
+        $mentorName = trim((string) ($source['sign_mentor_name'] ?? $submitted['sign_mentor_name'] ?? $answers['sign_mentor_name'] ?? ''));
+        $mentorDate = trim((string) ($source['sign_mentor_date'] ?? $submitted['sign_mentor_date'] ?? $answers['sign_mentor_date'] ?? ''));
+        $confirmed = ! empty($source['mentor_confirmation']) || ! empty($submitted['mentor_confirmation']) || ! empty($answers['mentor_confirmation']);
+
+        if ($confirmed || ($mentorName !== '' && $mentorDate !== '')) {
+            $detail = trim($mentorName.($mentorDate !== '' ? ' · '.$mentorDate : ''));
+
+            return [
+                'recorded' => true,
+                'label' => 'Recorded',
+                'detail' => $detail !== '' ? $detail : 'Workplace mentor verification recorded.',
+            ];
+        }
+
+        return [
+            'recorded' => false,
+            'label' => 'Not yet recorded',
+            'detail' => 'Workplace mentor verification is tracked separately and does not block tutor marking.',
+        ];
     }
 
     public static function decisionFeedback(LearningTask $task, ?array $decision): ?string
