@@ -204,7 +204,16 @@ class DeliveryPlanController extends Controller
                 throw ValidationException::withMessages(['version' => 'There is no saved draft plan to refresh.']);
             }
             $before = $row->draft;
+            $approvedDetails = is_array($row->approved['details'] ?? null) ? $row->approved['details'] : [];
+            $sameCatalogue = ($row->approved['identity']['catalogue'] ?? null) === TaskCatalogue::keyFor($a);
             $details = is_array($before['details'] ?? null) ? $before['details'] : [];
+            if ($sameCatalogue && $approvedDetails !== []) {
+                foreach (['source_ref', 'ksb_ref', 'qualifications_ref', 'release_ref', 'target_hours', 'basis', 'practical_end_date', 'apprenticeship_end_date', 'agreed_dates_source'] as $key) {
+                    if (! filled($details[$key] ?? null) && filled($approvedDetails[$key] ?? null)) {
+                        $details[$key] = $approvedDetails[$key];
+                    }
+                }
+            }
             $template = \App\Models\ProgrammeSetupTemplate68::where('programme_id', $a->programme_id)
                 ->where('active', true)
                 ->orderByDesc('id')
@@ -217,23 +226,41 @@ class DeliveryPlanController extends Controller
                     }
                 }
             }
+            $workspace = TrainingPlanWorkspace::where('apprentice_id', $a->id)->lockForUpdate()->first();
+            $setupRpl = is_array($workspace?->setup_rpl) ? $workspace->setup_rpl : null;
+            if (! isset($details['target_hours'])) {
+                if (is_numeric($setupRpl['calculation']['revised_hours'] ?? null)) {
+                    $details['target_hours'] = (float) $setupRpl['calculation']['revised_hours'];
+                } elseif (is_numeric($templateData['full_hours'] ?? null)) {
+                    $details['target_hours'] = (float) $templateData['full_hours'];
+                }
+            }
+            if (! filled($details['basis'] ?? null)) {
+                $details['basis'] = ($setupRpl['mode'] ?? null) === 'applies' ? 'Controlled individual plan' : 'Full training retained';
+            }
             $release = DeliveryPlan::resolveReleaseArrangement($a, $details);
             if (! $release['missing']) {
                 $details['release_ref'] = $release['value'];
             }
+            $blocks = $before['blocks'] ?? ($sameCatalogue ? ($row->approved['blocks'] ?? null) : null) ?? DeliveryPlan::blocks($a);
             $refreshed = [
                 'identity' => DeliveryPlan::identity($a),
                 'catalogue_hash' => DeliveryPlan::catalogueHash(TaskCatalogue::keyFor($a)),
-                'blocks' => $before['blocks'] ?? DeliveryPlan::blocks($a),
+                'blocks' => $blocks,
                 'details' => $details,
                 'authors' => [$r->user()->id],
                 'author_log' => [(string) $r->user()->id => now()->toIso8601String()],
             ];
-            if (($before['rpl_binding'] ?? null) && DeliveryPlan::rplPosition($a, $before['rpl_binding'], true)) {
-                $refreshed['rpl_binding'] = $before['rpl_binding'];
+            $candidateBinding = $before['rpl_binding']
+                ?? ($sameCatalogue ? ($row->approved['rpl_binding'] ?? null) : null)
+                ?? ($setupRpl ? \App\Support\Rpl68::hash($setupRpl) : null);
+            if ($candidateBinding && DeliveryPlan::rplPosition($a, $candidateBinding, true)) {
+                $refreshed['rpl_binding'] = $candidateBinding;
             }
             if (isset($before['curriculum']) && ($before['identity']['catalogue'] ?? null) === ($refreshed['identity']['catalogue'] ?? null)) {
                 $refreshed['curriculum'] = $before['curriculum'];
+            } elseif ($sameCatalogue && isset($row->approved['curriculum'])) {
+                $refreshed['curriculum'] = $row->approved['curriculum'];
             }
             $row->draft = $refreshed;
             $this->commit($r, $row, 'plan_refreshed', ['before' => $before]);

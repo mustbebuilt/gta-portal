@@ -223,4 +223,76 @@ class Stage1DeliveryPlanApprovalTest extends TestCase
         ])->assertSessionHasErrors('version');
         $this->assertNull(DeliveryPlan::approved($apprentice));
     }
+
+    public function test_recovers_apprentice_261_scenario_where_calendar_save_wiped_details_and_both_admins_became_authors(): void
+    {
+        [$apprentice, $plan, $adminA, $adminB, $ceo, $tutor, $employer1, $employer2] = $this->setupFixture();
+
+        // Initially confirmed under employer 1 (mirrors 261 setup on 8 Dec)
+        $this->actingAs($adminB)->post(route('delivery.approve', $apprentice), [
+            'version' => $plan->version,
+            'draft_hash' => DeliveryPlan::draftHash($plan->draft),
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $approvedBlocks = $plan->fresh()->approved['blocks'];
+
+        // Employer changes (9 Dec), then Admin A saves calendar (wiping draft.details), then Admin B saves calendar + curriculum
+        $apprentice->employer_id = $employer2->id;
+        $apprentice->save();
+
+        $calendarInput = array_map(fn ($b) => ['start' => $b['start'], 'end' => $b['end'], 'hours' => $b['hours']], $approvedBlocks);
+        $this->actingAs($adminA)->post(route('delivery.calendar', $apprentice), [
+            'version' => $plan->fresh()->version,
+            'blocks' => $calendarInput,
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $this->actingAs($adminB)->post(route('delivery.calendar', $apprentice), [
+            'version' => $plan->fresh()->version,
+            'blocks' => $calendarInput,
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        // Draft now has BOTH adminA and adminB as authors AND draft.details is wiped!
+        $corrupted = $plan->fresh();
+        $corruptedBlocks = $corrupted->draft['blocks'];
+        $this->assertSame([$adminA->id, $adminB->id], $corrupted->draft['authors']);
+        $this->assertArrayNotHasKey('details', $corrupted->draft);
+
+        // Stage 1 immediately detects missing details and offers one-click Refresh
+        $this->actingAs($ceo)->get(route('delivery.show', $apprentice))
+            ->assertOk()
+            ->assertSee('Refresh needed before confirmation')
+            ->assertSee('Refresh draft from current apprentice details');
+
+        // CEO clicks Refresh -> restores 626.50h, controlled references, rpl_binding & release_ref while resetting authors to [ceo]
+        $this->actingAs($ceo)->post(route('delivery.refresh', $apprentice), [
+            'version' => $corrupted->version,
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $refreshed = $plan->fresh();
+        $this->assertSame([$ceo->id], $refreshed->draft['authors']);
+        $this->assertSame(626.5, (float) $refreshed->draft['details']['target_hours']);
+        $this->assertSame($corruptedBlocks, $refreshed->draft['blocks']);
+        foreach ($approvedBlocks as $idx => $block) {
+            $this->assertSame($block['start'], $refreshed->draft['blocks'][$idx]['start']);
+            $this->assertSame($block['end'], $refreshed->draft['blocks'][$idx]['end']);
+            $this->assertEquals((float) $block['hours'], (float) $refreshed->draft['blocks'][$idx]['hours']);
+        }
+        $this->assertNotEmpty($refreshed->draft['rpl_binding']);
+
+        // Either Admin A or Admin B (who did NOT refresh it) can now confirm in one click!
+        $this->actingAs($adminA)->post(route('delivery.approve', $apprentice), [
+            'version' => $refreshed->version,
+            'draft_hash' => DeliveryPlan::draftHash($refreshed->draft),
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $final = DeliveryPlan::approved($apprentice->fresh());
+        $this->assertNotNull($final);
+        $this->assertSame($adminA->id, $final['approved_by']);
+        $this->assertSame(626.5, (float) $final['details']['target_hours']);
+        $this->assertSame($employer2->id, $final['identity']['employer_id']);
+
+        // Review 5 immediately recognises the confirmed plan
+        $this->actingAs($tutor)->get(route('reviews.create', $apprentice))
+            ->assertOk()
+            ->assertDontSee('A current approved training plan is needed');
+    }
 }

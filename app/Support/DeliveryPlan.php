@@ -215,14 +215,28 @@ class DeliveryPlan
 
         // 3. Check completeness, employer release (D4), placeholders and finish dates
         $blocks = is_array($draft['blocks'] ?? null) ? $draft['blocks'] : [];
+        $detailsMissing = ! filled($details['source_ref'] ?? null)
+            || ! filled($details['ksb_ref'] ?? null)
+            || ! filled($details['qualifications_ref'] ?? null)
+            || ! isset($details['target_hours']);
+        if ($detailsMissing) {
+            $hasRecoverableSource = is_array($row->approved['details'] ?? null)
+                || ProgrammeSetupTemplate68::where('programme_id', $a->programme_id)->where('active', true)->exists();
+            if ($hasRecoverableSource) {
+                return [
+                    ...$base,
+                    'needs_refresh' => true,
+                    'stale_fields' => ['plan details and controlled references'],
+                    'reason_code' => 'missing_details',
+                    'blocker' => 'The draft plan references and occupational target hours are missing (for example after an earlier calendar save following a profile change). Refresh the plan to restore the controlled references, agreed dates and planned hours before confirming.',
+                ];
+            }
+        }
         if (count($blocks) !== 12
             || collect($blocks)->contains(fn ($b) => ! filled($b['start'] ?? null) || ! filled($b['end'] ?? null) || ($b['hours'] ?? null) === null)
             || ! $a->start_date
             || ! filled($a->employerLabel())
-            || ! filled($details['source_ref'] ?? null)
-            || ! filled($details['ksb_ref'] ?? null)
-            || ! filled($details['qualifications_ref'] ?? null)
-            || ! isset($details['target_hours'])
+            || $detailsMissing
             || abs(array_sum(array_column($blocks, 'hours')) - (float) $details['target_hours']) > 0.001) {
             return [
                 ...$base,
