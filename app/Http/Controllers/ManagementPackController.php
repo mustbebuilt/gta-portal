@@ -24,6 +24,7 @@ class ManagementPackController extends Controller
         $this->allowed($r);
         $people = $this->people($r);
         $snapshot = \App\Support\ReportRead85::run($people, fn () => ManagementSnapshot::capture($people));
+        $snapshot['retention_insights'] = \App\Support\MonthlyRetentionInsights::ceoSummary($r->user());
         return view('management.index',['snapshot'=>$snapshot,'groups'=>TutorGroup::orderBy('name')->get(),'packs'=>ManagementPack::orderByDesc('id')->paginate(15)]);
     }
     public function capture(Request $r)
@@ -31,7 +32,7 @@ class ManagementPackController extends Controller
         $this->allowed($r);$r->validate(['title'=>['required','string','max:180'],'confirmed'=>['accepted']]);
         $pack=DB::transaction(function() use($r){
             $actor=\App\Models\User::whereKey($r->user()->id)->lockForUpdate()->firstOrFail();abort_unless(LearningAccess::manager($actor),403);
-            $snapshot=ManagementSnapshot::capture($this->people($r));$snapshot['captured_actor']=['id'=>$actor->id,'name'=>$actor->name];
+            $snapshot=ManagementSnapshot::capture($this->people($r));$snapshot['retention_insights']=\App\Support\MonthlyRetentionInsights::ceoSummary($actor);$snapshot['captured_actor']=['id'=>$actor->id,'name'=>$actor->name];
             $row=ManagementPack::create(['captured_by'=>$r->user()->id,'title'=>$r->input('title'),'snapshot'=>$snapshot,'snapshot_hash'=>ReviewedImports::hash($snapshot),'created_at'=>now()]);
             return $row;
         });
