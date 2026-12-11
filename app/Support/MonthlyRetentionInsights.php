@@ -311,6 +311,10 @@ class MonthlyRetentionInsights
             'rol_window_days' => self::ROL_PRE_EXIT_WINDOW_DAYS,
             'programmes' => $programmes,
             'groups' => $groups,
+            '_apprentices' => $apprentices,
+            '_outcomes' => $outcomes,
+            '_concerns' => $concerns,
+            '_actions' => $actionsByApprentice,
         ];
     }
 

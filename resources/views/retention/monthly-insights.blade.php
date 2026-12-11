@@ -1,7 +1,7 @@
 @extends('layout')
 @section('title', 'Monthly Retention Insights')
 @section('content')
-<link rel="stylesheet" href="{{ asset('assets/reporting-patch07.css') }}?v=1">
+<link rel="stylesheet" href="{{ asset('assets/reporting-patch07.css') }}?v=2">
 
 <header class="page-heading">
     <div>
@@ -27,7 +27,7 @@
     <p class="notice" role="status">{{ session('status') }}</p>
 @endif
 
-<form class="panel search no-print" method="get" action="{{ route('retention.monthly-insights') }}">
+<form class="panel p07-filter-form no-print" method="get" action="{{ route('retention.monthly-insights') }}">
     <input type="hidden" name="tab" value="{{ $tab }}">
     <div>
         <label for="mri-month">Closed month</label>
@@ -71,6 +71,12 @@
     <a href="{{ route('retention.monthly-insights', array_merge($report['filters'], ['tab' => 'overview'])) }}" @if($tab === 'overview') aria-current="page" @endif>Overview</a>
     <a href="{{ route('retention.monthly-insights', array_merge($report['filters'], ['tab' => 'reasons'])) }}" @if($tab === 'reasons') aria-current="page" @endif>Reasons and actions</a>
     <a href="{{ route('retention.monthly-insights', array_merge($report['filters'], ['tab' => 'rol'])) }}" @if($tab === 'rol') aria-current="page" @endif>Risk of Leaving</a>
+    <a href="{{ route('retention.monthly-insights', array_merge($report['filters'], ['tab' => 'context'])) }}" @if($tab === 'context') aria-current="page" @endif>Learner context</a>
+    <a href="{{ route('retention.monthly-insights', array_merge($report['filters'], ['tab' => 'signals'])) }}" @if($tab === 'signals') aria-current="page" @endif>Progress signals</a>
+    <a href="{{ route('retention.monthly-insights', array_merge($report['filters'], ['tab' => 'progress'])) }}" @if($tab === 'progress') aria-current="page" @endif>Apprentice progress</a>
+    @if($canImport)
+        <a href="{{ route('retention.monthly-insights', array_merge($report['filters'], ['tab' => 'import'])) }}" @if($tab === 'import') aria-current="page" @endif>Historical import</a>
+    @endif
 </nav>
 
 @php($s = $report['selected'])
@@ -234,6 +240,32 @@
     </section>
 
     <section class="panel">
+        <h2>Early exits by last recorded employer ({{ $report['compare_label'] }} → {{ $report['selected_label'] }})</h2>
+        <p class="muted">Uses the most recent documented employer on or before the effective leaving date (excluding later appointments). Employer name contributes zero RoL points. Opening-cohort rate is shown only where a matched opening denominator exists.</p>
+        @if(!empty($lastEmployers))
+            <div class="table-scroll">
+                <table>
+                    <thead><tr><th>Last recorded employer</th><th>{{ $report['compare_label'] }}</th><th>{{ $report['selected_label'] }}</th><th>Change</th><th>Opening-cohort rate</th><th>Recorded reasons ({{ $report['selected_label'] }})</th></tr></thead>
+                    <tbody>
+                        @foreach($lastEmployers as $le)
+                            <tr>
+                                <td>{{ $le['label'] }}</td>
+                                <td>{{ $le['previous'] }}</td>
+                                <td><strong>{{ $le['current'] }}</strong></td>
+                                <td>{{ $le['delta'] > 0 ? '+'.$le['delta'] : $le['delta'] }}</td>
+                                <td>{{ $le['opening_rate'] !== null ? $le['opening_exits'].'/'.$le['opening_denom'].' ('.$le['opening_rate'].'%)' : 'Unavailable' }}</td>
+                                <td>{{ $le['reasons'] ? collect($le['reasons'])->map(fn ($cnt, $lbl) => $lbl.' ('.$cnt.')')->implode(', ') : '—' }}</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        @else
+            <p class="muted">No verified early exits recorded by employer in these two periods.</p>
+        @endif
+    </section>
+
+    <section class="panel">
         <h2>Authorised early-leaver case worklist ({{ $report['selected_label'] }})</h2>
         @if($s['exit_cases'])
             <div class="table-scroll">
@@ -339,7 +371,7 @@
         </details>
     </section>
 
-@else
+@elseif($tab === 'rol')
     <section class="panel">
         <h2>Risk of Leaving · Aggregate early-warning coverage</h2>
         <p class="muted">Serving rule version: <strong>{{ $report['rol_rule_version'] }}</strong> · Review threshold: <strong>{{ $report['rol_threshold'] }}%</strong> · Pre-exit review window: <strong>{{ $report['rol_window_days'] }} days before effective leaving date</strong>. Post-exit scores are strictly excluded; individual scores remain protected by Retention permissions.</p>
@@ -355,5 +387,7 @@
             </table>
         </div>
     </section>
+@else
+    @include('retention.partials.monthly-extended-tabs')
 @endif
 @endsection

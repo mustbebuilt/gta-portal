@@ -252,4 +252,120 @@ class Patch07MonthlyRetentionInsightsTest extends TestCase
         $this->assertSame('Continue', $action->review_decision);
         $this->assertNotNull($action->reviewed_at);
     }
+
+    public function test_p07_15_to_19_extended_tabs_historical_import_idempotency_conflict_and_rol_trial(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-11 12:00:00', 'Europe/London'));
+
+        $admin = User::factory()->create(['role' => 'admin', 'active' => true, 'email_verified_at' => now()]);
+        $tutor = User::factory()->create(['role' => 'tutor', 'active' => true, 'email_verified_at' => now()]);
+        $emp = \App\Models\Employer::factory()->create(['reference' => 'EMP-FICT-1', 'name' => 'Fictional Garage Ltd']);
+        $programme = Programme::factory()->create(['standard_code' => 'ST0499', 'version' => '1.3', 'name' => 'Autocare L2', 'active' => true]);
+        $group = TutorGroup::factory()->create(['name' => 'Fictional Group', 'programme_id' => $programme->id, 'tutor_id' => $tutor->id, 'active' => true]);
+
+        $a = Apprentice::factory()->create([
+            'reference' => 'P07-EXT-001',
+            'first_name' => 'Fictional',
+            'last_name' => 'Context Learner',
+            'programme_id' => $programme->id,
+            'tutor_group_id' => $group->id,
+            'tutor_id' => $tutor->id,
+            'employer_id' => $emp->id,
+            'start_date' => '2026-09-01',
+            'planned_end_date' => '2027-09-01',
+        ]);
+        ProgrammeOutcome::create([
+            'apprentice_id' => $a->id,
+            'version' => 1,
+            'context' => [
+                'status' => 'Withdrawn',
+                'endDate' => '2026-11-15',
+                'sourceRef' => 'Fictional exit',
+                'exitEmployment' => 'Not employed',
+                'age' => '16–18',
+                'imd_decile' => 2,
+                'primary_reason' => 'workplace_release',
+            ],
+        ]);
+
+        // All extended tabs render cleanly for Admin
+        foreach (['context', 'signals', 'progress', 'import'] as $tab) {
+            $this->actingAs($admin)
+                ->get(route('retention.monthly-insights', ['month' => '2026-11', 'compare' => '2026-10', 'scope' => 'fictional', 'tab' => $tab]))
+                ->assertOk();
+        }
+
+        // Historical import is Admin-only (denied to tutor)
+        $this->actingAs($tutor)->get(route('retention.monthly-insights', ['tab' => 'import']))->assertForbidden();
+        $this->actingAs($tutor)->get(route('retention.monthly-insights.import.example'))->assertForbidden();
+
+        // Example CSV downloads cleanly for Admin
+        $this->actingAs($admin)->get(route('retention.monthly-insights.import.example'))->assertOk();
+
+        // Batch 1: matched row (unemployed >= 14 days, IMD decile 2, pre_exit_score 20 -> trial 20+12+3=35 >= 30),
+        // post-exit evidence row (must be excluded from trial), aggregate baseline, and blank last employer
+        $rows = [
+            [
+                'episode_reference' => 'P07-EXT-001',
+                'observation_type' => 'episode_outcome',
+                'effective_date' => '2026-11-15',
+                'evidence_available_date' => '2026-11-01',
+                'outcome_status' => 'Withdrawn',
+                'employment_status' => 'unemployed',
+                'employment_loss_date' => '2026-10-25',
+                'support_marker_flag' => 'yes',
+                'age_band' => '16-18',
+                'imd_decile' => '2',
+                'last_employer_ref' => 'EMP-FICT-1',
+                'pre_exit_score' => '20',
+            ],
+            [
+                'episode_reference' => 'P07-POST-002',
+                'observation_type' => 'episode_outcome',
+                'effective_date' => '2026-11-15',
+                'evidence_available_date' => '2026-11-20', // AFTER exit -> excluded from trial
+                'outcome_status' => 'Withdrawn',
+                'employment_status' => 'unemployed',
+                'employment_loss_date' => '2026-10-01',
+                'imd_decile' => '1',
+                'last_employer_name' => '',
+                'pre_exit_score' => '25',
+            ],
+            [
+                'episode_reference' => 'AGG-2026-10',
+                'observation_type' => 'aggregate_baseline',
+                'effective_date' => '2026-10-31',
+                'early_leavers' => '3',
+                'denominator' => '80',
+            ],
+        ];
+
+        $first = \App\Support\Patch07ExtendedInsights::applyHistoricalBatch($admin, 'Fictional Batch 1', 'batch1.csv', str_repeat('a', 64), $rows);
+        $this->assertSame(1, $first['counts']['ready']);
+        $this->assertSame(1, $first['counts']['unmatched']);
+        $this->assertSame(1, $first['counts']['aggregate']);
+
+        // Idempotent repeat creates zero duplicates (counted as unchanged)
+        $repeat = \App\Support\Patch07ExtendedInsights::applyHistoricalBatch($admin, 'Fictional Batch 1 Repeat', 'batch1.csv', str_repeat('a', 64), $rows);
+        $this->assertSame(2, $repeat['counts']['unchanged']);
+
+        // Conflicting row on same episode/date is staged without overwriting existing active row
+        $conflictRows = [$rows[0]];
+        $conflictRows[0]['employment_status'] = 'employed';
+        $conflict = \App\Support\Patch07ExtendedInsights::applyHistoricalBatch($admin, 'Fictional Conflict', 'conflict.csv', str_repeat('b', 64), $conflictRows);
+        $this->assertSame(1, $conflict['counts']['conflicting']);
+
+        // Historical RoL model trial: evaluates pre-exit row (20 -> 35 flagged!), excludes post-exit evidence row!
+        $trial = \App\Support\Patch07ExtendedInsights::historicalModelTrial();
+        $this->assertSame(1, $trial['evaluated']);
+        $this->assertSame(1, $trial['excluded_post_exit']);
+        $this->assertSame(0, $trial['baseline_flagged']);
+        $this->assertSame(1, $trial['trial_flagged']);
+        $this->assertSame(1, $trial['extra_reviews']);
+
+        // Reverse batch cleanly
+        $this->actingAs($admin)->post(route('retention.monthly-insights.import.reverse', $first['batch']))
+            ->assertRedirect();
+        $this->assertSame('reversed', $first['batch']->fresh()->status);
+    }
 }
