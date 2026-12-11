@@ -2,7 +2,7 @@
 @section('title','Retention and early-leaver report')
 @section('content')
 @if(\App\Support\LeaverDestinations::allowed(auth()->user()))<p><a href="{{ route('destinations.index') }}">Leaver follow-up and destination checks</a></p>@endif
-<header class="page-heading"><div><h1>Retention and early-leaver report</h1><p>Compare recorded outcomes and context. Identify themes to investigate.</p></div><button type="button" data-print>Print / Save PDF</button></header>
+<header class="page-heading"><div><h1>Retention and early-leaver report</h1><p>Compare recorded outcomes and context. Identify themes to investigate.</p></div><div class="toolbar"><a class="button primary" href="{{ route('retention.monthly-insights') }}">Monthly insights</a><button type="button" data-print>Print / Save PDF</button></div></header>
 @include('reports.headline', [
     'title' => 'Overall cohort findings',
     'basis' => 'Selected first-learning-day cohort. Withdrawals include early leavers. The portal figures describe recorded outcomes.',

@@ -6,9 +6,14 @@
         <h1>{{ $home['title'] }}</h1>
         <p>{{ $home['scope'] }}</p>
     </div>
-    @if(\App\Support\MarkingReminders::allowed(auth()->user()))
-        <a class="button" href="{{ route('dashboard.index') }}">Staff Overview &amp; Caseload</a>
-    @endif
+    <div class="toolbar">
+        @if(\App\Support\MonthlyRetentionInsights::allowed(auth()->user()))
+            <a class="button" href="{{ route('retention.monthly-insights') }}">Open Monthly Retention Insights</a>
+        @endif
+        @if(\App\Support\MarkingReminders::allowed(auth()->user()))
+            <a class="button" href="{{ route('dashboard.index') }}">Staff Overview &amp; Caseload</a>
+        @endif
+    </div>
 </header>
 
 @if($home['areas'])

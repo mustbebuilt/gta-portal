@@ -651,6 +651,9 @@ Route::middleware(['auth', ActiveAccount::class, RequireSecondFactor::class, Req
     Route::post('/concerns/{concern}/complete-action', [SupportController::class, 'completeMarkerAction'])->name('support.complete-action');
     Route::get('/reports/achievers-and-leavers', [AchieversAndLeaversController::class, 'index'])->name('achievers-leavers.index');
     Route::get('/reports/retention', [RetentionReportController::class, 'report'])->name('retention.report');
+    Route::get('/reports/retention/monthly-insights', [\App\Http\Controllers\MonthlyRetentionInsightsController::class, 'index'])->name('retention.monthly-insights');
+    Route::post('/reports/retention/monthly-insights/actions', [\App\Http\Controllers\MonthlyRetentionInsightsController::class, 'storeAction'])->name('retention.monthly-insights.actions.store');
+    Route::post('/reports/retention/monthly-insights/actions/{action}', [\App\Http\Controllers\MonthlyRetentionInsightsController::class, 'updateAction'])->whereNumber('action')->name('retention.monthly-insights.actions.update');
     Route::get('/reports/retention/kept-at-work', EmployerAttendanceReportController::class)->name('retention.employer-attendance');
     Route::get('/apprentice-archive', [ApprenticeCloseDownController::class, 'archive'])->name('apprentices.archive');
     Route::get('/apprentices/{apprentice}/close-down', [ApprenticeCloseDownController::class, 'show'])->name('apprentices.close-down');
