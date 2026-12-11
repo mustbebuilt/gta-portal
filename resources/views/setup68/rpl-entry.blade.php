@@ -7,6 +7,7 @@
         $savedMode = $p['rpl']['mode'] ?? '';
         $mode = old('data.mode', $savedMode);
         $calculation = $review['calculation'];
+        $dates69 = $review['dates69'] ?? null;
         $currentTemplate = $review['template']->source_hash === ($p['programme']['template_hash'] ?? null);
     @endphp
     @if(!$currentTemplate)
@@ -18,6 +19,18 @@
                 <p><strong>{{ number_format($calculation['revised_hours'], 2) }} hours</strong>
                     · {{ $calculation['unresolved'] ? 'Provisional OTJ' : 'Planned OTJ' }}</p>
                 <p>{{ number_format($calculation['original_hours'], 2) }} starting hours · {{ number_format($calculation['removed_hours'], 2) }} hours removed · {{ ($savedMode === 'applies' && ($calculation['adjusted_count'] ?? 0) === 0) ? 'Assessed — 0% reduction' : ($calculation['adjusted_count'].' adjusted KSBs') }}</p>
+                @if($dates69 && !empty($dates69['proposed']) && empty($calculation['unresolved']))
+                    <div class="setup-dates-preview" id="rpl-calculated-dates">
+                        <p><strong>Calculated planned end dates</strong> ({{ $dates69['policy_summary'] ?? 'Template schedule offsets' }})</p>
+                        <p>Planned practical end date: <strong>{{ $dates69['proposed']['practical_end'] }}</strong> · Planned apprenticeship end date (including assessment): <strong>{{ $dates69['proposed']['programme_end'] }}</strong></p>
+                        <p class="muted">You can review these dates or record a reasoned override in Step 7.</p>
+                        @if(!empty($dates69['stale_override']))
+                            <p class="warn">Your earlier date override ({{ $dates69['previous_override']['practical_end'] }} and {{ $dates69['previous_override']['programme_end'] }}) needs re-confirming in Step 7 following this change.</p>
+                        @endif
+                    </div>
+                @elseif(!filled($p['programme']['start_date'] ?? null))
+                    <p class="muted">Enter the first day in learning in Step 3 to calculate planned end dates.</p>
+                @endif
                 <p data-rpl-unsaved role="status" hidden>Changes on this screen have not been saved. Select Save and check hours to update the figures.</p>
             @else
                 <p><strong>{{ number_format($calculation['original_hours'], 2) }} starting OTJ hours</strong> · Choose the prior learning outcome below.</p>

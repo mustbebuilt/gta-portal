@@ -154,6 +154,29 @@
                 <dt>Agreed apprenticeship finish date</dt>
                 <dd>{{ $draftDetails['apprenticeship_end_date'] ?? 'Not recorded' }}</dd>
             </div>
+            @if(!empty($draftDetails['date_calculation_basis']))
+                <div>
+                    <dt>Date calculation basis</dt>
+                    <dd>{{ $draftDetails['date_calculation_basis'] }}</dd>
+                </div>
+            @endif
+            @if(!empty($draftDetails['date_override']))
+                <div>
+                    <dt>Date override</dt>
+                    <dd>
+                        <strong>Overridden from calculated dates</strong>
+                        @if(!empty($draftDetails['calculated_practical_end_date']) && !empty($draftDetails['calculated_apprenticeship_end_date']))
+                            (calculated {{ $draftDetails['calculated_practical_end_date'] }} / {{ $draftDetails['calculated_apprenticeship_end_date'] }})
+                        @endif
+                        @if(!empty($draftDetails['date_override_reason']))
+                            <br>{{ $draftDetails['date_override_reason'] }}
+                        @endif
+                        @if(!empty($draftDetails['date_override_below_capacity']))
+                            <br><span class="muted">Note: practical end is earlier than the fallback delivery-pattern capacity check.</span>
+                        @endif
+                    </dd>
+                </div>
+            @endif
         </dl>
         <div class="toolbar">
             <a class="button" href="{{ route('plans.show', $apprentice) }}">RPL and source preparation</a>
@@ -188,6 +211,28 @@
                 <dt>Planned occupational hours</dt>
                 <dd>{{ isset($draftDetails['target_hours']) ? number_format((float) $draftDetails['target_hours'], 2).' hours' : 'Not recorded' }}</dd>
             </div>
+            <div>
+                <dt>Planned practical end date</dt>
+                <dd>{{ $draftDetails['practical_end_date'] ?? 'Not recorded' }}</dd>
+            </div>
+            <div>
+                <dt>Planned apprenticeship end date</dt>
+                <dd>{{ $draftDetails['apprenticeship_end_date'] ?? 'Not recorded' }}</dd>
+            </div>
+            @if(!empty($draftDetails['date_override']))
+                <div>
+                    <dt>Date override</dt>
+                    <dd>
+                        {{ $draftDetails['date_override_reason'] ?? 'Overridden from calculated dates' }}
+                        @if(!empty($draftDetails['calculated_practical_end_date']) && !empty($draftDetails['calculated_apprenticeship_end_date']))
+                            <br><span class="muted">Calculated: {{ $draftDetails['calculated_practical_end_date'] }} / {{ $draftDetails['calculated_apprenticeship_end_date'] }}</span>
+                        @endif
+                        @if(!empty($draftDetails['date_override_below_capacity']))
+                            <br><span class="muted">Earlier than fallback delivery-pattern capacity check.</span>
+                        @endif
+                    </dd>
+                </div>
+            @endif
             <div>
                 <dt>Draft prepared by</dt>
                 <dd>

@@ -14,6 +14,19 @@ final class RplPlanDates69
         return config('gta_rpl_dates', [])[$key] ?? null;
     }
 
+    public static function policySummary(?array $policy): ?string
+    {
+        if (! $policy) {
+            return null;
+        }
+
+        $hours = rtrim(rtrim(number_format((float) $policy['hours_per_training_week'], 2, '.', ''), '0'), '.');
+        $weeks = rtrim(rtrim(number_format((float) $policy['training_weeks_per_year'], 2, '.', ''), '0'), '.');
+        $epaMonths = (int) $policy['epa_months'];
+
+        return sprintf('%sh/week × %s training weeks/year, %d %s EPA allowance', $hours, $weeks, $epaMonths, $epaMonths === 1 ? 'month' : 'months');
+    }
+
     public static function calculate(array $policy, string $start, float $hours, array $record = []): array
     {
         $startDate = self::date($start);
@@ -207,6 +220,38 @@ final class RplPlanDates69
         $selected = ($hasSaved && !$stale)
             ? ['practical_end' => $record['practical_end'], 'programme_end' => $record['programme_end']]
             : ($defaults ?? ['practical_end' => '', 'programme_end' => '']);
+        $recordWasOverride = $hasSaved && (! empty($record['is_override']) || (
+            isset($record['calculated_practical_end'], $record['calculated_programme_end'])
+            && ($record['practical_end'] !== $record['calculated_practical_end']
+                || $record['programme_end'] !== $record['calculated_programme_end'])
+        ));
+        $matchesDefaults = $defaults !== null
+            && ($record['practical_end'] ?? null) === ($defaults['practical_end'] ?? null)
+            && ($record['programme_end'] ?? null) === ($defaults['programme_end'] ?? null);
+        $isOverride = $hasSaved && ! $stale && ($recordWasOverride || ($defaults !== null && ! $matchesDefaults));
+        $staleOverride = $stale && $recordWasOverride;
+
+        $effect = null;
+        if ($stale && $defaults !== null) {
+            try {
+                $prevPractical = self::date((string) $record['practical_end']);
+                $prevProgramme = self::date((string) $record['programme_end']);
+                $newPractical = self::date($defaults['practical_end']);
+                $newProgramme = self::date($defaults['programme_end']);
+                $effect = [
+                    'practical_days_diff' => (int) $prevPractical->diff($newPractical)->format('%r%a'),
+                    'programme_days_diff' => (int) $prevProgramme->diff($newProgramme)->format('%r%a'),
+                ];
+                if (! empty($record['calculated_practical_end']) && ! empty($record['calculated_programme_end'])) {
+                    $prevCalcPractical = self::date((string) $record['calculated_practical_end']);
+                    $prevCalcProgramme = self::date((string) $record['calculated_programme_end']);
+                    $effect['calculated_practical_days_diff'] = (int) $prevCalcPractical->diff($newPractical)->format('%r%a');
+                    $effect['calculated_programme_days_diff'] = (int) $prevCalcProgramme->diff($newProgramme)->format('%r%a');
+                }
+            } catch (InvalidArgumentException) {
+                $effect = null;
+            }
+        }
 
         return [
             'proposed' => $defaults,
@@ -218,10 +263,27 @@ final class RplPlanDates69
             'source' => $source,
             'saved_source' => $record['source'] ?? null,
             'timetable' => $timetable,
+            'policy' => $policy,
+            'policy_summary' => self::policySummary($policy),
+            'is_override' => $isOverride,
+            'override_reason' => $isOverride ? ($record['override_reason'] ?? null) : null,
+            'override_by' => $isOverride ? ($record['override_by'] ?? null) : null,
+            'override_at' => $isOverride ? ($record['override_at'] ?? null) : null,
+            'stale_override' => $staleOverride,
+            'previous_override' => $staleOverride ? [
+                'practical_end' => $record['practical_end'],
+                'programme_end' => $record['programme_end'],
+                'reason' => $record['override_reason'] ?? null,
+                'calculated_practical_end' => $record['calculated_practical_end'] ?? null,
+                'calculated_programme_end' => $record['calculated_programme_end'] ?? null,
+                'by' => $record['override_by'] ?? null,
+                'at' => $record['override_at'] ?? null,
+            ] : null,
+            'effect' => $effect,
         ];
     }
 
-    public static function buildStep6Plan(array $template, array $programme, array $rpl, array $calculation, string $practicalEnd, string $programmeEnd, ?string $customSchedule = null): array
+    public static function buildStep6Plan(array $template, array $programme, array $rpl, array $calculation, string $practicalEnd, string $programmeEnd, ?string $customSchedule = null, bool $allowCapacityOverride = false): array
     {
         $start = $programme['start_date'] ?? '';
         $startDate = self::date($start);
@@ -239,10 +301,14 @@ final class RplPlanDates69
             throw new InvalidArgumentException('Resolve block allocations before confirming training dates.');
         }
         $policy = self::policy($template);
+        $belowFallbackCapacity = false;
         if ($policy) {
             $minimum = self::calculate($policy, $start, $calculation['revised_hours_unrounded']);
             if ($practicalEnd < $minimum['practical_end']) {
-                throw new InvalidArgumentException('The practical end date does not allow enough training capacity for the revised OTJ hours. Check the agreed delivery rules.');
+                if (! $allowCapacityOverride) {
+                    throw new InvalidArgumentException('The practical end date does not allow enough training capacity for the revised OTJ hours. Check the agreed delivery rules.');
+                }
+                $belowFallbackCapacity = true;
             }
         }
         $timetable = ($template['date_basis'] ?? null) === 'agreed_timetable';
@@ -309,6 +375,7 @@ final class RplPlanDates69
             ...$dates,
             'source' => ($template['source_ref'] ?? 'Portal programme').' · '.$template['standard_code'].' v'.$template['standard_version'],
             'binding' => self::binding($programme, $rpl, $policy ?? ['template_offsets' => true]),
+            'below_fallback_capacity' => $belowFallbackCapacity,
             'blocks' => $blocks,
         ];
     }

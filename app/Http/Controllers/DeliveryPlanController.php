@@ -208,7 +208,25 @@ class DeliveryPlanController extends Controller
             $sameCatalogue = ($row->approved['identity']['catalogue'] ?? null) === TaskCatalogue::keyFor($a);
             $details = is_array($before['details'] ?? null) ? $before['details'] : [];
             if ($sameCatalogue && $approvedDetails !== []) {
-                foreach (['source_ref', 'ksb_ref', 'qualifications_ref', 'release_ref', 'target_hours', 'basis', 'practical_end_date', 'apprenticeship_end_date', 'agreed_dates_source'] as $key) {
+                foreach ([
+                    'source_ref',
+                    'ksb_ref',
+                    'qualifications_ref',
+                    'release_ref',
+                    'target_hours',
+                    'basis',
+                    'practical_end_date',
+                    'apprenticeship_end_date',
+                    'agreed_dates_source',
+                    'calculated_practical_end_date',
+                    'calculated_apprenticeship_end_date',
+                    'date_calculation_basis',
+                    'date_override',
+                    'date_override_reason',
+                    'date_override_by',
+                    'date_override_at',
+                    'date_override_below_capacity',
+                ] as $key) {
                     if (! filled($details[$key] ?? null) && filled($approvedDetails[$key] ?? null)) {
                         $details[$key] = $approvedDetails[$key];
                     }

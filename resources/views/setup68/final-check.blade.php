@@ -90,7 +90,21 @@
             @if($dates)
                 <h3>Planned end dates</h3>
                 <p>Check the planned dates. You can amend them to reflect agreed delivery.</p>
-                @if(!empty($dates['stale']))
+                @if(!empty($dates['proposed']))
+                    <p class="muted">Calculated from remaining OTJ hours ({{ $dates['policy_summary'] ?? 'Template schedule offsets' }}): practical end <strong>{{ $dates['proposed']['practical_end'] }}</strong>, apprenticeship end <strong>{{ $dates['proposed']['programme_end'] }}</strong>.</p>
+                @endif
+                @if(!empty($dates['stale_override']))
+                    <div class="warn" role="alert">
+                        <p><strong>The programme, start date or prior learning changed since your date override was saved.</strong></p>
+                        <p>Previous overridden dates: <strong>{{ $dates['previous_override']['practical_end'] }}</strong> and <strong>{{ $dates['previous_override']['programme_end'] }}</strong>@if(!empty($dates['previous_override']['reason'])) · Reason: {{ $dates['previous_override']['reason'] }}@endif</p>
+                        @if(!empty($dates['proposed']))
+                            <p>Newly recalculated dates: <strong>{{ $dates['proposed']['practical_end'] }}</strong> and <strong>{{ $dates['proposed']['programme_end'] }}</strong>@if(isset($dates['effect']['practical_days_diff'], $dates['effect']['programme_days_diff'])) (practical {{ $dates['effect']['practical_days_diff'] >= 0 ? '+'.$dates['effect']['practical_days_diff'] : $dates['effect']['practical_days_diff'] }} days, apprenticeship {{ $dates['effect']['programme_days_diff'] >= 0 ? '+'.$dates['effect']['programme_days_diff'] : $dates['effect']['programme_days_diff'] }} days compared with the previous override)@endif</p>
+                        @endif
+                        <p>Choose whether the override still applies:</p>
+                        <label><input type="radio" name="override_decision" value="use_calculated" @checked(old('override_decision') === 'use_calculated')> Use the newly recalculated dates ({{ $dates['proposed']['practical_end'] ?? '' }} and {{ $dates['proposed']['programme_end'] ?? '' }}) and remove the override</label>
+                        <br><label><input type="radio" name="override_decision" value="keep_override" @checked(old('override_decision') === 'keep_override')> Keep or update the date override (confirm reason below)</label>
+                    </div>
+                @elseif(!empty($dates['stale']))
                     <p class="warn">The programme, start date or prior learning changed. Check these dates against the earlier saved dates of {{ $dates['previous']['practical_end'] }} and {{ $dates['previous']['programme_end'] }}.</p>
                 @endif
                 <div class="setup-grid">
@@ -102,6 +116,16 @@
                         <label for="step6-programme-end">Planned apprenticeship end date (including assessment)</label>
                         <input id="step6-programme-end" type="date" name="programme_end" value="{{ old('programme_end', $dates['selected']['programme_end'] ?? '') }}" required>
                     </div>
+                </div>
+                <div style="margin-top: 0.75rem;">
+                    <label for="step6-override-reason">Reason for overriding calculated dates (required if amending dates)</label>
+                    <textarea id="step6-override-reason" name="override_reason" rows="2" maxlength="1000">{{ old('override_reason', $dates['override_reason'] ?? ($dates['previous_override']['reason'] ?? '')) }}</textarea>
+                    @error('override_reason')
+                        <p class="warn">{{ $message }}</p>
+                    @enderror
+                    @error('override_decision')
+                        <p class="warn">{{ $message }}</p>
+                    @enderror
                 </div>
                 @if(!empty($dates['saved_source']))<p>Reference: {{ $dates['saved_source'] }}</p>@endif
             @endif
@@ -116,6 +140,9 @@
         <dl class="setup-grid">
             <div><dt>Planned practical end date</dt><dd>{{ $dates['selected']['practical_end'] ?? 'Not recorded' }}</dd></div>
             <div><dt>Planned apprenticeship end date</dt><dd>{{ $dates['selected']['programme_end'] ?? 'Not recorded' }}</dd></div>
+            @if(!empty($dates['is_override']))
+                <div><dt>Date override reason</dt><dd>{{ $dates['override_reason'] ?? 'Recorded' }}</dd></div>
+            @endif
         </dl>
     @endif
 

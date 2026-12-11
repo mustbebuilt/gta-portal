@@ -196,6 +196,13 @@ class GuidedSetup68
                         $p['rpl'] = [];
                     }
                 }
+                if (($t = self::template($p)) && in_array($p['rpl']['mode'] ?? null, ['none', 'applies'], true)) {
+                    try {
+                        $calc = Rpl68::calculate($t->template, $p['rpl']);
+                        self::syncCalculatedDates($p, $t, $calc);
+                    } catch (ValidationException) {
+                    }
+                }
             } elseif ($step === 4) {
                 $t = self::template($p);
                 if (! $t) {
@@ -208,7 +215,7 @@ class GuidedSetup68
                 }
                 if (($v['mode'] ?? null) === 'none') {
                     $v = ['mode' => 'none', 'adjustments' => [], 'remaining_confirmed' => true];
-                }Rpl68::calculate($t->template, $v);
+                }$calc = Rpl68::calculate($t->template, $v);
                 if (! empty($v['remaining_confirmed'])) {
                     $hashInputs = [$t->source_hash, $v['mode'] ?? null, $v['assessment_ref'] ?? null, $v['adjustments']];
                     if (filled($v['zero_reduction_reason'] ?? null)) {
@@ -218,6 +225,7 @@ class GuidedSetup68
                 }if (($p['rpl'] ?? []) !== $v) {
                     unset($p['employer']['agreement_verified']);
                 }$p['rpl'] = $v;
+                $calculatedDates = self::syncCalculatedDates($p, $t, $calc);
             } elseif ($step === 5) {
                 $v = Validator::make($input, ['id' => ['nullable', 'integer'], 'reference' => ['nullable', 'string', 'max:40', 'regex:/^[A-Za-z0-9][A-Za-z0-9_-]*$/'], 'name' => ['nullable', 'string', 'max:200'], 'contact_name' => ['nullable', 'string', 'max:150'], 'contact_email' => ['nullable', 'email:rfc', 'max:254'], 'contact_phone' => ['nullable', 'string', 'max:50'], 'size_band' => ['nullable', Rule::in(['1–9', '10–49', '50–249', '250+', 'Unknown'])], 'use_contact' => ['nullable', 'boolean'], 'agreement_ref' => ['nullable', 'string', 'max:1000'], 'agreement_verified' => ['nullable', 'boolean'], 'duplicate_reason' => ['nullable', 'string', 'max:500']])->validate();
                 if (! empty($v['id'])) {
@@ -250,11 +258,65 @@ class GuidedSetup68
             $p['authors'] = array_values(array_unique([...($p['authors'] ?? []), $u->id]));
             $d->payload = $p;
             $d->version++;
-            self::event($d, $u, 'step_saved', ['step' => $step, ...($step === 4 ? ['rpl_before' => $before['rpl'] ?? [], 'rpl_after' => $p['rpl'] ?? []] : [])]);
+            self::event($d, $u, 'step_saved', [
+                'step' => $step,
+                ...($step === 4 ? [
+                    'rpl_before' => $before['rpl'] ?? [],
+                    'rpl_after' => $p['rpl'] ?? [],
+                    ...(isset($calculatedDates) && $calculatedDates ? ['calculated_dates' => $calculatedDates] : []),
+                ] : []),
+            ]);
             $d->save();
 
             return $d;
         });
+    }
+
+    private static function syncCalculatedDates(array &$p, Template $t, array $calc): ?array
+    {
+        if (! filled($p['programme']['start_date'] ?? null)
+            || ! in_array($p['rpl']['mode'] ?? null, ['none', 'applies'], true)
+            || ! empty($calc['unresolved'])
+            || ($calc['revised_hours_unrounded'] ?? 0) <= 0) {
+            return null;
+        }
+
+        $existing = is_array($p['plan_dates69'] ?? null) ? $p['plan_dates69'] : [];
+        $dates = RplPlanDates69::step6Dates($t->template, $p['programme'] ?? [], $p['rpl'] ?? [], $calc, $existing);
+        $proposed = $dates['proposed'] ?? null;
+        if (! $proposed) {
+            return null;
+        }
+
+        if (! empty($existing['is_override'])) {
+            return $proposed;
+        }
+
+        if ($existing !== []
+            && ($existing['is_override'] ?? null) === false
+            && ($existing['binding'] ?? null) === $dates['binding']
+            && ($existing['practical_end'] ?? null) === $proposed['practical_end']
+            && ($existing['programme_end'] ?? null) === $proposed['programme_end']) {
+            return $proposed;
+        }
+
+        $p['plan_dates69'] = [
+            ...$existing,
+            'practical_end' => $proposed['practical_end'],
+            'programme_end' => $proposed['programme_end'],
+            'calculated_practical_end' => $proposed['practical_end'],
+            'calculated_programme_end' => $proposed['programme_end'],
+            'source' => ($t->template['source_ref'] ?? 'Portal programme').' · '.$t->template['standard_code'].' v'.$t->template['standard_version'],
+            'binding' => $dates['binding'],
+            'policy_summary' => $dates['policy_summary'] ?? null,
+            'is_override' => false,
+            'override_reason' => null,
+            'override_by' => null,
+            'override_at' => null,
+            'calculated_at' => now()->toIso8601String(),
+        ];
+
+        return $proposed;
     }
 
     public static function savePlanDates(User $u, int $auth, Draft $draft, int $version, array $input): Draft
@@ -489,9 +551,9 @@ class GuidedSetup68
         });
     }
 
-    public static function confirm(User $u, int $auth, Draft $draft, int $version, ?string $practicalEnd = null, ?string $programmeEnd = null, bool $datesOnly = false): Draft
+    public static function confirm(User $u, int $auth, Draft $draft, int $version, ?string $practicalEnd = null, ?string $programmeEnd = null, bool $datesOnly = false, ?string $overrideReason = null, ?string $overrideDecision = null): Draft
     {
-        return DB::transaction(function () use ($u, $auth, $draft, $version, $practicalEnd, $programmeEnd, $datesOnly) {
+        return DB::transaction(function () use ($u, $auth, $draft, $version, $practicalEnd, $programmeEnd, $datesOnly, $overrideReason, $overrideDecision) {
             $u = self::actor($u, $auth);
             DB::table('setup68_locks')->where('key', 'commit')->lockForUpdate()->first();
             $d = Draft::whereKey($draft->id)->lockForUpdate()->firstOrFail();
@@ -515,21 +577,100 @@ class GuidedSetup68
             $e = $p['employer'] ?? [];
             $employer = $view['employer'];
             $dates69 = $view['dates69'] ?? [];
+            $proposed = $dates69['proposed'] ?? null;
+            $staleOverride = (bool) ($dates69['stale_override'] ?? false);
+            $existingRecord = is_array($p['plan_dates69'] ?? null) ? $p['plan_dates69'] : [];
+
+            $overrideReason = is_string($overrideReason) && trim($overrideReason) !== '' ? trim($overrideReason) : null;
+            $overrideDecision = is_string($overrideDecision) && trim($overrideDecision) !== '' ? trim($overrideDecision) : null;
+
             $chosenPractical = filled($practicalEnd) ? $practicalEnd : ($dates69['selected']['practical_end'] ?? null);
             $chosenProgramme = filled($programmeEnd) ? $programmeEnd : ($dates69['selected']['programme_end'] ?? null);
+
+            if ($staleOverride) {
+                if (! in_array($overrideDecision, ['use_calculated', 'keep_override'], true)) {
+                    throw ValidationException::withMessages([
+                        'override_decision' => 'The programme, start date or prior learning changed since your date override was saved. Choose whether to use the recalculated dates or confirm that the override still applies.',
+                    ]);
+                }
+                if ($overrideDecision === 'use_calculated') {
+                    $chosenPractical = $proposed['practical_end'] ?? $chosenPractical;
+                    $chosenProgramme = $proposed['programme_end'] ?? $chosenProgramme;
+                    $overrideReason = null;
+                } else {
+                    $chosenPractical = filled($practicalEnd) ? $practicalEnd : ($dates69['previous_override']['practical_end'] ?? $chosenPractical);
+                    $chosenProgramme = filled($programmeEnd) ? $programmeEnd : ($dates69['previous_override']['programme_end'] ?? $chosenProgramme);
+                }
+            }
+
+            $isOverride = $proposed !== null && $chosenPractical && $chosenProgramme
+                && ($chosenPractical !== ($proposed['practical_end'] ?? null) || $chosenProgramme !== ($proposed['programme_end'] ?? null));
+
+            if ($isOverride && ! $staleOverride && $overrideReason === null
+                && ! empty($existingRecord['is_override'])
+                && ($existingRecord['practical_end'] ?? null) === $chosenPractical
+                && ($existingRecord['programme_end'] ?? null) === $chosenProgramme
+                && filled($existingRecord['override_reason'] ?? null)) {
+                $overrideReason = trim((string) $existingRecord['override_reason']);
+            }
+
+            if ($isOverride && ! filled($overrideReason)) {
+                throw ValidationException::withMessages([
+                    'override_reason' => 'Enter a short reason when overriding the calculated planned dates.',
+                ]);
+            }
+
             $agreedDates = null;
+            $overrideActor = null;
+            $overrideTimestamp = null;
             if ($chosenPractical && $chosenProgramme) {
                 try {
-                    $agreedDates = RplPlanDates69::buildStep6Plan($t->template, $p['programme'] ?? [], $p['rpl'] ?? [], $calc, $chosenPractical, $chosenProgramme, $p['plan_dates69']['schedule'] ?? null);
+                    $agreedDates = RplPlanDates69::buildStep6Plan(
+                        $t->template,
+                        $p['programme'] ?? [],
+                        $p['rpl'] ?? [],
+                        $calc,
+                        $chosenPractical,
+                        $chosenProgramme,
+                        $p['plan_dates69']['schedule'] ?? null,
+                        $isOverride && filled($overrideReason)
+                    );
                 } catch (\InvalidArgumentException $ex) {
                     throw ValidationException::withMessages(['practical_end' => $ex->getMessage()]);
                 }
-                $p['plan_dates69'] = [...($p['plan_dates69'] ?? []), 'practical_end' => $agreedDates['practical_end'], 'programme_end' => $agreedDates['programme_end'], 'source' => $p['plan_dates69']['source'] ?? $agreedDates['source'], 'binding' => $agreedDates['binding']];
+                $sameSavedOverride = $isOverride
+                    && ! empty($existingRecord['is_override'])
+                    && ($existingRecord['practical_end'] ?? null) === $agreedDates['practical_end']
+                    && ($existingRecord['programme_end'] ?? null) === $agreedDates['programme_end']
+                    && ($existingRecord['override_reason'] ?? null) === $overrideReason;
+                $overrideActor = $isOverride ? ($sameSavedOverride && ! empty($existingRecord['override_by']) ? (int) $existingRecord['override_by'] : $u->id) : null;
+                $overrideTimestamp = $isOverride ? ($sameSavedOverride && ! empty($existingRecord['override_at']) ? $existingRecord['override_at'] : now()->toIso8601String()) : null;
+                $p['plan_dates69'] = [
+                    ...$existingRecord,
+                    'practical_end' => $agreedDates['practical_end'],
+                    'programme_end' => $agreedDates['programme_end'],
+                    'calculated_practical_end' => $proposed['practical_end'] ?? null,
+                    'calculated_programme_end' => $proposed['programme_end'] ?? null,
+                    'source' => $p['plan_dates69']['source'] ?? $agreedDates['source'],
+                    'binding' => $agreedDates['binding'],
+                    'policy_summary' => $dates69['policy_summary'] ?? null,
+                    'is_override' => $isOverride,
+                    'override_reason' => $isOverride ? $overrideReason : null,
+                    'override_by' => $overrideActor,
+                    'override_at' => $overrideTimestamp,
+                    'below_fallback_capacity' => (bool) ($agreedDates['below_fallback_capacity'] ?? false),
+                ];
             }
             if ($datesOnly) {
                 $d->payload = $p;
                 $d->version++;
-                self::event($d, $u, 'training_plan_dates_saved', ['previous_dates'=>$view['dates69']['selected'], 'new_dates'=>$p['plan_dates69']]);
+                self::event($d, $u, 'training_plan_dates_saved', [
+                    'previous_dates' => $view['dates69']['selected'],
+                    'new_dates' => $p['plan_dates69'] ?? null,
+                    'is_override' => $isOverride,
+                    ...($isOverride ? ['reason' => $overrideReason] : []),
+                    ...($staleOverride && $overrideDecision ? ['override_decision' => $overrideDecision] : []),
+                ]);
                 $d->save();
 
                 return $d;
@@ -609,6 +750,19 @@ class GuidedSetup68
                 $fileCount = count($p['evidence_files']['employer_rple']);
                 $setupReleaseRef = 'Employer agreement evidence uploaded in Apprentice Setup ('.$fileCount.' file'.($fileCount === 1 ? '' : 's').')';
             }
+            $dateDetails = $agreedDates ? array_filter([
+                'practical_end_date' => $agreedDates['practical_end'],
+                'apprenticeship_end_date' => $agreedDates['programme_end'],
+                'agreed_dates_source' => $agreedDates['source'],
+                'calculated_practical_end_date' => $proposed['practical_end'] ?? null,
+                'calculated_apprenticeship_end_date' => $proposed['programme_end'] ?? null,
+                'date_calculation_basis' => $dates69['policy_summary'] ?? 'Template schedule offsets',
+                'date_override' => $isOverride ? true : null,
+                'date_override_reason' => $isOverride ? $overrideReason : null,
+                'date_override_by' => $isOverride ? $overrideActor : null,
+                'date_override_at' => $isOverride ? $overrideTimestamp : null,
+                'date_override_below_capacity' => ($isOverride && ! empty($agreedDates['below_fallback_capacity'])) ? true : null,
+            ], static fn ($value) => $value !== null) : [];
             $draftPlan = [
                 'identity' => DeliveryPlan::identity($a),
                 'catalogue_hash' => DeliveryPlan::catalogueHash(TaskCatalogue::keyFor($a)),
@@ -620,7 +774,7 @@ class GuidedSetup68
                     'ksb_ref' => $t->template['ksb_ref'],
                     'qualifications_ref' => $t->template['qualifications_ref'],
                     'release_ref' => $setupReleaseRef,
-                    ...($agreedDates ? ['practical_end_date' => $agreedDates['practical_end'], 'apprenticeship_end_date' => $agreedDates['programme_end'], 'agreed_dates_source' => $agreedDates['source']] : []),
+                    ...$dateDetails,
                 ],
                 'rpl_binding' => Rpl68::hash($rpl),
                 'authors' => [$u->id],
@@ -635,7 +789,14 @@ class GuidedSetup68
                 $plan->approved = null;
                 $plan->active = false;
             }
-            $plan->history = [...($plan->history ?? []), ['event' => 'setup68_plan_draft_created', 'by' => $u->id, 'at' => now()->toIso8601String(), 'draft_hash' => $draftHash, ...($agreedDates && $previousPlan ? ['previous_dates' => $previousPlan['details'], 'previous_schedule' => $previousPlan['blocks']] : [])]];
+            $plan->history = [...($plan->history ?? []), [
+                'event' => 'setup68_plan_draft_created',
+                'by' => $u->id,
+                'at' => now()->toIso8601String(),
+                'draft_hash' => $draftHash,
+                ...($isOverride ? ['date_override' => true, 'override_reason' => $overrideReason, 'calculated_dates' => $proposed] : []),
+                ...($agreedDates && $previousPlan ? ['previous_dates' => $previousPlan['details'], 'previous_schedule' => $previousPlan['blocks']] : []),
+            ]];
             if ($plan->exists) {
                 $plan->version++;
             }
@@ -650,7 +811,27 @@ class GuidedSetup68
             $d->apprentice_id = $a->id;
             $d->state = 'Complete';
             $d->version++;
-            self::event($d, $u, 'setup_confirmed', ['apprentice_id' => $a->id, 'plan_draft_hash' => $draftHash]);
+            if ($staleOverride && $overrideDecision === 'use_calculated') {
+                self::event($d, $u, 'date_override_cleared', [
+                    'previous_override' => $dates69['previous_override'] ?? null,
+                    'calculated_dates' => $proposed,
+                ]);
+            }
+            if ($isOverride) {
+                self::event($d, $u, 'date_override_confirmed', [
+                    'reason' => $overrideReason,
+                    'calculated' => $proposed,
+                    'overridden' => [
+                        'practical_end' => $agreedDates['practical_end'],
+                        'programme_end' => $agreedDates['programme_end'],
+                    ],
+                ]);
+            }
+            self::event($d, $u, 'setup_confirmed', [
+                'apprentice_id' => $a->id,
+                'plan_draft_hash' => $draftHash,
+                ...($isOverride ? ['reason' => $overrideReason] : []),
+            ]);
             $d->save();
             DB::table('audit_events')->insert(['user_id' => $u->id, 'apprentice_id' => $a->id, 'event' => 'guided_setup68_confirmed', 'created_at' => now()]);
 

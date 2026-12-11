@@ -119,6 +119,7 @@ class RplPlanDates73Test extends TestCase
             'confirmed' => '1',
             'practical_end' => '2029-04-15',
             'programme_end' => '2029-05-31',
+            'override_reason' => 'Agreed individual cohort delivery schedule',
         ])->assertRedirect();
 
         $apprentice = Apprentice::firstOrFail();
@@ -129,6 +130,8 @@ class RplPlanDates73Test extends TestCase
         $this->assertNull($plan->approved);
         $this->assertSame('2029-04-15', $plan->draft['details']['practical_end_date']);
         $this->assertSame('2029-05-31', $plan->draft['details']['apprenticeship_end_date']);
+        $this->assertTrue($plan->draft['details']['date_override']);
+        $this->assertSame('Agreed individual cohort delivery schedule', $plan->draft['details']['date_override_reason']);
         $this->assertSame('2029-05-31', $plan->draft['blocks'][11]['end']);
         $this->assertCount(12, $plan->draft['blocks']);
 
@@ -137,6 +140,8 @@ class RplPlanDates73Test extends TestCase
         $plan->refresh();
         $this->assertSame('2029-04-15', $plan->approved['details']['practical_end_date']);
         $this->assertSame('2029-05-31', $plan->approved['details']['apprenticeship_end_date']);
+        $this->assertTrue($plan->approved['details']['date_override']);
+        $this->assertSame('Agreed individual cohort delivery schedule', $plan->approved['details']['date_override_reason']);
         $this->assertSame('2029-05-31', $plan->approved['blocks'][11]['end']);
         $this->assertCount(12, $plan->approved['blocks']);
     }
