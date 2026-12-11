@@ -23,6 +23,272 @@ class DeliveryPlan
         return $saved !== null && hash_equals(ReviewedImports::hash(self::identity($apprentice)), ReviewedImports::hash($saved));
     }
 
+    public static function identityMismatchFields(Apprentice $apprentice, ?array $saved): array
+    {
+        if (! is_array($saved)) {
+            return ['apprentice details'];
+        }
+        $current = self::identity($apprentice);
+        $changed = [];
+        if (($current['employer_id'] ?? null) !== ($saved['employer_id'] ?? null)
+            || ($current['employer'] ?? null) !== ($saved['employer'] ?? null)) {
+            $changed[] = 'employer';
+        }
+        if (($current['programme_id'] ?? null) !== ($saved['programme_id'] ?? null)
+            || ($current['catalogue'] ?? null) !== ($saved['catalogue'] ?? null)
+            || ($current['code'] ?? null) !== ($saved['code'] ?? null)
+            || ($current['version'] ?? null) !== ($saved['version'] ?? null)
+            || ($current['active'] ?? null) !== ($saved['active'] ?? null)) {
+            $changed[] = 'programme';
+        }
+        if (($current['start'] ?? null) !== ($saved['start'] ?? null)) {
+            $changed[] = 'start date';
+        }
+
+        return $changed;
+    }
+
+    public static function resolveReleaseArrangement(Apprentice $a, ?array $details = null): array
+    {
+        $setupDraft = \App\Models\ApprenticeSetupDraft68::where('apprentice_id', $a->id)
+            ->orderByDesc('id')
+            ->first();
+        $workspace = TrainingPlanWorkspace::where('apprentice_id', $a->id)->first();
+        $setupRpl = is_array($workspace?->setup_rpl) ? $workspace->setup_rpl : [];
+        $setupPayload = is_array($setupDraft?->payload) ? $setupDraft->payload : [];
+        $setupEmployer = is_array($setupPayload['employer'] ?? null) ? $setupPayload['employer'] : [];
+        $setupFiles = is_array($setupPayload['evidence_files']['employer_rple'] ?? null)
+            ? $setupPayload['evidence_files']['employer_rple']
+            : [];
+
+        $sourceUrl = $setupDraft
+            ? route('setup68.show', [$setupDraft, $setupDraft->state === 'Draft' ? 5 : 7])
+            : route('apprentices.edit', $a);
+        $sourceLabel = $setupDraft ? 'Apprentice Setup (Employer agreement)' : 'Apprentice profile';
+
+        $agreementRef = trim((string) ($setupEmployer['agreement_ref'] ?? $setupRpl['employer_agreement_ref'] ?? ''));
+        if ($agreementRef !== '' && ! self::containsStagingPlaceholder($agreementRef)) {
+            return [
+                'value' => $agreementRef,
+                'source' => 'setup_employer_agreement',
+                'source_label' => 'Employer agreement linked in Apprentice Setup',
+                'source_url' => $sourceUrl,
+                'setup_draft_id' => $setupDraft?->id,
+                'missing' => false,
+            ];
+        }
+        if ($setupFiles !== []) {
+            return [
+                'value' => 'Employer agreement evidence uploaded in Apprentice Setup ('.count($setupFiles).' file'.(count($setupFiles) === 1 ? '' : 's').')',
+                'source' => 'setup_employer_agreement',
+                'source_label' => 'Employer agreement evidence in Apprentice Setup',
+                'source_url' => $sourceUrl,
+                'setup_draft_id' => $setupDraft?->id,
+                'missing' => false,
+            ];
+        }
+
+        $recorded = trim((string) ($details['release_ref'] ?? ''));
+        if ($recorded !== '' && ! self::containsStagingPlaceholder($recorded)) {
+            return [
+                'value' => $recorded,
+                'source' => 'recorded_plan',
+                'source_label' => 'Recorded delivery plan reference',
+                'source_url' => $sourceUrl,
+                'setup_draft_id' => $setupDraft?->id,
+                'missing' => false,
+            ];
+        }
+
+        return [
+            'value' => null,
+            'source' => 'missing',
+            'source_label' => $sourceLabel,
+            'source_url' => $sourceUrl,
+            'setup_draft_id' => $setupDraft?->id,
+            'missing' => true,
+        ];
+    }
+
+    public static function draftPreparers(?IndividualDeliveryPlan $row): array
+    {
+        $draft = is_array($row?->draft) ? $row->draft : [];
+        $authorIds = array_values(array_unique(array_filter(array_map('intval', (array) ($draft['authors'] ?? [])), fn (int $id) => $id > 0)));
+        if ($authorIds === []) {
+            return [];
+        }
+        $users = \App\Models\User::whereIn('id', $authorIds)->pluck('name', 'id');
+        $authorLog = is_array($draft['author_log'] ?? null) ? $draft['author_log'] : [];
+        $historyDates = [];
+        foreach ((array) ($row?->history ?? []) as $h) {
+            if (! is_array($h)) {
+                continue;
+            }
+            $uid = (int) ($h['by'] ?? 0);
+            if ($uid > 0 && in_array($h['event'] ?? null, ['calendar_saved', 'plan_details_saved', 'curriculum_scope_saved', 'plan_refreshed', 'setup68_plan_draft_created', 'setup68_plan_confirmed'], true) && filled($h['at'] ?? null)) {
+                $historyDates[$uid] = (string) $h['at'];
+            }
+        }
+        $list = [];
+        foreach ($authorIds as $uid) {
+            $at = $authorLog[(string) $uid] ?? $authorLog[$uid] ?? $historyDates[$uid] ?? null;
+            $list[] = [
+                'id' => $uid,
+                'name' => $users[$uid] ?? ('User '.$uid),
+                'at' => $at,
+                'date_label' => $at ? CarbonImmutable::parse($at)->timezone(config('app.timezone'))->format('j M Y') : null,
+            ];
+        }
+
+        return $list;
+    }
+
+    public static function approvalStatus(\App\Models\User $user, Apprentice $a, ?IndividualDeliveryPlan $row, bool $lock = false): array
+    {
+        $draft = is_array($row?->draft) ? $row->draft : [];
+        $details = is_array($draft['details'] ?? null) ? $draft['details'] : [];
+        $preparers = self::draftPreparers($row);
+        $release = self::resolveReleaseArrangement($a, $details);
+        $draftHash = $draft !== [] ? self::draftHash($draft) : null;
+
+        $base = [
+            'can_approve' => false,
+            'blocker' => null,
+            'reason_code' => null,
+            'needs_refresh' => false,
+            'stale_fields' => [],
+            'already_approved' => false,
+            'missing_release' => $release['missing'],
+            'release' => $release,
+            'preparers' => $preparers,
+            'draft_hash' => $draftHash,
+        ];
+
+        if (! $row?->exists || $draft === []) {
+            return [...$base, 'reason_code' => 'no_draft', 'blocker' => 'Save a complete draft delivery plan before confirming it.'];
+        }
+
+        // 1. Check out-of-date details FIRST (before independent-approver check)
+        $catalogueKey = TaskCatalogue::keyFor($a);
+        $identityOk = self::identityMatches($a, $draft['identity'] ?? null);
+        $catalogueOk = $catalogueKey !== null && ($draft['catalogue_hash'] ?? null) === self::catalogueHash($catalogueKey);
+        if (! $identityOk || ! $catalogueOk) {
+            $changed = self::identityMismatchFields($a, $draft['identity'] ?? null);
+            if (! $catalogueOk && ! in_array('programme', $changed, true)) {
+                $changed[] = 'programme task source';
+            }
+            $label = match (count($changed)) {
+                0 => 'The apprentice details have changed',
+                1 => 'The '.$changed[0].' has changed',
+                default => 'The '.implode(', ', array_slice($changed, 0, -1)).' and '.end($changed).' have changed',
+            };
+
+            return [
+                ...$base,
+                'needs_refresh' => true,
+                'stale_fields' => $changed,
+                'reason_code' => 'stale_identity',
+                'blocker' => $label.' since this draft was saved. Refresh the plan from the current apprentice details before it can be confirmed.',
+            ];
+        }
+
+        if ($draft['rpl_binding'] ?? null) {
+            $position = self::rplPosition($a, $draft['rpl_binding'], $lock);
+            if (! $position || ! self::targetMatches($position, $details['target_hours'] ?? null)) {
+                return [
+                    ...$base,
+                    'reason_code' => 'stale_rpl',
+                    'blocker' => 'The prior learning (RPL) assessment changed since this draft was prepared. Reconcile the plan before confirming it.',
+                ];
+            }
+        }
+
+        // 2. Check if this exact draft is already confirmed
+        if ($row->active && ($row->approved['draft_hash'] ?? null) === $draftHash) {
+            return [
+                ...$base,
+                'already_approved' => true,
+                'reason_code' => 'already_approved',
+                'blocker' => 'This exact draft revision is already confirmed as the current delivery plan.',
+            ];
+        }
+
+        // 3. Check completeness, employer release (D4), placeholders and finish dates
+        $blocks = is_array($draft['blocks'] ?? null) ? $draft['blocks'] : [];
+        if (count($blocks) !== 12
+            || collect($blocks)->contains(fn ($b) => ! filled($b['start'] ?? null) || ! filled($b['end'] ?? null) || ($b['hours'] ?? null) === null)
+            || ! $a->start_date
+            || ! filled($a->employerLabel())
+            || ! filled($details['source_ref'] ?? null)
+            || ! filled($details['ksb_ref'] ?? null)
+            || ! filled($details['qualifications_ref'] ?? null)
+            || ! isset($details['target_hours'])
+            || abs(array_sum(array_column($blocks, 'hours')) - (float) $details['target_hours']) > 0.001) {
+            return [
+                ...$base,
+                'reason_code' => 'incomplete',
+                'blocker' => 'Complete all twelve dated blocks and hours and check the programme references before confirming. Planned hours must equal the occupational target, and first day in learning and employer must be recorded.',
+            ];
+        }
+
+        if ($release['missing']) {
+            return [
+                ...$base,
+                'missing_release' => true,
+                'reason_code' => 'missing_release',
+                'blocker' => 'Employer release arrangements are missing from the linked employer agreement in Apprentice Setup. Complete them at the source before confirming this plan.',
+            ];
+        }
+
+        $effectiveDetails = [...$details, 'release_ref' => $release['value']];
+        if (self::hasStagingPlaceholderDetails($effectiveDetails)) {
+            return [
+                ...$base,
+                'reason_code' => 'placeholder',
+                'blocker' => 'Staging or importer placeholder wording cannot be confirmed as a live source reference. Refresh from approved live references first.',
+            ];
+        }
+
+        if (isset($details['practical_end_date'], $details['apprenticeship_end_date'])) {
+            $practical = $details['practical_end_date'];
+            $practicalMatches = $practical === $blocks[10]['end']
+                || ($practical >= $blocks[9]['end'] && $practical < $blocks[10]['start']);
+            if (! $practicalMatches || $details['apprenticeship_end_date'] !== $blocks[11]['end']) {
+                return [
+                    ...$base,
+                    'reason_code' => 'finish_dates',
+                    'blocker' => 'The agreed finish dates must match the practical training and EPA phases of the block schedule.',
+                ];
+            }
+        }
+
+        // 4. Independent approver & role check
+        if (! LearningAccess::manager($user)) {
+            return [
+                ...$base,
+                'reason_code' => 'role',
+                'blocker' => 'Only an Administrator or CEO can confirm a delivery plan.',
+            ];
+        }
+
+        $authors = array_map('intval', (array) ($draft['authors'] ?? []));
+        if (in_array((int) $user->id, $authors, true)) {
+            $selfEntry = collect($preparers)->firstWhere('id', (int) $user->id);
+            $when = $selfEntry['date_label'] ?? null;
+            $message = $when
+                ? 'You prepared or edited this draft version on '.$when.', so another eligible Administrator or CEO must confirm it.'
+                : 'You prepared or edited this draft version, so another eligible Administrator or CEO must confirm it.';
+
+            return [
+                ...$base,
+                'reason_code' => 'preparer',
+                'blocker' => $message,
+            ];
+        }
+
+        return [...$base, 'can_approve' => true];
+    }
+
     public static function catalogueHash(string $key): string
     {
         return hash('sha256', file_get_contents(resource_path('data/'.$key.'-tasks.json')).file_get_contents(resource_path('data/'.$key.'-catalogue.json')));

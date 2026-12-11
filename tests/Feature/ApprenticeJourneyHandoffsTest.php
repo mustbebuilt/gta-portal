@@ -197,6 +197,11 @@ class ApprenticeJourneyHandoffsTest extends TestCase
                 'data' => [...$draft->payload['employer'], 'agreement_ref' => 'Fictional employer agreement', 'agreement_verified' => true],
             ])->assertSessionHasNoErrors();
             $draft->refresh();
+        } else {
+            $this->post(route('setup68.save', [$draft, 5]), ['version' => $draft->version,
+                'data' => [...$draft->payload['employer'], 'agreement_ref' => 'Fictional employer release agreement'],
+            ])->assertSessionHasNoErrors();
+            $draft->refresh();
         }
         $this->post(route('setup68.confirm', $draft), ['version' => $draft->version, 'confirmed' => 1])
             ->assertRedirect()->assertSessionHasNoErrors();
@@ -204,6 +209,12 @@ class ApprenticeJourneyHandoffsTest extends TestCase
         $this->assertSame($employer->id, $apprentice->employer_id);
         $this->assertSame($group->id, $apprentice->tutor_group_id);
         $this->assertSame($template->programme_id, $apprentice->programme_id);
+        // D1=B: independent approver confirms the complete draft created by setup
+        $approver = User::factory()->create(['role' => 'ceo', 'active' => true]);
+        $planRow = \App\Models\IndividualDeliveryPlan::where('apprentice_id', $apprentice->id)->firstOrFail();
+        $this->actingAs($approver)->post(route('delivery.approve', $apprentice), ['version' => $planRow->version])
+            ->assertRedirect()->assertSessionHasNoErrors();
+        $this->actingAs($admin);
 
         return $apprentice;
     }

@@ -602,17 +602,44 @@ class GuidedSetup68
             }
             $plan = IndividualDeliveryPlan::firstOrNew(['apprentice_id' => $a->id]);
             $previousPlan = $plan->approved;
-            $approved = ['identity' => DeliveryPlan::identity($a), 'catalogue_hash' => DeliveryPlan::catalogueHash(TaskCatalogue::keyFor($a)), 'blocks' => $blocks, 'details' => ['target_hours' => $calc['revised_hours'], 'basis' => $rpl['mode'] === 'none' ? 'Full training retained' : 'Controlled individual plan', 'source_ref' => $t->template['source_ref'], 'ksb_ref' => $t->template['ksb_ref'], 'qualifications_ref' => $t->template['qualifications_ref'], 'release_ref' => $t->template['release_ref'], ...($agreedDates ? ['practical_end_date' => $agreedDates['practical_end'], 'apprenticeship_end_date' => $agreedDates['programme_end'], 'agreed_dates_source' => $agreedDates['source']] : [])], 'rpl_binding' => Rpl68::hash($rpl), 'authors' => $p['authors'], 'approved_by' => $u->id, 'approved_at' => now()->toIso8601String(), 'approval_scope' => 'Authorised provider setup confirmation'];
-            if (isset($previousPlan['curriculum']) && ($previousPlan['identity']['catalogue'] ?? null) === $approved['identity']['catalogue'] && ($previousRpl['template_hash'] ?? null) === $rpl['template_hash'] && ($previousRpl['mode'] ?? null) === $rpl['mode'] && ($previousRpl['adjustments'] ?? []) === $rpl['adjustments']) {
-                $approved['curriculum'] = $previousPlan['curriculum'];
-            }$approved['hash'] = Rpl68::hash($approved);
-            $plan->draft = $approved;
-            $plan->approved = $approved;
-            $plan->active = true;
-            $plan->history = [...($plan->history ?? []), ['event' => 'setup68_plan_confirmed', 'by' => $u->id, 'at' => now()->toIso8601String(), 'approved_hash' => $approved['hash'], ...($agreedDates && $previousPlan ? ['previous_dates' => $previousPlan['details'], 'previous_schedule' => $previousPlan['blocks']] : [])]];
+            $setupReleaseRef = null;
+            if (filled($e['agreement_ref'] ?? null)) {
+                $setupReleaseRef = trim((string) $e['agreement_ref']);
+            } elseif (! empty($p['evidence_files']['employer_rple'])) {
+                $fileCount = count($p['evidence_files']['employer_rple']);
+                $setupReleaseRef = 'Employer agreement evidence uploaded in Apprentice Setup ('.$fileCount.' file'.($fileCount === 1 ? '' : 's').')';
+            }
+            $draftPlan = [
+                'identity' => DeliveryPlan::identity($a),
+                'catalogue_hash' => DeliveryPlan::catalogueHash(TaskCatalogue::keyFor($a)),
+                'blocks' => $blocks,
+                'details' => [
+                    'target_hours' => $calc['revised_hours'],
+                    'basis' => $rpl['mode'] === 'none' ? 'Full training retained' : 'Controlled individual plan',
+                    'source_ref' => $t->template['source_ref'],
+                    'ksb_ref' => $t->template['ksb_ref'],
+                    'qualifications_ref' => $t->template['qualifications_ref'],
+                    'release_ref' => $setupReleaseRef,
+                    ...($agreedDates ? ['practical_end_date' => $agreedDates['practical_end'], 'apprenticeship_end_date' => $agreedDates['programme_end'], 'agreed_dates_source' => $agreedDates['source']] : []),
+                ],
+                'rpl_binding' => Rpl68::hash($rpl),
+                'authors' => [$u->id],
+                'author_log' => [(string) $u->id => now()->toIso8601String()],
+            ];
+            if (isset($previousPlan['curriculum']) && ($previousPlan['identity']['catalogue'] ?? null) === $draftPlan['identity']['catalogue'] && ($previousRpl['template_hash'] ?? null) === $rpl['template_hash'] && ($previousRpl['mode'] ?? null) === $rpl['mode'] && ($previousRpl['adjustments'] ?? []) === $rpl['adjustments']) {
+                $draftPlan['curriculum'] = $previousPlan['curriculum'];
+            }
+            $draftHash = DeliveryPlan::draftHash($draftPlan);
+            $plan->draft = $draftPlan;
+            if (! $plan->exists) {
+                $plan->approved = null;
+                $plan->active = false;
+            }
+            $plan->history = [...($plan->history ?? []), ['event' => 'setup68_plan_draft_created', 'by' => $u->id, 'at' => now()->toIso8601String(), 'draft_hash' => $draftHash, ...($agreedDates && $previousPlan ? ['previous_dates' => $previousPlan['details'], 'previous_schedule' => $previousPlan['blocks']] : [])]];
             if ($plan->exists) {
                 $plan->version++;
-            }$plan->save();
+            }
+            $plan->save();
             $p['employer'] = ['id' => $employer->id, 'record_version' => $employer->record_version, 'use_contact' => $e['use_contact'] ?? false, 'agreement_ref' => $e['agreement_ref'] ?? null, 'agreement_verified' => $e['agreement_verified'] ?? false];
             if ($p['employer']['agreement_verified']) {
                 $p['employer']['agreement_binding'] = Rpl68::hash([self::employerKey($p['employer']), $employer->record_version, $p['rpl'], $e['agreement_ref'] ?? null]);
@@ -623,7 +650,7 @@ class GuidedSetup68
             $d->apprentice_id = $a->id;
             $d->state = 'Complete';
             $d->version++;
-            self::event($d, $u, 'setup_confirmed', ['apprentice_id' => $a->id, 'plan_hash' => $approved['hash']]);
+            self::event($d, $u, 'setup_confirmed', ['apprentice_id' => $a->id, 'plan_draft_hash' => $draftHash]);
             $d->save();
             DB::table('audit_events')->insert(['user_id' => $u->id, 'apprentice_id' => $a->id, 'event' => 'guided_setup68_confirmed', 'created_at' => now()]);
 

@@ -567,6 +567,7 @@ Route::middleware(['auth', ActiveAccount::class, RequireSecondFactor::class, Req
     Route::get('/apprentices/{apprentice}/delivery-plan/approved.pdf', [DeliveryPlanController::class, 'pdf'])->name('delivery.pdf');
     Route::post('/apprentices/{apprentice}/delivery-plan/calendar', [DeliveryPlanController::class, 'calendar'])->name('delivery.calendar');
     Route::post('/apprentices/{apprentice}/delivery-plan/details', [DeliveryPlanController::class, 'details'])->name('delivery.details');
+    Route::post('/apprentices/{apprentice}/delivery-plan/refresh', [DeliveryPlanController::class, 'refresh'])->name('delivery.refresh');
     Route::post('/apprentices/{apprentice}/delivery-plan/curriculum', [DeliveryPlanController::class, 'curriculum'])->name('delivery.curriculum');
     Route::post('/apprentices/{apprentice}/delivery-plan/approve', [DeliveryPlanController::class, 'approve'])->name('delivery.approve');
     Route::post('/apprentices/{apprentice}/delivery-plan/withdraw', [DeliveryPlanController::class, 'withdraw'])->name('delivery.withdraw');

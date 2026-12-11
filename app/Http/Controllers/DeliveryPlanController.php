@@ -46,8 +46,17 @@ class DeliveryPlanController extends Controller
     {
         $same = DeliveryPlan::identityMatches($a, $row->draft['identity'] ?? DeliveryPlan::identity($a)) && ($row->draft['catalogue_hash'] ?? DeliveryPlan::catalogueHash(TaskCatalogue::keyFor($a))) === DeliveryPlan::catalogueHash(TaskCatalogue::keyFor($a));
         $base = $same ? $row->draft : [];
+        $authorLog = is_array($base['author_log'] ?? null) ? $base['author_log'] : [];
+        $authorLog[(string) $r->user()->id] = now()->toIso8601String();
 
-        return [...$base, ...$values, 'identity' => DeliveryPlan::identity($a), 'catalogue_hash' => DeliveryPlan::catalogueHash(TaskCatalogue::keyFor($a)), 'authors' => array_values(array_unique([...($base['authors'] ?? []), $r->user()->id]))];
+        return [
+            ...$base,
+            ...$values,
+            'identity' => DeliveryPlan::identity($a),
+            'catalogue_hash' => DeliveryPlan::catalogueHash(TaskCatalogue::keyFor($a)),
+            'authors' => array_values(array_unique([...($base['authors'] ?? []), $r->user()->id])),
+            'author_log' => $authorLog,
+        ];
     }
 
     public function show(Request $r, Apprentice $apprentice)
@@ -56,9 +65,27 @@ class DeliveryPlanController extends Controller
         $row = Plan::where('apprentice_id', $apprentice->id)->first();
         $approved = DeliveryPlan::approved($apprentice);
         $manage = Access::manager($r->user());
+        $draft = $manage ? ($row?->draft ?? []) : [];
+        $approvalStatus = $manage ? DeliveryPlan::approvalStatus($r->user(), $apprentice, $row) : null;
+        $historyUserIds = collect($row?->history ?? [])->pluck('by')->filter()->unique()->values();
+        $historyUsers = $historyUserIds->isNotEmpty()
+            ? \App\Models\User::whereIn('id', $historyUserIds)->pluck('name', 'id')
+            : collect();
 
-        return view('plans.delivery', ['apprentice' => $apprentice, 'row' => $row, 'draft' => $manage ? $row?->draft ?? [] : [], 'blocks' => $manage ? $row?->draft['blocks'] ?? DeliveryPlan::blocks($apprentice) : $approved['blocks'] ?? [], 'approved' => $approved, 'manage' => $manage, 'curriculumTasks'=>$manage ? PlanCurriculum::tasks(TaskCatalogue::keyFor($apprentice)) : [],
-            'curriculumTopics'=>$manage ? PlanCurriculum::topics() : [], 'preview' => $manage ? DeliveryPlan::preview($apprentice, $approved) : [], 'taskBinding' => $manage ? DeliveryPlan::taskBinding($apprentice) : null]);
+        return view('plans.delivery', [
+            'apprentice' => $apprentice,
+            'row' => $row,
+            'draft' => $draft,
+            'blocks' => $manage ? $row?->draft['blocks'] ?? DeliveryPlan::blocks($apprentice) : $approved['blocks'] ?? [],
+            'approved' => $approved,
+            'manage' => $manage,
+            'approvalStatus' => $approvalStatus,
+            'historyUsers' => $historyUsers,
+            'curriculumTasks' => $manage ? PlanCurriculum::tasks(TaskCatalogue::keyFor($apprentice)) : [],
+            'curriculumTopics' => $manage ? PlanCurriculum::topics() : [],
+            'preview' => $manage ? DeliveryPlan::preview($apprentice, $approved) : [],
+            'taskBinding' => $manage ? DeliveryPlan::taskBinding($apprentice) : null,
+        ]);
     }
 
     public function calendar(Request $r, Apprentice $apprentice)
@@ -167,42 +194,92 @@ class DeliveryPlanController extends Controller
         return back()->with('status', 'Draft curriculum saved. It will feed reviews and register coverage once the plan is approved.');
     }
 
+    public function refresh(Request $r, Apprentice $apprentice)
+    {
+        abort_unless(Access::manager($r->user()), 403);
+        $r->validate(['version' => ['required', 'integer', 'min:0']]);
+        DB::transaction(function () use ($r, $apprentice): void {
+            [$a, $row] = $this->lock($r, $apprentice);
+            if (! $row->exists || empty($row->draft)) {
+                throw ValidationException::withMessages(['version' => 'There is no saved draft plan to refresh.']);
+            }
+            $before = $row->draft;
+            $details = is_array($before['details'] ?? null) ? $before['details'] : [];
+            $template = \App\Models\ProgrammeSetupTemplate68::where('programme_id', $a->programme_id)
+                ->where('active', true)
+                ->orderByDesc('id')
+                ->first();
+            $templateData = is_array($template?->template) ? $template->template : [];
+            foreach (['source_ref', 'ksb_ref', 'qualifications_ref'] as $refKey) {
+                if (! filled($details[$refKey] ?? null) || DeliveryPlan::containsStagingPlaceholder($details[$refKey] ?? null)) {
+                    if (filled($templateData[$refKey] ?? null) && ! DeliveryPlan::containsStagingPlaceholder($templateData[$refKey])) {
+                        $details[$refKey] = $templateData[$refKey];
+                    }
+                }
+            }
+            $release = DeliveryPlan::resolveReleaseArrangement($a, $details);
+            if (! $release['missing']) {
+                $details['release_ref'] = $release['value'];
+            }
+            $refreshed = [
+                'identity' => DeliveryPlan::identity($a),
+                'catalogue_hash' => DeliveryPlan::catalogueHash(TaskCatalogue::keyFor($a)),
+                'blocks' => $before['blocks'] ?? DeliveryPlan::blocks($a),
+                'details' => $details,
+                'authors' => [$r->user()->id],
+                'author_log' => [(string) $r->user()->id => now()->toIso8601String()],
+            ];
+            if (($before['rpl_binding'] ?? null) && DeliveryPlan::rplPosition($a, $before['rpl_binding'], true)) {
+                $refreshed['rpl_binding'] = $before['rpl_binding'];
+            }
+            if (isset($before['curriculum']) && ($before['identity']['catalogue'] ?? null) === ($refreshed['identity']['catalogue'] ?? null)) {
+                $refreshed['curriculum'] = $before['curriculum'];
+            }
+            $row->draft = $refreshed;
+            $this->commit($r, $row, 'plan_refreshed', ['before' => $before]);
+        });
+
+        return back()->with('status', 'Draft delivery plan refreshed with current apprentice details while keeping the agreed dates and planned hours. Another eligible Administrator or CEO can now confirm it.');
+    }
+
     public function approve(Request $r, Apprentice $apprentice)
     {
         abort_unless(Access::manager($r->user()), 403);
-        $r->validate(['version' => ['required', 'integer'], 'source_checked' => ['accepted'], 'hours_checked' => ['accepted'], 'curriculum_checked' => ['accepted'], 'release_checked' => ['accepted']]);
+        $r->validate([
+            'version' => ['required', 'integer'],
+            'draft_hash' => ['nullable', 'string', 'size:64'],
+        ]);
         DB::transaction(function () use ($r, $apprentice): void {
-            [$a, $row] = $this->lock($r, $apprentice); $d = $row->draft;
-            if (! $row->exists || in_array($r->user()->id, $d['authors'] ?? [], true)) { throw ValidationException::withMessages(['version' => 'An independent administrator or CEO who did not prepare this draft must review it.']); }
-            if (!DeliveryPlan::identityMatches($a, $d['identity'] ?? null) || ($d['catalogue_hash'] ?? null) !== DeliveryPlan::catalogueHash(TaskCatalogue::keyFor($a))) { throw ValidationException::withMessages(['version' => 'The programme, profile or source changed. Reconcile and save the draft before approval.']); }
-            $blocks = $d['blocks'] ?? []; $details = $d['details'] ?? [];
-            if (count($blocks) !== 12 || collect($blocks)->contains(fn ($b) => ! filled($b['start']) || ! filled($b['end']) || $b['hours'] === null) || ! $a->start_date || ! filled($a->employerLabel()) || ! filled($details['source_ref'] ?? null) || ! filled($details['ksb_ref'] ?? null) || ! filled($details['qualifications_ref'] ?? null) || ! filled($details['release_ref'] ?? null) || ! isset($details['target_hours']) || abs(array_sum(array_column($blocks, 'hours')) - (float) $details['target_hours']) > 0.001) {
-                throw ValidationException::withMessages(['version' => 'Complete all twelve dated blocks/hours and the controlled source references. Planned hours must equal the occupational target; first learning and employer must be recorded.']);
+            [$a, $row] = $this->lock($r, $apprentice);
+            $d = $row->draft ?? [];
+            if ($r->filled('draft_hash') && ($d === [] || ! hash_equals((string) $r->input('draft_hash'), DeliveryPlan::draftHash($d)))) {
+                throw ValidationException::withMessages(['version' => 'This draft changed while you were reviewing it. Check the updated summary before confirming.']);
             }
-            if (DeliveryPlan::hasStagingPlaceholderDetails($details)) {
-                throw ValidationException::withMessages(['version' => 'Staging or importer placeholder wording cannot be approved as a live source reference. Update the plan details with approved live references first.']);
+            $status = DeliveryPlan::approvalStatus($r->user(), $a, $row, true);
+            if (! $status['can_approve']) {
+                $field = $status['reason_code'] === 'finish_dates' ? 'practical_end_date' : 'version';
+                throw ValidationException::withMessages([$field => $status['blocker']]);
             }
-            if (isset($details['practical_end_date'], $details['apprenticeship_end_date'])) {
-                $practical = $details['practical_end_date'];
-                $practicalMatches = $practical === $blocks[10]['end']
-                    || ($practical >= $blocks[9]['end'] && $practical < $blocks[10]['start']);
-                if (!$practicalMatches || $details['apprenticeship_end_date'] !== $blocks[11]['end']) {
-                    throw ValidationException::withMessages(['practical_end_date'=>'The agreed finish dates must match the practical training and EPA phases of the block schedule.']);
-                }
+            $snapshotDraft = $d;
+            if (! filled($snapshotDraft['details']['release_ref'] ?? null) && ! empty($status['release']['value'])) {
+                $snapshotDraft['details']['release_ref'] = $status['release']['value'];
             }
-            if ($d['rpl_binding'] ?? null) {
-                $p = DeliveryPlan::rplPosition($a, $d['rpl_binding'], true);
-                if (!$p || !DeliveryPlan::targetMatches($p, $details['target_hours'])) { throw ValidationException::withMessages(['version' => 'The RPL assessment approval changed. Reconcile the plan first.']); }
-            }
-            if ($row->active && ($row->approved['draft_hash'] ?? null) === DeliveryPlan::draftHash($d)) { throw ValidationException::withMessages(['version' => 'This draft revision is already approved.']); }
             $before = $row->approved;
-            $snapshot = [...$d, 'draft_hash' => DeliveryPlan::draftHash($d), 'draft_version' => $row->version, 'approved_by' => $r->user()->id, 'approved_at' => now()->toIso8601String(), 'approval_scope' => 'Provider operational delivery plan; participant signatures, funding compliance and KSB achievement separate'];
+            $snapshot = [
+                ...$snapshotDraft,
+                'draft_hash' => DeliveryPlan::draftHash($d),
+                'draft_version' => $row->version,
+                'approved_by' => $r->user()->id,
+                'approved_at' => now()->toIso8601String(),
+                'approval_scope' => 'Provider operational delivery plan; participant signatures, funding compliance and KSB achievement separate',
+            ];
             $snapshot['hash'] = hash('sha256', json_encode($snapshot, JSON_THROW_ON_ERROR));
-            $row->approved = $snapshot; $row->active = true;
+            $row->approved = $snapshot;
+            $row->active = true;
             $this->commit($r, $row, 'delivery_plan_approved', ['before' => $before, 'approved_hash' => $snapshot['hash']]);
         });
 
-        return back()->with('status', 'Provider delivery plan approved. Task deadlines need a separate preview and confirmation. Participant signing and financial approval remain separate.');
+        return back()->with('status', 'Delivery plan confirmed. Task deadlines need a separate preview and confirmation. Participant signing and financial approval remain separate.');
     }
 
     public function withdraw(Request $r, Apprentice $apprentice)

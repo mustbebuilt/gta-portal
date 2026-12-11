@@ -269,16 +269,16 @@ return $this->page($r, $draft, 4, ['batch' => $batch, 'batch_calculation' => Rpl
 
         return to_route('setup68.show', [$d, 7])->with('status', $datesOnly
             ? 'Planned dates saved to this draft.'
-            : 'Setup complete. The approved training plan and OTJ target are now linked to the apprentice.');
+            : 'Setup complete. The apprentice record and a complete draft delivery plan have been created. A different Administrator or CEO must confirm the delivery plan.');
     }
 
     public function reopen(Request $r, Draft $draft)
     {
         $this->allow($r);
-        $v = $r->validate(['version' => ['required', 'integer'], 'reason' => ['required', 'string', 'max:1000']]);
+        $v = $r->validate(['version' => ['required', 'integer'], 'reason' => ['required', 'string', 'max:1000'], 'step' => ['nullable', 'integer', 'in:4,5']]);
         $d = Setup::reopen($r->user(), (int) $r->session()->get('auth_version'), $draft, $v['version'], $v['reason']);
 
-        return to_route('setup68.show', [$d, 4])->with('status', 'Same RPL record reopened. The current plan applies until staff confirm the correction.');
+        return to_route('setup68.show', [$d, (int) ($v['step'] ?? 4)])->with('status', 'Setup reopened. Any current approved delivery plan remains in place until a revised draft is confirmed.');
     }
 
     public function resumeExisting(Request $request, Apprentice $apprentice)

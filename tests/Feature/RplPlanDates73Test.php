@@ -95,7 +95,7 @@ class RplPlanDates73Test extends TestCase
         ]);
         $this->post(route('setup68.save', [$draft->fresh(), 5]), [
             'version' => $draft->fresh()->version,
-            'data' => ['id' => $employer->id],
+            'data' => ['id' => $employer->id, 'agreement_ref' => 'P73 Employer Release Agreement'],
         ]);
 
         $step6 = $this->get(route('setup68.show', [$draft->fresh(), 7]))->assertOk();
@@ -125,6 +125,16 @@ class RplPlanDates73Test extends TestCase
         $this->assertSame('2029-05-31', $apprentice->planned_end_date->toDateString());
 
         $plan = IndividualDeliveryPlan::where('apprentice_id', $apprentice->id)->firstOrFail();
+        // D1=B: setup creates a complete draft awaiting independent confirmation
+        $this->assertNull($plan->approved);
+        $this->assertSame('2029-04-15', $plan->draft['details']['practical_end_date']);
+        $this->assertSame('2029-05-31', $plan->draft['details']['apprenticeship_end_date']);
+        $this->assertSame('2029-05-31', $plan->draft['blocks'][11]['end']);
+        $this->assertCount(12, $plan->draft['blocks']);
+
+        $approver = User::factory()->create(['role' => 'ceo', 'active' => true]);
+        $this->actingAs($approver)->post(route('delivery.approve', $apprentice), ['version' => $plan->version])->assertRedirect()->assertSessionHasNoErrors();
+        $plan->refresh();
         $this->assertSame('2029-04-15', $plan->approved['details']['practical_end_date']);
         $this->assertSame('2029-05-31', $plan->approved['details']['apprenticeship_end_date']);
         $this->assertSame('2029-05-31', $plan->approved['blocks'][11]['end']);

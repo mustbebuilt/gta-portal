@@ -23,11 +23,21 @@ class GuidedSetup68Test extends TestCase {
   $this->capture($d,2,$partial?'partial':'none');$d=$this->save($d,3,['template_id'=>$t->id,'start_date'=>'2026-11-18']);
   $this->capture($d,3,$partial?'partial':'none');$d=$this->save($d,4,$partial?['mode'=>'applies','assessment_ref'=>'ASSESSMENT-68-B','adjustments'=>['K1'=>20,'K2'=>30,'K3'=>40,'K4'=>50],'remaining_confirmed'=>true]:['mode'=>'none']);
   $this->capture($d,4,$partial?'partial':'none');if($partial){$d=$this->save($d,5,['reference'=>'NEW68','name'=>'New Acceptance Workshop','contact_name'=>'Test workplace mentor','contact_email'=>'workshop@example.invalid','use_contact'=>true]);$d=$this->save($d,5,[...$d->payload['employer'],'agreement_ref'=>'EMPLOYER-AGREEMENT-68-B','agreement_verified'=>true]);}
-  else {$e=Employer::create(['reference'=>'EXIST68','name'=>'Existing Acceptance Workshop']);$d=$this->save($d,5,['id'=>$e->id]);}
+  else {$e=Employer::create(['reference'=>'EXIST68','name'=>'Existing Acceptance Workshop']);$d=$this->save($d,5,['id'=>$e->id,'agreement_ref'=>'EMPLOYER-AGREEMENT-68-A']);}
   $this->capture($d,5,$partial?'partial':'none');$this->assertSame([],Setup::review($d)['issues']);$this->get('/apprentice-setup/'.$d->id.'/7')->assertOk()->assertSee('Check the setup');
   if($submit)$this->post('/apprentice-setup/'.$d->id.'/submit',['version'=>$d->version,'confirmed'=>1])->assertRedirect()->assertSessionHasNoErrors();return [$d->fresh(),$author,$reviewer,$t];
  }
- private function complete(bool $partial=false):array {[$d,$author,$reviewer,$t]=$this->ready($partial, submit:false);$this->post('/apprentice-setup/'.$d->id.'/confirm',['version'=>$d->version,'confirmed'=>1])->assertRedirect()->assertSessionHasNoErrors();return [$d->fresh(),$author,$reviewer,$t];}
+ private function confirmDeliveryPlan(Apprentice $a, User $approver): void {
+  $row = \App\Models\IndividualDeliveryPlan::where('apprentice_id', $a->id)->firstOrFail();
+  $this->actingAs($approver)->post(route('delivery.approve', $a), ['version' => $row->version, 'draft_hash' => DeliveryPlan::draftHash($row->draft)])->assertRedirect()->assertSessionHasNoErrors();
+ }
+ private function complete(bool $partial=false, bool $confirmPlan=true):array {
+  [$d,$author,$reviewer,$t]=$this->ready($partial, submit:false);
+  $this->post('/apprentice-setup/'.$d->id.'/confirm',['version'=>$d->version,'confirmed'=>1])->assertRedirect()->assertSessionHasNoErrors();
+  $d=$d->fresh();
+  if($confirmPlan){$this->confirmDeliveryPlan(Apprentice::findOrFail($d->apprentice_id),$reviewer);$this->actingAs($author);}
+  return [$d,$author,$reviewer,$t];
+ }
  public function test_continue_setup_finds_first_missing_item_without_creating_a_second_draft(): void
  {
   $user = $this->actor();
@@ -103,6 +113,8 @@ class GuidedSetup68Test extends TestCase {
   $apprentice = Apprentice::findOrFail($draft->fresh()->apprentice_id);
   $this->assertSame($group->id, $apprentice->tutor_group_id);
   $this->assertSame($dates['programme_end'], $apprentice->planned_end_date->toDateString());
+  $this->assertNull(DeliveryPlan::approved($apprentice));
+  $this->confirmDeliveryPlan($apprentice, $this->actor('ceo'));
   $this->assertEquals(583.20, OtjPosition::forApprentice($apprentice)['summary']['target_hours']);
  }
 
@@ -160,7 +172,11 @@ class GuidedSetup68Test extends TestCase {
   $this->post($url.'/confirm',['version'=>$d->version,'confirmed'=>1])->assertRedirect()->assertSessionHasNoErrors();
   $d->refresh();
   $this->assertSame('Complete',$d->state);
-  $this->assertEquals($author->id,DeliveryPlan::approved(Apprentice::findOrFail($d->apprentice_id))['approved_by']);
+  $apprentice = Apprentice::findOrFail($d->apprentice_id);
+  $this->assertNull(DeliveryPlan::approved($apprentice));
+  $reviewer = $this->actor('ceo');
+  $this->confirmDeliveryPlan($apprentice, $reviewer);
+  $this->assertEquals($reviewer->id, DeliveryPlan::approved($apprentice)['approved_by']);
   $this->assertDatabaseCount('apprentices',1);
  }
  public function test_draft_resumes_and_edit_preserves_other_steps_without_creating_records():void {[$d,$author]=$this->ready(true);$this->post('/apprentice-setup/'.$d->id.'/reopen',['version'=>$d->version,'reason'=>'Correct spelling'])->assertRedirect();$d=$d->fresh();$d=$this->save($d,1,[...$d->payload['details'],'first_name'=>'Morgan corrected']);$this->get('/apprentice-setup/'.$d->id.'/1')->assertOk()->assertSee('Morgan corrected');$this->assertSame(4,count($d->payload['rpl']['adjustments']));$this->assertDatabaseCount('apprentices',0);$this->assertDatabaseCount('employers',0);}
@@ -170,7 +186,21 @@ class GuidedSetup68Test extends TestCase {
  public function test_marker_pending_does_not_become_none_or_a_journey_event():void {[$d]=$this->complete();$this->assertSame('pending',$d->payload['markers']['state']);$this->assertDatabaseCount('apprentice_markers',0);$this->assertStringNotContainsString('markers',json_encode(\App\Support\ApprenticeRoadmap67::project([['type'=>'plan_confirmed','date'=>'2026-11-18','markers'=>['IM10']]],'2026-11-18')));}
  public function test_unauthorised_role_cannot_read_or_write_setup():void {$u=$this->actor('employer');$this->actingAs($u)->get('/apprentice-setup')->assertForbidden();$this->post('/apprentice-setup')->assertForbidden();}
  public function test_stale_draft_write_is_rejected():void {[$d]=$this->ready();$this->post('/apprentice-setup/'.$d->id.'/reopen',['version'=>$d->version,'reason'=>'Correction'])->assertRedirect();$this->post('/apprentice-setup/'.$d->id.'/steps/1',['version'=>1,'data'=>['first_name'=>'Lost write']])->assertStatus(409);}
- public function test_correction_reuses_same_apprentice_employer_and_rpl_record_with_history():void {[$d,$author,$reviewer]=$this->complete(true);$oldPlan=DeliveryPlan::approved(Apprentice::find($d->apprentice_id));$this->actingAs($author)->post('/apprentice-setup/'.$d->id.'/reopen',['version'=>$d->version,'reason'=>'Approved K1 correction'])->assertRedirect();$d=$d->fresh();$r=$d->payload['rpl'];$r['adjustments']['K1']=10;$r['remaining_confirmed']=true;$d=$this->save($d,4,$r);$this->assertEquals(583.2,DeliveryPlan::approved(Apprentice::find($d->apprentice_id))['details']['target_hours']);$d=$this->save($d,5,[...$d->payload['employer'],'agreement_verified'=>true]);$this->post('/apprentice-setup/'.$d->id.'/submit',['version'=>$d->version,'confirmed'=>1])->assertRedirect()->assertSessionHasNoErrors();$d=$d->fresh();$this->actingAs($reviewer)->post('/apprentice-setup/'.$d->id.'/confirm',['version'=>$d->version,'confirmed'=>1])->assertRedirect()->assertSessionHasNoErrors();$this->assertDatabaseCount('apprentices',1);$this->assertDatabaseCount('employers',1);$this->assertDatabaseCount('training_plan_workspaces',1);$this->assertEquals(584.4,DeliveryPlan::approved(Apprentice::find($d->apprentice_id))['details']['target_hours']);$this->assertStringContainsString('Approved K1 correction',json_encode($d->fresh()->history));}
+ public function test_correction_reuses_same_apprentice_employer_and_rpl_record_with_history():void {
+  [$d,$author,$reviewer]=$this->complete(true);
+  $apprentice = Apprentice::findOrFail($d->apprentice_id);
+  $this->actingAs($author)->post('/apprentice-setup/'.$d->id.'/reopen',['version'=>$d->version,'reason'=>'Approved K1 correction'])->assertRedirect();
+  $d=$d->fresh();$r=$d->payload['rpl'];$r['adjustments']['K1']=10;$r['remaining_confirmed']=true;$d=$this->save($d,4,$r);
+  $this->assertEquals(583.2,DeliveryPlan::approved($apprentice)['details']['target_hours']);
+  $d=$this->save($d,5,[...$d->payload['employer'],'agreement_verified'=>true]);
+  $this->post('/apprentice-setup/'.$d->id.'/submit',['version'=>$d->version,'confirmed'=>1])->assertRedirect()->assertSessionHasNoErrors();
+  $d=$d->fresh();
+  $this->actingAs($reviewer)->post('/apprentice-setup/'.$d->id.'/confirm',['version'=>$d->version,'confirmed'=>1])->assertRedirect()->assertSessionHasNoErrors();
+  $this->confirmDeliveryPlan($apprentice, $author);
+  $this->assertDatabaseCount('apprentices',1);$this->assertDatabaseCount('employers',1);$this->assertDatabaseCount('training_plan_workspaces',1);
+  $this->assertEquals(584.4,DeliveryPlan::approved($apprentice)['details']['target_hours']);
+  $this->assertStringContainsString('Approved K1 correction',json_encode($d->fresh()->history));
+ }
  public function test_template_revision_invalidates_approved_target_instead_of_silently_recalculating():void {[$d,$a,$r,$t]=$this->complete();$value=$t->template;$value['source_ref']='Revised source';$t->template=$value;$t->source_hash=Rpl68::hash($value);$t->save();$this->assertNull(DeliveryPlan::approved(Apprentice::find($d->apprentice_id)));}
  public function test_missing_remainder_confirmation_prevents_submission():void {[$d,$a,$r,$t]=$this->ready(true);$this->post('/apprentice-setup/'.$d->id.'/reopen',['version'=>$d->version,'reason'=>'Continue assessment'])->assertRedirect();$d=$d->fresh();$d=$this->save($d,4,[...$d->payload['rpl'],'remaining_confirmed'=>false]);$this->post('/apprentice-setup/'.$d->id.'/submit',['version'=>$d->version,'confirmed'=>1])->assertSessionHasErrors();$this->assertDatabaseCount('apprentices',0);}
  public function test_preview_bulk_changes_has_no_mutation_then_confirm_applies_once():void {[$d]=$this->ready(true);$this->post('/apprentice-setup/'.$d->id.'/reopen',['version'=>$d->version,'reason'=>'Batch change'])->assertRedirect();$d=$d->fresh();$data=['version'=>$d->version,'action'=>'batch_preview','codes'=>['K1','K2'],'percent'=>20];$response=$this->post('/apprentice-setup/'.$d->id.'/steps/4',$data)->assertOk()->assertSee('Review these changes');$this->assertSame($d->version,$d->fresh()->version);$binding=Rpl68::hash([$d->version,['K1','K2'],20,Setup::template($d->payload)->source_hash]);$this->post('/apprentice-setup/'.$d->id.'/steps/4',[...$data,'action'=>'batch_apply','binding'=>$binding])->assertRedirect()->assertSessionHasNoErrors();$this->assertSame(20,$d->fresh()->payload['rpl']['adjustments']['K2']);$this->assertFalse($d->fresh()->payload['rpl']['remaining_confirmed']);}
@@ -365,6 +395,8 @@ class GuidedSetup68Test extends TestCase {
   $this->post($url.'/confirm', ['version' => $draft->version, 'confirmed' => 1])->assertRedirect()->assertSessionHasNoErrors();
   $apprentice = Apprentice::findOrFail($draft->fresh()->apprentice_id);
   $this->assertSame($dates['programme_end'], $apprentice->planned_end_date->toDateString());
+  $this->confirmDeliveryPlan($apprentice, $this->actor('ceo'));
+  $this->actingAs($author);
   $approved = DeliveryPlan::approved($apprentice);
   $this->assertSame($dates['practical_end'], $approved['details']['practical_end_date']);
   $this->assertSame($dates['practical_end'], $approved['blocks'][10]['end']);
