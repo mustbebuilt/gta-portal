@@ -91,8 +91,11 @@ class ElectronicReviewController extends Controller
             ? Authority::where('apprentice_id', $a->id)->get()
                 ->filter(fn ($authority) => E::authorityValid($authority, $a))
             : collect();
+        $readiness = $review->state === 'Ready for signatures' && ! $hasSignedCopy
+            ? E::signingReadiness($review, $a)
+            : null;
 
-        return $this->page('prepare', ['review' => $review, 'apprentice' => $a, 'authorities' => $authorities, 'hasSignedCopy' => $hasSignedCopy]);
+        return $this->page('prepare', ['review' => $review, 'apprentice' => $a, 'authorities' => $authorities, 'hasSignedCopy' => $hasSignedCopy, 'readiness' => $readiness]);
     }
 
     public function prepare(Request $r, Review $review)
