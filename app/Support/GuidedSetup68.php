@@ -200,13 +200,21 @@ class GuidedSetup68
                 $t = self::template($p);
                 if (! $t) {
                     Rpl68::fail('Select the apprenticeship template first.');
-                }$v = Validator::make($input, ['mode' => ['nullable', 'in:none,applies'], 'assessment_ref' => ['nullable', 'string', 'max:1000'], 'adjustments' => ['nullable', 'array'], 'remaining_confirmed' => ['nullable', 'boolean']])->validate();
+                }$v = Validator::make($input, ['mode' => ['nullable', 'in:none,applies'], 'assessment_ref' => ['nullable', 'string', 'max:1000'], 'zero_reduction_reason' => ['nullable', 'string', 'max:2000'], 'adjustments' => ['nullable', 'array'], 'remaining_confirmed' => ['nullable', 'boolean']])->validate();
                 $v['adjustments'] = $v['adjustments'] ?? [];
+                $v['zero_reduction_reason'] = isset($v['zero_reduction_reason']) ? trim((string) $v['zero_reduction_reason']) : null;
+                if ($v['zero_reduction_reason'] === '') {
+                    $v['zero_reduction_reason'] = null;
+                }
                 if (($v['mode'] ?? null) === 'none') {
                     $v = ['mode' => 'none', 'adjustments' => [], 'remaining_confirmed' => true];
                 }Rpl68::calculate($t->template, $v);
                 if (! empty($v['remaining_confirmed'])) {
-                    $v['confirmation_hash'] = Rpl68::hash([$t->source_hash, $v['mode'] ?? null, $v['assessment_ref'] ?? null, $v['adjustments']]);
+                    $hashInputs = [$t->source_hash, $v['mode'] ?? null, $v['assessment_ref'] ?? null, $v['adjustments']];
+                    if (filled($v['zero_reduction_reason'] ?? null)) {
+                        $hashInputs[] = $v['zero_reduction_reason'];
+                    }
+                    $v['confirmation_hash'] = Rpl68::hash($hashInputs);
                 }if (($p['rpl'] ?? []) !== $v) {
                     unset($p['employer']['agreement_verified']);
                 }$p['rpl'] = $v;
@@ -392,7 +400,14 @@ class GuidedSetup68
         if (($r['mode'] ?? null) === 'applies' && ! filled($r['assessment_ref'] ?? null)) {
             $add(4, 'Enter the completed assessment reference once.', 'assessment');
         }
-        if (! ($r['remaining_confirmed'] ?? false) || ($t && ($r['confirmation_hash'] ?? null) !== Rpl68::hash([$t->source_hash, $r['mode'] ?? null, $r['assessment_ref'] ?? null, $r['adjustments'] ?? []]))) {
+        if (($r['mode'] ?? null) === 'applies' && $calc && ($calc['adjusted_count'] ?? 0) === 0 && ! filled($r['zero_reduction_reason'] ?? null)) {
+            $add(4, 'Assessed — 0% reduction requires a comment explaining why no reduction applies.', 'zero-reduction-reason');
+        }
+        $expectedRplHashInputs = $t ? [$t->source_hash, $r['mode'] ?? null, $r['assessment_ref'] ?? null, $r['adjustments'] ?? []] : [];
+        if ($t && filled($r['zero_reduction_reason'] ?? null)) {
+            $expectedRplHashInputs[] = $r['zero_reduction_reason'];
+        }
+        if (! ($r['remaining_confirmed'] ?? false) || ($t && ($r['confirmation_hash'] ?? null) !== Rpl68::hash($expectedRplHashInputs))) {
             if (in_array($r['mode'] ?? null, ['none', 'applies'], true)) {
                 $add(4, 'Review the saved prior learning and select Save and continue.', 'rpl-mode');
             }

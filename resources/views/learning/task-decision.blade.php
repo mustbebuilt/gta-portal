@@ -1,5 +1,9 @@
 <section class="panel" id="task-decision">
     <h2>{{ $isKnowledge ? 'Record paper test result' : 'GTA tutor decision' }}</h2>
+    @php($mentorStatus = \App\Support\TaskPresentation::mentorVerificationStatus($task))
+    @if($mentorStatus)
+        <p class="notice" data-mentor-verification-status><strong>Workplace mentor verification:</strong> <span class="status {{ $mentorStatus['recorded'] ? 'achieved' : 'neutral' }}">{{ $mentorStatus['label'] }}</span> — {{ $mentorStatus['detail'] }}</p>
+    @endif
     @unless($isKnowledge)
         <p>Approve the whole task, or return it with the specific changes the apprentice needs to make.</p>
     @endunless

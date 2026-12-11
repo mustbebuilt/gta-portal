@@ -17,7 +17,7 @@ class ManagementSnapshot
         $attendance = AttendanceLedger::forIds($ids);
         $tasksByApprentice = $ids ? \Illuminate\Support\Facades\DB::table('learning_tasks')
             ->whereIn('apprentice_id', $ids)
-            ->get(['id', 'apprentice_id', 'version', 'status', 'due_date', 'submitted_at', 'template->sha256 as template_sha256'])
+            ->get(['id', 'apprentice_id', 'version', 'status', 'due_date', 'submitted_at', 'template_sha256'])
             ->groupBy('apprentice_id') : collect();
         $overdueCutoff = now()->subDays(7);
         $qualificationsByApprentice = $ids ? Qualification::whereIn('apprentice_id', $ids)->get()->groupBy('apprentice_id') : collect();

@@ -17,7 +17,7 @@
                 <h2>Hours saved to this draft</h2>
                 <p><strong>{{ number_format($calculation['revised_hours'], 2) }} hours</strong>
                     · {{ $calculation['unresolved'] ? 'Provisional OTJ' : 'Planned OTJ' }}</p>
-                <p>{{ number_format($calculation['original_hours'], 2) }} starting hours · {{ number_format($calculation['removed_hours'], 2) }} hours removed · {{ $calculation['adjusted_count'] }} adjusted KSBs</p>
+                <p>{{ number_format($calculation['original_hours'], 2) }} starting hours · {{ number_format($calculation['removed_hours'], 2) }} hours removed · {{ ($savedMode === 'applies' && ($calculation['adjusted_count'] ?? 0) === 0) ? 'Assessed — 0% reduction' : ($calculation['adjusted_count'].' adjusted KSBs') }}</p>
                 <p data-rpl-unsaved role="status" hidden>Changes on this screen have not been saved. Select Save and check hours to update the figures.</p>
             @else
                 <p><strong>{{ number_format($calculation['original_hours'], 2) }} starting OTJ hours</strong> · Choose the prior learning outcome below.</p>
@@ -48,6 +48,9 @@
         <summary>Record assessed prior learning</summary>
         <label for="assessment">Completed assessment reference</label>
         <input id="assessment" name="data[assessment_ref]" value="{{ old('data.assessment_ref', $p['rpl']['assessment_ref'] ?? '') }}" maxlength="1000">
+        <label for="zero-reduction-reason">Reason for 0% reduction (required when recorded as Assessed — 0% reduction)</label>
+        <textarea id="zero-reduction-reason" name="data[zero_reduction_reason]" rows="2" maxlength="2000">{{ old('data.zero_reduction_reason', $p['rpl']['zero_reduction_reason'] ?? '') }}</textarea>
+        <p class="muted">If the completed assessment resulted in no reduction, planned training hours stay the same and a supporting upload is optional.</p>
         @include('setup68.evidence-upload', ['field' => 'rpl_assessment'])
         @if($ksbs)
             <div data-rpl-tools hidden>

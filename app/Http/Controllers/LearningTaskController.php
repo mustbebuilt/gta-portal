@@ -406,17 +406,6 @@ class LearningTaskController extends Controller
                 $r->validate(['test_title' => ['required', 'string'], 'marks_available' => ['required', 'numeric', 'gt:0'], 'marks_achieved' => ['required', 'numeric', 'min:0', 'lte:marks_available'], 'test_evidence_reference' => ['nullable', 'string', 'max:2000']]);
                 $evidence = [...$evidence, ...$r->only('test_title', 'marks_available', 'marks_achieved', 'test_evidence_reference')];
             }
-            if ($t->template['kind'] === 'jobcard' && $r->input('decision') === 'Approved') {
-                $r->validate([
-                    'answers.mentor_confirmation' => ['accepted'],
-                    'answers.sign_mentor_name' => ['required', 'string'],
-                    'answers.sign_mentor_date' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
-                ], [], [
-                    'answers.mentor_confirmation' => 'workplace mentor confirmation',
-                    'answers.sign_mentor_name' => 'workplace mentor name',
-                    'answers.sign_mentor_date' => 'workplace mentor sign-off date',
-                ]);
-            }
             $history = $t->submissions ?? [];
             if ($knowledge) {
                 $history[] = ['version' => count($history) + 1, 'submitted_at' => null, 'answers' => [], 'template_hash' => $t->template['sha256'], 'evidence' => [], 'decision' => null];

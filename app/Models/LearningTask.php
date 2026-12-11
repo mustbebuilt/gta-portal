@@ -20,6 +20,19 @@ class LearningTask extends Model
         return ['template' => 'array', 'answers' => 'array', 'submissions' => 'array', 'deadline_history' => 'array', 'due_date' => 'date', 'submitted_at' => 'datetime', 'block' => 'integer', 'version' => 'integer'];
     }
 
+    protected static function booted(): void
+    {
+        static::saving(function (self $task): void {
+            if (array_key_exists('template', $task->attributes)) {
+                $tpl = $task->template;
+                if (is_array($tpl)) {
+                    $task->attributes['template_kind'] = isset($tpl['kind']) ? substr((string) $tpl['kind'], 0, 32) : null;
+                    $task->attributes['template_sha256'] = isset($tpl['sha256']) ? substr((string) $tpl['sha256'], 0, 64) : null;
+                }
+            }
+        });
+    }
+
     public function apprentice(): BelongsTo
     {
         return $this->belongsTo(Apprentice::class);

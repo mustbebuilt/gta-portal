@@ -177,13 +177,14 @@ class LearningWorkflowTest extends TestCase
             ->assertDontSee('Submit to tutor');
     }
 
-    public function test_jobcard_approval_requires_mentor_verification(): void
+    public function test_jobcard_approval_succeeds_without_tutor_reentering_mentor_fields(): void
     {
         [$t,$l,$u] = $this->task('b1-t2');
         $t->status = 'Awaiting marking';
-        $t->submissions = [['version' => 1, 'answers' => [], 'submitted_at' => '2026-11-01', 'decision' => null]];
+        $t->submissions = [['version' => 1, 'answers' => [], 'template_hash' => $t->template['sha256'], 'submitted_at' => '2026-11-01', 'decision' => null]];
         $t->save();
-        $this->actingAs($u)->post('/tasks/'.$t->id.'/decision', ['version' => 1, 'decision' => 'Approved', 'decision_date' => today()->toDateString(), 'confirmed' => 1])->assertSessionHasErrors('answers.mentor_confirmation');
+        $this->actingAs($u)->post('/tasks/'.$t->id.'/decision', ['version' => 1, 'decision' => 'Approved', 'decision_date' => today()->toDateString(), 'confirmed' => 1])->assertSessionHasNoErrors();
+        $this->assertSame('Approved', $t->fresh()->status);
     }
 
     public function test_marking_deadline_is_more_than_seven_days_and_unknown_is_not_zero(): void

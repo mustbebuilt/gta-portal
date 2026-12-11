@@ -56,22 +56,12 @@ class Patch08RegisterFindingsTest extends TestCase
             'version' => $task->version,
             'decision' => 'Approved',
             'decision_date' => today()->toDateString(),
-            'feedback' => 'Fictional tutor approval attempt',
+            'feedback' => 'Fictional tutor approval without mentor fields',
             'confirmed' => '1',
         ]);
 
-        $response->assertSessionHasErrors([
-            'answers.mentor_confirmation',
-            'answers.sign_mentor_name',
-            'answers.sign_mentor_date',
-        ]);
-
-        $errors = session('errors')->all();
-        $joined = implode(' ', $errors);
-        $this->assertStringContainsString('workplace mentor name', $joined);
-        $this->assertStringContainsString('workplace mentor sign-off date', $joined);
-        $this->assertStringNotContainsString('answers.sign mentor name', $joined);
-        $this->assertStringNotContainsString('answers.sign mentor date', $joined);
+        $response->assertSessionHasNoErrors();
+        $this->assertSame('Approved', $task->fresh()->status);
     }
 
     public function test_rpl02g_server_rejects_unsupported_percentage_increments(): void

@@ -74,7 +74,10 @@
         </div>
         <div>
             <dt>Prior learning</dt>
-            <dd>{{ match($p['rpl']['mode'] ?? null) { 'none'=>'No relevant prior learning', 'applies'=>($calculation['adjusted_count'] ?? 0).' adjusted KSBs', default=>'Decision needed' } }}
+            <dd>{{ match($p['rpl']['mode'] ?? null) { 'none'=>'No relevant prior learning', 'applies'=>(($calculation['adjusted_count'] ?? 0) === 0 ? 'Assessed — 0% reduction' : ($calculation['adjusted_count'].' adjusted KSBs')), default=>'Decision needed' } }}
+                @if(($p['rpl']['mode'] ?? null) === 'applies' && ($calculation['adjusted_count'] ?? 0) === 0 && filled($p['rpl']['zero_reduction_reason'] ?? null))
+                    <br><span class="muted">{{ $p['rpl']['zero_reduction_reason'] }}</span>
+                @endif
                 @if($draftEditable)<a href="{{ route('setup68.show', [$draft, 4]) }}#rpl-mode">Amend in Step 4</a>@endif</dd>
         </div>
     </dl>
