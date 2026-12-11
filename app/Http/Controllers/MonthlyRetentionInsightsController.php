@@ -2,14 +2,19 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\HistoricalRetentionImport;
+use App\Models\HistoricalRetentionObservation;
 use App\Models\RetentionPreventionAction;
 use App\Models\User;
 use App\Support\CentreManagerAccess;
+use App\Support\LearningAccess;
 use App\Support\LeaverDestinations;
 use App\Support\MonthlyRetentionInsights;
+use App\Support\Patch07ExtendedInsights;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 
 class MonthlyRetentionInsightsController extends Controller
@@ -24,9 +29,15 @@ class MonthlyRetentionInsightsController extends Controller
             'programme_id' => ['nullable', 'integer', 'min:1'],
             'group_id' => ['nullable', 'integer', 'min:1'],
             'scope' => ['nullable', Rule::in(['live', 'fictional'])],
-            'tab' => ['nullable', Rule::in(['overview', 'reasons', 'rol'])],
+            'tab' => ['nullable', Rule::in(['overview', 'reasons', 'rol', 'context', 'signals', 'progress', 'import'])],
+            'progress_status' => ['nullable', Rule::in(['on_track', 'behind_plan', 'on_break', 'unavailable'])],
             'export' => ['nullable', Rule::in(['csv'])],
         ]);
+
+        $tab = $data['tab'] ?? 'overview';
+        if ($tab === 'import') {
+            abort_unless(LearningAccess::manager($request->user()), 403);
+        }
 
         $report = MonthlyRetentionInsights::build(
             $request->user(),
@@ -37,11 +48,39 @@ class MonthlyRetentionInsightsController extends Controller
             $data['scope'] ?? 'live',
         );
 
+        $apprentices = $report['_apprentices'];
+        $outcomes = $report['_outcomes'];
+        $concerns = $report['_concerns'];
+        $actionsByApprentice = $report['_actions'];
+
         if (($data['export'] ?? null) === 'csv') {
-            return $this->exportCsv($request->user(), $report);
+            $contextData = Patch07ExtendedInsights::learnerContext($apprentices, $outcomes, $concerns, $report['selected_month'], $report['compare_month']);
+
+            return $this->exportCsv($request->user(), $report, $contextData);
         }
 
-        $tab = $data['tab'] ?? 'overview';
+        $extra = [
+            'lastEmployers' => $tab === 'reasons'
+                ? Patch07ExtendedInsights::lastEmployerBreakdown($apprentices, $outcomes, $report['selected_month'], $report['compare_month'])
+                : [],
+            'learnerContext' => $tab === 'context'
+                ? Patch07ExtendedInsights::learnerContext($apprentices, $outcomes, $concerns, $report['selected_month'], $report['compare_month'])
+                : null,
+            'progressSignals' => $tab === 'signals'
+                ? Patch07ExtendedInsights::progressSignals($apprentices, $outcomes, $concerns, $actionsByApprentice, $report['selected_month'], $report['compare_month'])
+                : null,
+            'apprenticeProgress' => $tab === 'progress'
+                ? Patch07ExtendedInsights::apprenticeProgress($apprentices, $outcomes, $report['selected_month'], $data['progress_status'] ?? null)
+                : null,
+            'progressStatusFilter' => $data['progress_status'] ?? null,
+            'imports' => ($tab === 'import' && Schema::hasTable('historical_retention_imports'))
+                ? HistoricalRetentionImport::with('creator')->orderByDesc('created_at')->limit(20)->get()
+                : collect(),
+            'modelTrial' => $tab === 'import'
+                ? Patch07ExtendedInsights::historicalModelTrial()
+                : null,
+        ];
+
         $owners = User::where('active', true)
             ->whereIn('role', ['admin', 'ceo', 'manager', 'tutor', 'inclusion_lead'])
             ->orderBy('name')
@@ -52,9 +91,11 @@ class MonthlyRetentionInsightsController extends Controller
                 'report' => $report,
                 'tab' => $tab,
                 'owners' => $owners,
+                'canImport' => LearningAccess::manager($request->user()),
                 'primaryReasons' => MonthlyRetentionInsights::PRIMARY_REASONS,
                 'subReasons' => MonthlyRetentionInsights::SUB_REASONS,
                 'contributingFactors' => MonthlyRetentionInsights::CONTRIBUTING_FACTORS,
+                ...$extra,
             ])
             ->header('Cache-Control', 'no-store, private')
             ->header('Referrer-Policy', 'no-referrer');
@@ -150,11 +191,88 @@ class MonthlyRetentionInsightsController extends Controller
         return back()->with('status', 'Prevention action updated.');
     }
 
-    private function exportCsv(User $actor, array $report)
+    public function uploadImport(Request $request): RedirectResponse
+    {
+        abort_unless(LearningAccess::manager($request->user()), 403);
+
+        $data = $request->validate([
+            'source_reference' => ['required', 'string', 'max:200'],
+            'file' => ['required', 'file', 'mimes:csv,txt,xlsx', 'max:10240'],
+        ]);
+
+        $file = $request->file('file');
+        $ext = $file->getClientOriginalExtension();
+        $rows = Patch07ExtendedInsights::parseSpreadsheet($file->getRealPath(), $ext);
+        $sha = hash_file('sha256', $file->getRealPath());
+
+        $result = Patch07ExtendedInsights::applyHistoricalBatch(
+            $request->user(),
+            trim($data['source_reference']),
+            $file->getClientOriginalName(),
+            $sha,
+            $rows,
+        );
+
+        $c = $result['counts'];
+
+        return to_route('retention.monthly-insights', ['tab' => 'import'])
+            ->with('status', "Historical batch {$result['batch']->batch_uuid} processed: {$c['ready']} matched/applied, {$c['unchanged']} unchanged, {$c['duplicate']} duplicate, {$c['conflicting']} staged conflicts, {$c['unmatched']} unmatched, {$c['aggregate']} aggregate baselines, {$c['invalid']} invalid.");
+    }
+
+    public function reverseImport(Request $request, HistoricalRetentionImport $import): RedirectResponse
+    {
+        abort_unless(LearningAccess::manager($request->user()), 403);
+
+        DB::transaction(function () use ($request, $import): void {
+            $locked = HistoricalRetentionImport::whereKey($import->id)->lockForUpdate()->firstOrFail();
+            if ($locked->status === 'reversed') {
+                return;
+            }
+            HistoricalRetentionObservation::where('import_id', $locked->id)->update(['status' => 'reversed']);
+            $locked->status = 'reversed';
+            $locked->reversed_by = $request->user()->id;
+            $locked->reversed_at = now()->utc();
+            $locked->save();
+        });
+
+        return to_route('retention.monthly-insights', ['tab' => 'import'])
+            ->with('status', 'Historical import batch reversed. Live records and saved packs remain unchanged.');
+    }
+
+    public function exampleCsv(Request $request)
+    {
+        abort_unless(LearningAccess::manager($request->user()), 403);
+
+        return response()->streamDownload(function (): void {
+            $out = fopen('php://output', 'w');
+            fputcsv($out, [
+                'episode_reference', 'observation_type', 'effective_date', 'evidence_available_date',
+                'outcome_status', 'programme', 'employment_status', 'employment_loss_date',
+                'support_marker_flag', 'age_band', 'imd_decile', 'primary_reason', 'sub_reason',
+                'last_employer_ref', 'last_employer_name', 'pre_exit_score', 'early_leavers', 'denominator',
+            ], ',', '"', '');
+            fputcsv($out, [
+                'GTA-E2E-20261208-AUTO-01', 'episode_outcome', '2026-11-15', '2026-11-01',
+                'Withdrawn', 'Autocare Level 2', 'unemployed', '2026-10-20',
+                'yes', '16-18', '2', 'workplace_release', 'missed_day_release',
+                '', 'BWFictional Garage', '22', '', '',
+            ], ',', '"', '');
+            fputcsv($out, [
+                'AGG-2026-10', 'aggregate_baseline', '2026-10-31', '2026-11-01',
+                '', 'All programmes', '', '', '', '', '', '', '', '', '', '', '3', '80',
+            ], ',', '"', '');
+            fclose($out);
+        }, 'GTA-Historical-Retention-Import-Example.csv', [
+            'Content-Type' => 'text/csv',
+            'Cache-Control' => 'no-store, private',
+        ]);
+    }
+
+    private function exportCsv(User $actor, array $report, array $contextData)
     {
         $filename = 'GTA-Monthly-Retention-Insights-'.$report['selected_month'].'.csv';
 
-        return response()->streamDownload(function () use ($report): void {
+        return response()->streamDownload(function () use ($report, $contextData): void {
             $out = fopen('php://output', 'w');
             fputcsv($out, ['Section', 'Measure / Category', $report['compare_label'], $report['selected_label'], 'Change', 'Scope', 'Captured UTC'], ',', '"', '');
             $s = $report['selected'];
@@ -182,6 +300,21 @@ class MonthlyRetentionInsightsController extends Controller
             }
             foreach ($report['factors'] as $f) {
                 fputcsv($out, array_map([LeaverDestinations::class, 'csvCell'], ['Contributing factor (separate)', $f['label'], $f['previous'], $f['current'], $f['delta'], $scope, $cap]), ',', '"', '');
+            }
+            foreach (Patch07ExtendedInsights::EMPLOYMENT_STATUSES as $k => $lbl) {
+                $prev = $contextData['compare']['emp'][$k] ?? 0;
+                $curr = $contextData['selected']['emp'][$k] ?? 0;
+                fputcsv($out, array_map([LeaverDestinations::class, 'csvCell'], ['Learner context · Employment', $lbl, $prev, $curr, $curr - $prev, $scope, $cap]), ',', '"', '');
+            }
+            foreach (Patch07ExtendedInsights::AGE_BANDS as $k => $lbl) {
+                $prev = $contextData['compare']['age'][$k] ?? 0;
+                $curr = $contextData['selected']['age'][$k] ?? 0;
+                fputcsv($out, array_map([LeaverDestinations::class, 'csvCell'], ['Learner context · Age band', $lbl, $prev, $curr, $curr - $prev, $scope, $cap]), ',', '"', '');
+            }
+            foreach (Patch07ExtendedInsights::IMD_BANDS as $k => $lbl) {
+                $prev = $contextData['compare']['imd'][$k] ?? 0;
+                $curr = $contextData['selected']['imd'][$k] ?? 0;
+                fputcsv($out, array_map([LeaverDestinations::class, 'csvCell'], ['Learner context · IMD 2025', $lbl, $prev, $curr, $curr - $prev, $scope, $cap]), ',', '"', '');
             }
             fputcsv($out, array_map([LeaverDestinations::class, 'csvCell'], ['RoL pre-exit coverage (aggregate)', 'Flagged >= '.$report['rol_threshold'].'% ('.$report['rol_rule_version'].')', $c['rol_coverage']['flagged'], $s['rol_coverage']['flagged'], $s['rol_coverage']['flagged'] - $c['rol_coverage']['flagged'], $scope, $cap]), ',', '"', '');
             fputcsv($out, array_map([LeaverDestinations::class, 'csvCell'], ['RoL pre-exit coverage (aggregate)', 'Assessed below threshold', $c['rol_coverage']['below_threshold'], $s['rol_coverage']['below_threshold'], $s['rol_coverage']['below_threshold'] - $c['rol_coverage']['below_threshold'], $scope, $cap]), ',', '"', '');

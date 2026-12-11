@@ -654,6 +654,9 @@ Route::middleware(['auth', ActiveAccount::class, RequireSecondFactor::class, Req
     Route::get('/reports/retention/monthly-insights', [\App\Http\Controllers\MonthlyRetentionInsightsController::class, 'index'])->name('retention.monthly-insights');
     Route::post('/reports/retention/monthly-insights/actions', [\App\Http\Controllers\MonthlyRetentionInsightsController::class, 'storeAction'])->name('retention.monthly-insights.actions.store');
     Route::post('/reports/retention/monthly-insights/actions/{action}', [\App\Http\Controllers\MonthlyRetentionInsightsController::class, 'updateAction'])->whereNumber('action')->name('retention.monthly-insights.actions.update');
+    Route::post('/reports/retention/monthly-insights/import', [\App\Http\Controllers\MonthlyRetentionInsightsController::class, 'uploadImport'])->name('retention.monthly-insights.import');
+    Route::post('/reports/retention/monthly-insights/import/{import}/reverse', [\App\Http\Controllers\MonthlyRetentionInsightsController::class, 'reverseImport'])->whereNumber('import')->name('retention.monthly-insights.import.reverse');
+    Route::get('/reports/retention/monthly-insights/import-example.csv', [\App\Http\Controllers\MonthlyRetentionInsightsController::class, 'exampleCsv'])->name('retention.monthly-insights.import.example');
     Route::get('/reports/retention/kept-at-work', EmployerAttendanceReportController::class)->name('retention.employer-attendance');
     Route::get('/apprentice-archive', [ApprenticeCloseDownController::class, 'archive'])->name('apprentices.archive');
     Route::get('/apprentices/{apprentice}/close-down', [ApprenticeCloseDownController::class, 'show'])->name('apprentices.close-down');

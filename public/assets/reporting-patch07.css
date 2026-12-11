@@ -27,7 +27,11 @@
 [data-theme="dark"] .p07-tabs a[aria-current="page"] { background: #1d3557; color: #dbeafe; }
 [data-theme="dark"] .p07-trend-action { background: #13312d; border-left-color: #214e48; }
 [data-theme="dark"] .p07-bridge > div { background: #1a2d47; color: #e2e8f0; }
+.p07-filter-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; align-items: end; }
+.p07-filter-form > div { min-width: 0; }
+.p07-filter-form input, .p07-filter-form select { width: 100%; max-width: 100%; }
 @media (max-width: 720px) {
+    .p07-filter-form { grid-template-columns: 1fr; }
     .p07-trend-lead { grid-template-columns: 1fr; }
     .p07-trend-action { border-left: 0; border-top: 1px solid #d7e7e3; }
 }
