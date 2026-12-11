@@ -216,6 +216,7 @@ return $this->page($r, $draft, 4, ['batch' => $batch, 'batch_calculation' => Rpl
         $continuing = $request->integer('next') !== 4;
         $values = $request->validate([
             'data.assessment_ref' => [$continuing ? 'required' : 'nullable', 'string', 'max:1000'],
+            'data.zero_reduction_reason' => ['nullable', 'string', 'max:2000'],
             'reductions' => ['nullable', 'array'],
             'reductions.*' => ['required', 'integer', 'between:0,100', 'multiple_of:10'],
         ]);
@@ -227,20 +228,30 @@ return $this->page($r, $draft, 4, ['batch' => $batch, 'batch_calculation' => Rpl
         $adjustments = array_filter($adjustments, fn ($percent) => $percent > 0);
         ksort($adjustments, SORT_NATURAL);
 
-        if ($continuing && $adjustments === []) {
-            Rpl68::fail('Record at least one approved reduction, or choose No relevant prior learning.');
+        $zeroReason = isset($values['data']['zero_reduction_reason']) ? trim((string) $values['data']['zero_reduction_reason']) : null;
+        if ($zeroReason === '') {
+            $zeroReason = null;
+        }
+
+        if ($continuing && $adjustments === [] && $zeroReason === null) {
+            Rpl68::fail('Record at least one approved reduction, enter a reason for Assessed — 0% reduction, or choose No relevant prior learning.');
         }
 
         $assessment = $values['data']['assessment_ref'] ?? null;
         $saved = $draft->payload['rpl'] ?? [];
+        $hashInputs = [$template->source_hash, 'applies', $assessment, $adjustments];
+        if ($zeroReason !== null) {
+            $hashInputs[] = $zeroReason;
+        }
         $sameConfirmation = !empty($saved['remaining_confirmed'])
-            && ($saved['confirmation_hash'] ?? null) === Rpl68::hash([$template->source_hash, 'applies', $assessment, $adjustments]);
+            && ($saved['confirmation_hash'] ?? null) === Rpl68::hash($hashInputs);
 
         return [
             'mode' => 'applies',
             'assessment_ref' => $assessment,
             'adjustments' => $adjustments,
             'remaining_confirmed' => $continuing || $sameConfirmation,
+            ...($zeroReason !== null ? ['zero_reduction_reason' => $zeroReason] : []),
         ];
     }
 
@@ -263,9 +274,20 @@ return $this->page($r, $draft, 4, ['batch' => $batch, 'batch_calculation' => Rpl
             'confirmed' => ['accepted'],
             'practical_end' => [$datesOnly ? 'required' : 'nullable', 'date_format:Y-m-d'],
             'programme_end' => [$datesOnly ? 'required' : 'nullable', 'date_format:Y-m-d', 'after:practical_end'],
+            'override_reason' => ['nullable', 'string', 'max:1000'],
+            'override_decision' => ['nullable', 'in:use_calculated,keep_override'],
         ]);
-        $d = Setup::confirm($r->user(), (int) $r->session()->get('auth_version'), $draft, (int) $v['version'],
-            $v['practical_end'] ?? null, $v['programme_end'] ?? null, $datesOnly);
+        $d = Setup::confirm(
+            $r->user(),
+            (int) $r->session()->get('auth_version'),
+            $draft,
+            (int) $v['version'],
+            $v['practical_end'] ?? null,
+            $v['programme_end'] ?? null,
+            $datesOnly,
+            $v['override_reason'] ?? null,
+            $v['override_decision'] ?? null
+        );
 
         return to_route('setup68.show', [$d, 7])->with('status', $datesOnly
             ? 'Planned dates saved to this draft.'

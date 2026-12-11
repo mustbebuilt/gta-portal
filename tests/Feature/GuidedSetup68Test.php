@@ -103,7 +103,7 @@ class GuidedSetup68Test extends TestCase {
   $dates = Setup::review($draft)['dates69']['selected'];
   $dates['programme_end'] = (new \DateTimeImmutable($dates['programme_end']))->modify('+2 days')->format('Y-m-d');
   $confirm = route('setup68.confirm',$draft);
-  $this->from($final)->post($confirm,[...$dates,'version'=>$draft->version,'intent'=>'save_dates','confirmed'=>1])
+  $this->from($final)->post($confirm,[...$dates,'version'=>$draft->version,'intent'=>'save_dates','confirmed'=>1,'override_reason'=>'Agreed two-day EPA scheduling adjustment'])
    ->assertRedirect($final)->assertSessionHas('status','Planned dates saved to this draft.');
   $this->assertDatabaseCount('apprentices',0);
   $this->assertDatabaseCount('apprentice_setup_drafts68',1);
