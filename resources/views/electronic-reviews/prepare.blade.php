@@ -19,6 +19,37 @@
         <a class="button primary" href="{{ route('reviews.signed.form', $review) }}">Open signed-copy record</a>
     </section>
 @else
+    @if($readiness)
+        <section class="panel" aria-labelledby="signing-readiness-heading">
+            <h2 id="signing-readiness-heading">Before electronic signing</h2>
+            <p>Three people sign this review: the apprentice, the employer representative and the Learning &amp; Progress Mentor. The Tutor prepares the review but does not sign it. A different Administrator or CEO then checks the signed record.</p>
+            <ul>
+                @foreach($readiness['checks'] as $check)
+                    <li>
+                        <span class="status {{ $check['ok'] ? 'achieved' : 'red' }}">{{ $check['ok'] ? 'Ready' : 'Action needed' }}</span>
+                        <strong>{{ $check['label'] }}</strong> · {{ $check['detail'] }}
+                    </li>
+                @endforeach
+            </ul>
+            @if($readiness['accounts'])
+                <details @if(!$readiness['checks']['employer']['ok']) open @endif>
+                    <summary>Verified employer access and signing authority</summary>
+                    <ul>
+                        @foreach($readiness['accounts'] as $account)
+                            <li>{{ $account['name'] }} · Verified employer access · {{ $account['status']['label'] }}</li>
+                        @endforeach
+                    </ul>
+                </details>
+            @endif
+            @if(!$readiness['checks']['employer']['ok'])
+                @if(\App\Support\LearningAccess::manager(auth()->user()))
+                    <p><a class="button primary" href="{{ route('review-authority.index', $apprentice) }}">Record employer signing authority</a></p>
+                @else
+                    <p>An Administrator or CEO records employer signing authority from the apprentice’s <strong>Employer review-signing authority</strong> page. Ask them to verify the named employer representative, then reload this page.</p>
+                @endif
+            @endif
+        </section>
+    @endif
     <section class="panel">
         <h2>Electronic signing</h2>
         @if($authorities->isNotEmpty())

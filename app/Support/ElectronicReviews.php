@@ -89,6 +89,103 @@ class ElectronicReviews
         return $authority->active && $authority->apprentice_id === $a->id && ! $authority->expires_on->lt(today()) && $g && EmployerActions::valid($g, $a) && hash_equals($authority->grant_binding, self::grantHash($g));
     }
 
+    /** Read-only explanation of why a recorded signing authority is or is not usable. */
+    public static function authorityStatus(?Authority $authority, Apprentice $a): array
+    {
+        if (! $authority) {
+            return ['ok' => false, 'label' => 'No signing authority recorded'];
+        }
+        $g = Grant::find($authority->employer_apprentice_grant_id);
+        if (! $authority->active) {
+            return ['ok' => false, 'label' => 'Signing authority revoked'];
+        }
+        if ($authority->expires_on->lt(today())) {
+            return ['ok' => false, 'label' => 'Signing authority expired on '.$authority->expires_on->format('d M Y')];
+        }
+        if (! $g || ! EmployerActions::valid($g, $a)) {
+            return ['ok' => false, 'label' => 'Employer access for this account is no longer valid'];
+        }
+        if (! hash_equals((string) $authority->grant_binding, self::grantHash($g))) {
+            return ['ok' => false, 'label' => 'Needs re-verifying: employer access was re-verified or the employer record changed after this signing authority was recorded'];
+        }
+
+        return ['ok' => true, 'label' => 'Current · valid until '.$authority->expires_on->format('d M Y')];
+    }
+
+    /**
+     * Read-only checklist shown before preparing electronic signing. It mirrors the rules enforced by
+     * bindings() so staff see every blocker at once, without changing the frozen review.
+     */
+    public static function signingReadiness(Review $r, Apprentice $a): array
+    {
+        $checks = [];
+        $add = function (string $key, string $label, bool $ok, string $detail) use (&$checks): void {
+            $checks[$key] = ['label' => $label, 'ok' => $ok, 'detail' => $detail];
+        };
+        $fields = $r->fields ?? [];
+
+        $plan = DeliveryPlan::approved($a);
+        $planOk = $plan && ($r->source_snapshot['delivery_plan']['hash'] ?? null) === $plan['hash'];
+        $add('plan', 'Confirmed delivery plan', $planOk, $planOk
+            ? 'The frozen review uses the current confirmed delivery plan.'
+            : ($plan ? 'The delivery plan was confirmed after this review was frozen. Reopen the review and prepare it again.' : 'No current confirmed delivery plan.'));
+
+        $grants = Grant::where('apprentice_id', $a->id)->get()->filter(fn ($g) => EmployerActions::valid($g, $a))->values();
+        $authorities = Authority::where('apprentice_id', $a->id)->get()->keyBy('employer_apprentice_grant_id');
+        $accounts = [];
+        $currentHolders = [];
+        foreach ($grants as $g) {
+            $user = User::find($g->user_id);
+            $status = self::authorityStatus($authorities->get($g->id), $a);
+            $accounts[] = ['name' => $user?->name ?? 'Account needs checking', 'status' => $status];
+            if ($status['ok'] && $user) {
+                $currentHolders[] = $user;
+            }
+        }
+        $expectedEmployer = (string) ($fields['employerRep'] ?? '');
+        $matchingHolder = collect($currentHolders)->first(fn ($u) => self::name($u->name) === self::name($expectedEmployer));
+        if ($grants->isEmpty()) {
+            $employerDetail = 'No verified employer access account is linked to this apprentice. Verify employer access first.';
+        } elseif (! $currentHolders) {
+            $employerDetail = 'Verified employer access is not the same as signing authority. An Administrator or CEO must record review-signing authority for the employer account.';
+        } elseif (! $matchingHolder) {
+            $employerDetail = 'The frozen review names "'.$expectedEmployer.'" as employer representative, but the current signing authority is held by '.collect($currentHolders)->pluck('name')->implode(', ').'. The names must match.';
+        } else {
+            $employerDetail = $matchingHolder->name.' holds current review-signing authority and matches the frozen review.';
+        }
+        $add('employer', 'Employer representative signing authority', (bool) $matchingHolder, $employerDetail);
+
+        $mentor = $a->mentor_id ? User::find($a->mentor_id) : null;
+        $expectedMentor = (string) ($fields['mentor'] ?? '');
+        $mentorOk = $mentor && $mentor->active && $mentor->email_verified_at && StaffDuties::assigned($mentor, $a, 'mentor') && self::name($mentor->name) === self::name($expectedMentor);
+        $add('mentor', 'Learning & Progress Mentor', (bool) $mentorOk, match (true) {
+            ! $mentor => 'No Learning & Progress Mentor is assigned to this apprentice.',
+            ! $mentor->active || ! $mentor->email_verified_at => 'The assigned Learning & Progress Mentor account is inactive or not verified.',
+            ! StaffDuties::assigned($mentor, $a, 'mentor') => 'The assigned Learning & Progress Mentor does not hold a current mentor duty for this apprentice.',
+            self::name($mentor->name) !== self::name($expectedMentor) => 'The frozen review names "'.$expectedMentor.'" but the assigned mentor account is '.$mentor->name.'.',
+            default => $mentor->name.' will sign as Learning & Progress Mentor.',
+        });
+
+        $learner = $a->user_id ? User::find($a->user_id) : null;
+        $expectedLearner = $a->first_name.' '.$a->last_name;
+        $learnerOk = $learner && $learner->active && $learner->email_verified_at && $learner->role === 'apprentice' && self::name($learner->name) === self::name($expectedLearner);
+        $add('apprentice', 'Apprentice account', (bool) $learnerOk, match (true) {
+            ! $learner => 'The apprentice has no linked portal account.',
+            ! $learner->active || ! $learner->email_verified_at => 'The apprentice account is inactive or not verified.',
+            $learner->role !== 'apprentice' => 'The linked account is not an apprentice account.',
+            self::name($learner->name) !== self::name($expectedLearner) => 'The apprentice account name does not match the apprentice record.',
+            default => 'The apprentice will sign from their own account.',
+        });
+
+        $ids = array_filter([$learner?->id, $matchingHolder?->id, $mentor?->id]);
+        if (count($ids) === 3) {
+            $distinct = count(array_unique($ids)) === 3;
+            $add('distinct', 'Three separate signers', $distinct, $distinct ? 'Apprentice, employer representative and mentor use three different accounts.' : 'The apprentice, employer representative and mentor must use three different accounts.');
+        }
+
+        return ['checks' => $checks, 'accounts' => $accounts, 'ready' => collect($checks)->every(fn ($c) => $c['ok'])];
+    }
+
     public static function saveAuthority(User $u, int $auth, Apprentice $profile, Grant $grant, array $d): Authority
     {
         return DB::transaction(function () use ($u, $auth, $profile, $grant, $d) {
@@ -465,7 +562,10 @@ return $expected === $r->snapshot['signatories'];
                     chmod($temporary, 0600);
                     file_put_contents($temporary, $pdf);
                     $entry = PrivateEvidence::store(new UploadedFile($temporary, 'GTA-electronic-review.pdf', 'application/pdf', null, true), 'electronic-review-records', $actor->id);
-                } catch (\RuntimeException $error) {
+                } catch (\Throwable $error) {
+                    if ($error instanceof ValidationException || $error instanceof \Symfony\Component\HttpKernel\Exception\HttpExceptionInterface) {
+                        throw $error;
+                    }
                     report($error);
                     self::fail('The signed review PDF could not be generated or saved privately. All three signatures remain intact; please retry confirmation or contact support if the error persists.');
                 }
