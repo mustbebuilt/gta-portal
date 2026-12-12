@@ -92,6 +92,8 @@ class Patch055ConsolidatedFaultLogTest extends TestCase
             'version' => $review->version, 'authority_id' => $authority->id, 'expires_on' => today()->addDays(14)->toDateString(),
         ]);
         ElectronicReviews::release($tutor, $tutor->auth_version, $packet->fresh(), $packet->version);
+        // Simulate a review fully signed before automatic completion existed (legacy "All signed").
+        \Tests\Support\AuditFault::install('p055_hold', 'electronic_review_events', 'Fictional legacy hold', 'completed_at_third_signature');
         foreach ([$learner, $employerUser, $mentor] as $signerUser) {
             $slot = ElectronicReviewSigner::where('packet_id', $packet->id)->where('user_id', $signerUser->id)->firstOrFail();
             ElectronicReviews::respond($signerUser, $signerUser->auth_version, $packet->fresh(), [
@@ -105,7 +107,7 @@ class Patch055ConsolidatedFaultLogTest extends TestCase
         $this->actingAs($checker)
             ->get(route('reviews.edit', [$apprentice, $review]))
             ->assertOk()
-            ->assertSee('Waiting for independent check (3 of 3 signed)');
+            ->assertSee('Completion needs checking (3 of 3 signed)');
 
         // Trigger profile drift (change first_name so delivery plan stays valid) and verify both screens explain what changed while keeping 3/3 signatures
         $apprentice->first_name = 'UpdatedFictional';

@@ -17,7 +17,11 @@ class ReviewNextStep
         $milestones = [];
         foreach (ReportRead85::rows(SignedReviewRecord::class, $a->id, fn () => SignedReviewRecord::where('apprentice_id', $a->id)->get())->whereNotNull('checked_at')->whereNull('withdrawn_at')->sortBy(fn ($record) => [$record->meeting_date->toDateString(), $record->id]) as $record) {
             try {
-                $intact = SignedReviews::intact($record) && $record->checked_at->lte(now()) && $record->checked_by && $record->checked_by !== $record->prepared_by;
+                $completedAtThirdSignature = ! $record->checked_by
+                    && ($record->snapshot['origin'] ?? null) === 'electronic'
+                    && ($record->snapshot['completion_basis'] ?? null) === 'third_signature';
+                $intact = SignedReviews::intact($record) && $record->checked_at->lte(now())
+                    && ($completedAtThirdSignature || ($record->checked_by && $record->checked_by !== $record->prepared_by));
             } catch (\Throwable) {
                 $intact = false;
             }
@@ -26,7 +30,7 @@ class ReviewNextStep
 
                 continue;
             }
-            $milestones[] = ['date' => $record->meeting_date->toDateString(), 'type' => 'Progress review recorded', 'title' => 'Checked progress review', 'detail' => 'An independently checked signed-review record is held. Meeting date shown; training achievement and Gateway decisions remain separate.', 'url' => SignedReviews::allowed($user, $a) ? route('reviews.signed.form', $record->progress_review_draft_id) : null];
+            $milestones[] = ['date' => $record->meeting_date->toDateString(), 'type' => 'Progress review recorded', 'title' => 'Checked progress review', 'detail' => 'A completed signed-review record is held. Meeting date shown; training achievement and Gateway decisions remain separate.', 'url' => SignedReviews::allowed($user, $a) ? route('reviews.signed.form', $record->progress_review_draft_id) : null];
         }
         $cycle = SignedReviews::cycle($a);
         if ($checks) {

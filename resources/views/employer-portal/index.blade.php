@@ -13,6 +13,8 @@
     <h2>Requests to answer</h2>
     @if($pendingCount)
         <p>{{ $pendingCount }} {{ \Illuminate\Support\Str::plural('request', $pendingCount) }} awaiting a reply.</p>
+    @elseif($nextSignature)
+        <p>No other requests.</p>
     @else
         <p>No requests awaiting a reply.</p>
     @endif

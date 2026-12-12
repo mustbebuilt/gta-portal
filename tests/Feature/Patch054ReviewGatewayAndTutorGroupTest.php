@@ -10,6 +10,7 @@ use App\Models\IndividualDeliveryPlan;
 use App\Models\Programme;
 use App\Models\ProgrammeOutcome;
 use App\Models\ProgressReviewDraft;
+use App\Models\SignedReviewRecord;
 use App\Models\TrainingSession;
 use App\Models\TutorGroup;
 use App\Models\User;
@@ -154,27 +155,24 @@ class Patch054ReviewGatewayAndTutorGroupTest extends TestCase
         return compact('admin', 'checker', 'tutor', 'mentor', 'learner', 'employerUser', 'programme', 'employer', 'group', 'apprentice', 'review', 'packet');
     }
 
-    public function test_rev01_one_session_review_confirms_retains_single_pdf_and_blocks_duplicate_retry(): void
+    public function test_rev01_one_session_review_completes_at_third_signature_retains_single_pdf_and_blocks_duplicate_retry(): void
     {
         $f = $this->reviewFixture();
         $packet = $f['packet']->fresh();
-        $this->assertSame('All signed', $packet->state);
-
-        $record = ElectronicReviews::confirm($f['checker'], $f['checker']->auth_version, $packet, $packet->version, 'Independent check passed');
-        $packet->refresh();
-
         $this->assertSame('Checked', $packet->state);
+        $record = SignedReviewRecord::findOrFail($packet->signed_review_record_id);
+
         $this->assertTrue(ElectronicReviews::recordIntact($packet, $record));
         $this->assertTrue(PrivateEvidence::exists($record->file));
         $this->assertDatabaseCount('signed_review_records', 1);
         $this->assertDatabaseHas('signed_review_events', [
             'signed_review_record_id' => $record->id,
-            'event' => 'electronic_signatures_confirmed',
+            'event' => 'completed_at_third_signature',
         ]);
 
         try {
-            ElectronicReviews::confirm($f['checker'], $f['checker']->auth_version, $packet, $packet->version - 1, 'Duplicate retry');
-            $this->fail('Expected ValidationException on stale retry.');
+            ElectronicReviews::retryCompletion($f['tutor'], $f['tutor']->auth_version, $packet, $packet->version);
+            $this->fail('Expected ValidationException on completion retry of a complete review.');
         } catch (ValidationException) {
             $this->assertDatabaseCount('signed_review_records', 1);
         }
@@ -182,22 +180,15 @@ class Patch054ReviewGatewayAndTutorGroupTest extends TestCase
 
     public function test_rev01_storage_failure_preserves_signatures_and_gives_clear_message(): void
     {
+        config(['evidence.disk' => 'unconfigured_disk']);
         $f = $this->reviewFixture();
         $packet = $f['packet']->fresh();
 
-        config(['evidence.disk' => 'unconfigured_disk']);
-
-        try {
-            ElectronicReviews::confirm($f['checker'], $f['checker']->auth_version, $packet, $packet->version, 'Check with broken storage');
-            $this->fail('Expected ValidationException when PDF storage fails.');
-        } catch (ValidationException $e) {
-            $this->assertStringContainsString('All three signatures remain intact', $e->errors()['version'][0]);
-        }
-
-        $packet->refresh();
         $this->assertSame('All signed', $packet->state);
         $this->assertSame(3, ElectronicReviewSigner::where('packet_id', $packet->id)->where('state', 'Signed')->count());
         $this->assertDatabaseCount('signed_review_records', 0);
+        $this->assertTrue(ElectronicReviews::completionRetryAllowed($packet));
+        $this->assertDatabaseHas('electronic_review_events', ['packet_id' => $packet->id, 'event' => 'completion_failed']);
     }
 
     public function test_rev01_training_from_default_never_precedes_apprentice_start_date(): void

@@ -33,10 +33,12 @@ class ElectronicReviewController extends Controller
 
     public function index(Request $r)
     {
-        $filter = $r->validate(['filter' => ['nullable', Rule::in(['open', 'all', 'mine', 'Draft', 'Released', 'All signed', 'Checked', 'Declined', 'Withdrawn'])]])['filter'] ?? 'open';
+        $filter = $r->validate(['filter' => ['nullable', Rule::in(['open', 'all', 'mine', 'Draft', 'Released', 'All signed', 'Checked', 'Declined', 'Withdrawn', 'sampled'])]])['filter'] ?? 'open';
         $q = E::queue($r->user());
         if ($filter === 'open') {
             $q->whereIn('state', ['Draft', 'Released', 'All signed', 'Declined']);
+        } elseif ($filter === 'sampled') {
+            $q->where('state', 'Checked')->whereIn('signed_review_record_id', \App\Models\ReviewQualitySample::select('signed_review_record_id'));
         } elseif ($filter === 'mine') {
             $q->where('state', 'Released')->whereDate('expires_on', '>=', today()->toDateString())
                 ->whereHas('signers', fn ($q) => $q->where('user_id', $r->user()->id)->where('state', 'Pending'));
@@ -140,7 +142,11 @@ class ElectronicReviewController extends Controller
             'manager' => $manager,
             'current' => $current,
             'mismatchReason' => $current === false && $staff ? E::currentMismatchReason($packet) : null,
-            'canCheck' => $manager && $packet->prepared_by !== $r->user()->id && ! $own,
+            'canRetry' => $staff && E::completionRetryAllowed($packet),
+            'completionProblem' => $staff && $packet->state === 'All signed' ? E::completionBlocker($packet) : null,
+            'samples' => $manager && $packet->state === 'Checked' ? \App\Support\ReviewQualitySamples::forPacket($packet) : collect(),
+            'canSample' => $manager && $packet->state === 'Checked',
+            'sampleOwners' => $manager && $packet->state === 'Checked' ? \App\Models\User::where('active', true)->whereIn('role', ['admin', 'ceo', 'manager', 'tutor'])->orderBy('name')->get(['id', 'name']) : collect(),
             'events' => $events,
         ]);
     }
@@ -156,17 +162,35 @@ class ElectronicReviewController extends Controller
     public function respond(Request $r, Packet $packet)
     {
         $d = $r->validate(['version' => ['required', 'integer', 'min:1'], 'document_hash' => ['required', 'string', 'regex:/^[a-f0-9]{64}$/D'], 'typed_name' => ['required', 'string', 'max:255'], 'current_password' => ['required', 'string', 'max:1000'], 'confirmed' => ['accepted'], 'decision' => ['required', Rule::in(['Signed', 'Declined'])], 'reason' => ['nullable', 'required_if:decision,Declined', 'string', 'max:2000']]);
-        E::respond($r->user(), $this->auth($r), $packet, $d);
+        $result = E::respond($r->user(), $this->auth($r), $packet, $d);
 
-        return back()->with('status', 'Your decision is recorded against this exact participant review record. A staff check is still required before it becomes a checked review.');
+        $message = match ($result['outcome']) {
+            'completed' => 'Signed. All three signatures are recorded, so the review is complete. The signed PDF is available below and the next review is due on '.\Carbon\Carbon::parse($result['next_due'])->format('j F Y').'.',
+            'completion_held' => 'Signed. All three signatures are recorded and kept. The review could not complete yet: '.$result['problem'],
+            'declined' => 'Your request for a correction has been sent to GTA. Nobody else can sign until GTA reviews it.',
+            'already_signed' => 'Your signature was already recorded. Nothing else is needed from you.'.($result['record_id'] ? ' The review is complete and the next review is due on '.\Carbon\Carbon::parse($result['next_due'])->format('j F Y').'.' : ($result['remaining'] ? ' Still waiting for: '.implode(', ', $result['remaining']).'.' : '')),
+            default => 'Signed. '.($result['remaining'] ? 'Still waiting for: '.implode(', ', $result['remaining']).'.' : 'No other signatures are needed.'),
+        };
+
+        return to_route('electronic-reviews.show', $packet)->with('status', $message);
     }
 
-    public function confirm(Request $r, Packet $packet)
+    public function retryCompletion(Request $r, Packet $packet)
     {
-        $d = $r->validate(['version' => ['required', 'integer', 'min:1'], 'check_reference' => ['required', 'string', 'max:4000'], 'content_checked' => ['accepted'], 'identity_checked' => ['accepted'], 'signatures_checked' => ['accepted']]);
-        E::confirm($r->user(), $this->auth($r), $packet, $d['version'], $d['check_reference']);
+        $d = $r->validate(['version' => ['required', 'integer', 'min:1']]);
+        [$record, $problem] = E::retryCompletion($r->user(), $this->auth($r), $packet, (int) $d['version']);
 
-        return back()->with('status', 'Electronic review independently checked. The tracked next review is seventy days after the actual meeting date.');
+        return to_route('electronic-reviews.show', $packet)->with('status', $record
+            ? 'Review completed. The signed PDF is available and the next review is due on '.$record->meeting_date->copy()->addDays(70)->format('j F Y').'.'
+            : 'The review is still not complete: '.$problem);
+    }
+
+    public function sample(Request $r, Packet $packet)
+    {
+        $d = $r->validate(['version' => ['required', 'integer', 'min:1'], 'finding' => ['required', Rule::in(\App\Support\ReviewQualitySamples::FINDINGS)], 'notes' => ['required', 'string', 'max:4000'], 'follow_up' => ['nullable', 'required_if:finding,Follow-up needed', 'string', 'max:4000'], 'follow_up_owner_id' => ['nullable', 'required_if:finding,Follow-up needed', 'integer', Rule::exists('users', 'id')->where('active', true)], 'follow_up_due' => ['nullable', 'required_if:finding,Follow-up needed', 'date_format:Y-m-d', 'after_or_equal:today']]);
+        \App\Support\ReviewQualitySamples::record($r->user(), $this->auth($r), $packet, $d);
+
+        return to_route('electronic-reviews.show', $packet)->with('status', 'Quality sample recorded. The completed review, its signatures and dates are unchanged.');
     }
 
     public function withdraw(Request $r, Packet $packet)

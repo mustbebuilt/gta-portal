@@ -2,12 +2,12 @@
 @section('title', 'Review signing')
 @section('content')
 <header class="page-heading">
-    <div><h1>Review signing</h1><p>See who needs to sign and which reviews need a staff check.</p></div>
+    <div><h1>Review signing</h1><p>See who still needs to sign. Reviews complete automatically at the third valid signature.</p></div>
 </header>
 <form method="get" class="toolbar">
     <label>Show
         <select name="filter">
-            @foreach(['open'=>'Open', 'mine'=>'Waiting for me', 'all'=>'All', 'Draft'=>'Private drafts', 'Released'=>'Waiting for signatures', 'All signed'=>'Waiting for staff check', 'Checked'=>'Checked', 'Declined'=>'Declined', 'Withdrawn'=>'Withdrawn'] as $key => $label)
+            @foreach(['open'=>'Open', 'mine'=>'Waiting for me', 'all'=>'All', 'Draft'=>'Private drafts', 'Released'=>'Waiting for signatures', 'All signed'=>'Completion needs checking', 'Checked'=>'Complete', 'sampled'=>'Quality sampled', 'Declined'=>'Declined', 'Withdrawn'=>'Withdrawn'] as $key => $label)
                 <option value="{{ $key }}" @selected($filter === $key)>{{ $label }}</option>
             @endforeach
         </select>
@@ -29,11 +29,11 @@
                 @if($expired)
                     <p><strong>Signing window expired</strong> · {{ $packet->expires_on->format('d M Y') }}</p>
                 @elseif($packet->state === 'Released')
-                    <p><strong>{{ $mySignature ? 'Your signature is needed' : 'Waiting for '.$waitingFor }}</strong> · Sign by {{ $packet->expires_on->format('d M Y') }}</p>
+                    <p><strong>{{ $mySignature ? 'Your signature is needed' : 'Waiting for '.$waitingFor }}</strong> · {{ $packet->signers->where('state', 'Signed')->count() }} of 3 signed · Sign by {{ $packet->expires_on->format('d M Y') }}</p>
                 @else
                     <p><strong>{{ match ($packet->state) {
                         'Draft' => 'Ready to check and release',
-                        'All signed' => 'Waiting for independent staff check',
+                        'All signed' => 'Completion needs checking (3 of 3 signed)',
                         'Checked' => 'Review complete',
                         'Declined' => 'GTA needs to review a declined signature',
                         default => $packet->state,

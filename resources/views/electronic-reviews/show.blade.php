@@ -9,10 +9,11 @@
     $fullReview = $document['review_sections'] ?? null;
     $roles = \App\Support\ElectronicReviews::ROLES;
     $canRespond = $own?->state === 'Pending' && $packet->state === 'Released' && $current;
-    $showCheck = $canCheck && $packet->state === 'All signed' && $current;
     $canRelease = $staff && $packet->state === 'Draft' && $current;
-    $awaiting = $signers->where('state', 'Pending')->pluck('role')->map(fn ($role) => $roles[$role])->join(', ', ' and ');
+    $awaiting = $signers->where('state', 'Pending')->map(fn ($s) => $roles[$s->role].' ('.$s->expected_name.')')->join(', ', ' and ');
     $signed = $signers->where('state', 'Signed')->count();
+    $completedAutomatically = ($packet->completion['basis'] ?? null) === 'third_signature';
+    $signingVersion = $packet->snapshot['binding']['review_version'] ?? null;
 @endphp
 
 <div class="r121-review">
@@ -48,13 +49,28 @@
         <p>GTA can check the reason and issue a corrected review if needed.</p>
     @elseif($packet->state === 'Checked')
         <h2 id="signoff-status">Review complete</h2>
-        <p>Independently checked {{ $packet->checked_at?->format('d M Y H:i') }}.</p>
-        <a class="button primary" href="{{ route('electronic-reviews.pdf', $packet) }}">Download checked review PDF</a>
+        @if($completedAutomatically)
+            <p>Completed automatically when the third signature was recorded on {{ $packet->checked_at?->format('d M Y H:i') }}. The signed copy is locked.</p>
+        @else
+            <p>Independently checked {{ $packet->checked_at?->format('d M Y H:i') }}.</p>
+        @endif
+        <a class="button primary" href="{{ route('electronic-reviews.pdf', $packet) }}">Download signed review PDF</a>
     @elseif($packet->state === 'All signed')
-        <h2 id="signoff-status">Waiting for the independent staff check</h2>
-        <p>All three participants have signed. An administrator or the CEO who did not prepare or sign the review must check it before the next review date is updated.</p>
-        @if($showCheck)
-            <a class="button primary" href="#participant-record">Read the review to check</a>
+        <h2 id="signoff-status">All three signatures recorded</h2>
+        @if($staff && $completionProblem)
+            <p>The review could not complete: {{ $completionProblem }}</p>
+            <p class="muted">The tutor or an administrator can resolve this. All three signatures are kept.</p>
+        @elseif($staff)
+            <p>This review was fully signed before automatic completion was introduced. GTA will reconcile it; no further signatures are needed.</p>
+        @else
+            <p>All three signatures are recorded. GTA is finishing this review; you do not need to do anything else.</p>
+        @endif
+        @if($canRetry)
+            <form method="post" action="{{ route('electronic-reviews.complete', $packet) }}">
+                @csrf
+                <input type="hidden" name="version" value="{{ $packet->version }}">
+                <button class="primary">Retry completion</button>
+            </form>
         @endif
     @elseif($canRelease)
         <h2 id="signoff-status">Check and release for signatures</h2>
@@ -62,11 +78,14 @@
         <a class="button primary" href="#participant-record">Read the record to share</a>
     @elseif($canRespond)
         <h2 id="signoff-status">Your signature is needed</h2>
-        <p>Read the review below, then sign or ask GTA to correct it by {{ $packet->expires_on->format('d M Y') }}.</p>
+        <p>Read the review below, then sign or ask GTA to correct it by {{ $packet->expires_on->format('d M Y') }}. When all three people have signed, the review completes automatically.</p>
         <a class="button primary" href="#participant-record">Read the review</a>
     @else
         <h2 id="signoff-status">{{ $own?->state === 'Signed' ? 'Your signature is recorded' : 'Waiting for signatures' }}</h2>
-        <p>Waiting for {{ $awaiting }} · Sign by {{ $packet->expires_on->format('d M Y') }}</p>
+        <p>Still waiting for {{ $awaiting }} · Sign by {{ $packet->expires_on->format('d M Y') }}</p>
+    @endif
+    @if($staff && $signingVersion)
+        <p class="muted">Signing copy: review version {{ $signingVersion }}. Each save or reopen of the review creates a new version, and earlier versions are kept in the review history. Signatures apply only to this exact version.</p>
     @endif
 
     <details @if(!$fullReview || $packet->state === 'Declined') open @endif>
@@ -92,7 +111,7 @@
 
 @if($fullReview)
     @include('electronic-reviews.full-review')
-@elseif($canRelease || $canRespond || $showCheck)
+@elseif($canRelease || $canRespond)
     @include('electronic-reviews.document')
 @else
     <details class="panel">
@@ -122,7 +141,7 @@
             @csrf
             <input type="hidden" name="version" value="{{ $own->version }}">
             <input type="hidden" name="document_hash" value="{{ $packet->snapshot_hash }}">
-            <label>Type your full name as shown above<input name="typed_name" required maxlength="255" autocomplete="name"></label>
+            <label>Type your full name exactly as recorded: <strong>{{ $own->expected_name }}</strong><input name="typed_name" required maxlength="255" autocomplete="name"></label>
             <label>Confirm your current sign-in password<input type="password" name="current_password" required autocomplete="current-password"></label>
             <label class="check"><input type="checkbox" name="confirmed" value="1" required>I read this review and confirm this is my own decision.</label>
             <button class="primary" name="decision" value="Signed">Sign the review</button>
@@ -135,22 +154,53 @@
     </section>
 @endif
 
-@if($showCheck)
-    <section class="panel" id="staff-check" aria-labelledby="check-title">
-        <h2 id="check-title">Independent staff check</h2>
-        <form method="post" action="{{ route('electronic-reviews.confirm', $packet) }}">
-            @csrf
-            <input type="hidden" name="version" value="{{ $packet->version }}">
-            <label class="check"><input type="checkbox" name="content_checked" value="1" required>I checked the actual meeting, shared content and current delivery-plan source.</label>
-            <label class="check"><input type="checkbox" name="identity_checked" value="1" required>I checked all three named participants and current employer signing authority.</label>
-            <label class="check"><input type="checkbox" name="signatures_checked" value="1" required>I checked the three decisions against this exact record.</label>
-            <label>Private check reference<textarea name="check_reference" required rows="3" maxlength="4000"></textarea></label>
-            <button class="primary">Confirm review and retain PDF</button>
-        </form>
+@if($canSample)
+    <section class="panel" id="quality-sample" aria-labelledby="sample-title">
+        <h2 id="sample-title">Quality sample (optional)</h2>
+        <p class="muted">Sampling is separate from completion. Recording a sample never changes this review, its signatures, the signed PDF or the next review date.</p>
+        @forelse($samples as $sample)
+            <article class="work-row">
+                <div>
+                    <p><strong>{{ $sample->finding }}</strong> · {{ $sample->checker?->name }} · {{ $sample->sampled_at->format('d M Y H:i') }}</p>
+                    <p class="recorded-answer">{{ $sample->notes }}</p>
+                    @if($sample->follow_up)
+                        <p>Follow-up: {{ $sample->follow_up }} · Owner {{ $sample->followUpOwner?->name }} · Due {{ $sample->follow_up_due?->format('d M Y') }}</p>
+                    @endif
+                </div>
+            </article>
+        @empty
+            <p>No quality sample recorded for this review.</p>
+        @endforelse
+        <details>
+            <summary>Record a quality sample</summary>
+            <form method="post" action="{{ route('electronic-reviews.sample', $packet) }}">
+                @csrf
+                <input type="hidden" name="version" value="{{ $packet->version }}">
+                <label>Finding
+                    <select name="finding" required>
+                        @foreach(\App\Support\ReviewQualitySamples::FINDINGS as $finding)
+                            <option value="{{ $finding }}">{{ $finding }}</option>
+                        @endforeach
+                    </select>
+                </label>
+                <label>Notes<textarea name="notes" rows="3" maxlength="4000" required></textarea></label>
+                <label>Follow-up action (if needed)<textarea name="follow_up" rows="2" maxlength="4000"></textarea></label>
+                <label>Follow-up owner
+                    <select name="follow_up_owner_id">
+                        <option value="">Not needed</option>
+                        @foreach($sampleOwners as $owner)
+                            <option value="{{ $owner->id }}">{{ $owner->name }}</option>
+                        @endforeach
+                    </select>
+                </label>
+                <label>Follow-up due<input type="date" name="follow_up_due"></label>
+                <button>Save quality sample</button>
+            </form>
+        </details>
     </section>
 @endif
 @if($packet->state === 'Withdrawn' && $packet->checked_at)
-    <p><a href="{{ route('electronic-reviews.pdf', $packet) }}">Download original checked PDF</a></p>
+    <p><a href="{{ route('electronic-reviews.pdf', $packet) }}">Download original signed PDF</a></p>
 @endif
 @if($staff && $packet->state !== 'Withdrawn' && (!$packet->checked_at || $manager))
     <details class="panel">

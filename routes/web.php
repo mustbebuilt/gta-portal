@@ -379,7 +379,8 @@ Route::middleware(['auth', ActiveAccount::class, RequireSecondFactor::class, Req
     Route::get('/review-signing/{packet}', [ElectronicReviewController::class, 'show'])->whereUuid('packet')->name('electronic-reviews.show');
     Route::post('/review-signing/{packet}/release', [ElectronicReviewController::class, 'release'])->whereUuid('packet')->name('electronic-reviews.release');
     Route::post('/review-signing/{packet}/respond', [ElectronicReviewController::class, 'respond'])->middleware('throttle:6,1')->whereUuid('packet')->name('electronic-reviews.respond');
-    Route::post('/review-signing/{packet}/confirm', [ElectronicReviewController::class, 'confirm'])->whereUuid('packet')->name('electronic-reviews.confirm');
+    Route::post('/review-signing/{packet}/complete', [ElectronicReviewController::class, 'retryCompletion'])->whereUuid('packet')->name('electronic-reviews.complete');
+    Route::post('/review-signing/{packet}/quality-sample', [ElectronicReviewController::class, 'sample'])->whereUuid('packet')->name('electronic-reviews.sample');
     Route::post('/review-signing/{packet}/withdraw', [ElectronicReviewController::class, 'withdraw'])->whereUuid('packet')->name('electronic-reviews.withdraw');
     Route::get('/review-signing/{packet}/record.pdf', [ElectronicReviewController::class, 'download'])->whereUuid('packet')->name('electronic-reviews.pdf');
 

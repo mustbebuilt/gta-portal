@@ -736,3 +736,5 @@ require __DIR__.'/setup68-console.php';
 require __DIR__.'/pack82-console.php';
 
 require __DIR__.'/audit85-console.php';
+
+require __DIR__.'/review-completion-console.php';
