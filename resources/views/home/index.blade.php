@@ -16,6 +16,15 @@
     </div>
 </header>
 
+@php($nextSignature = \App\Support\ElectronicReviews::nextSignature(auth()->user()))
+@if($nextSignature)
+<section class="panel" aria-labelledby="home-review-signature">
+    <h2 id="home-review-signature">Progress review ready to sign</h2>
+    <p>Respond by {{ $nextSignature->expires_on->format('j M Y') }}.</p>
+    <a class="button primary" href="{{ route('electronic-reviews.show', $nextSignature) }}">Read and sign the review</a>
+</section>
+@endif
+
 @if($home['areas'])
 <section class="home120-areas" aria-labelledby="home120-areas-heading">
     <h2 id="home120-areas-heading">Open an area</h2>

@@ -217,7 +217,7 @@
     ],
     "category": "Reviews and sign-off",
     "title": "Read and sign your review",
-    "body": "Open Review signing and Waiting for me. Read the same participant record and selected actions that the other named participants see. Type your recorded name, confirm this is your own decision and re-enter your current password. Decline with a private reason to GTA if the record needs correcting. All signed still needs an independent staff check. After checking, the original PDF is available. A withdrawn record keeps its history and is no longer a current completed-review reference.",
+    "body": "Open Review signing and Waiting for me. Read the same participant record and selected actions that the other named participants see. Type your recorded name, confirm this is your own decision and re-enter your current password. Decline with a private reason to GTA if the record needs correcting. The review completes automatically at the third valid signature and the original PDF becomes available. A withdrawn record keeps its history and is no longer a current completed-review reference.",
     "links": [
       {
         "label": "Open Review signing",

@@ -452,15 +452,28 @@ class ElectronicReviews
         }
     }
 
-    public static function respond(User $u, int $auth, Packet $packet, array $d): void
+    /**
+     * Record one participant decision. When the third valid signature is saved against the
+     * same frozen version, the review completes automatically (no separate staff check).
+     *
+     * @return array{outcome: string, remaining: list<string>, record_id: ?int, next_due: ?string, problem: ?string}
+     */
+    public static function respond(User $u, int $auth, Packet $packet, array $d): array
     {
-        DB::transaction(function () use ($u, $auth, $packet, $d): void {
+        $result = DB::transaction(function () use ($u, $auth, $packet, $d): array {
             $a = Apprentice::whereKey($packet->apprentice_id)->lockForUpdate()->firstOrFail();
             $actor = self::actor($u, $auth);
             Review::whereKey($packet->progress_review_draft_id)->lockForUpdate()->firstOrFail();
             $p = Packet::whereKey($packet->id)->lockForUpdate()->firstOrFail();
             abort_unless(self::participantView($actor, $p), 403);
             $slot = Signer::where('packet_id', $p->id)->where('user_id', $actor->id)->lockForUpdate()->firstOrFail();
+            // A refresh or double-click resubmitting an already recorded identical signature is
+            // acknowledged without a second signature, event, completion or error message.
+            if ($slot->state === 'Signed' && ($d['decision'] ?? null) === 'Signed'
+                && hash_equals((string) ($slot->attestation['snapshot_hash'] ?? ''), (string) $d['document_hash'])
+                && self::signerIntact($slot, $p)) {
+                return ['outcome' => 'already_signed', 'packet_id' => $p->id, 'actor_id' => $actor->id];
+            }
             self::version($slot, (int) $d['version']);
             if ($p->state !== 'Released' || ! self::current($p, true) || $slot->state !== 'Pending' || ! self::signerIntact($slot, $p) || ! hash_equals($p->snapshot_hash, $d['document_hash'])) {
                 self::fail('The record, participant authority or your signing slot changed or expired. Reopen the current request or contact GTA.');
@@ -483,15 +496,183 @@ class ElectronicReviews
             $slot->attested_at = $at;
             $slot->version++;
             $slot->save();
+            $allSigned = false;
             if ($decision === 'Declined') {
                 $p->state = 'Declined';
             } elseif (Signer::where('packet_id', $p->id)->where('state', 'Signed')->count() === 3) {
                 $p->state = 'All signed';
+                $allSigned = true;
             }
             $p->version++;
             $p->save();
             self::event($actor, $p, null, $decision === 'Signed' ? 'participant_signed' : 'participant_declined', $p->version);
+
+            return ['outcome' => $decision === 'Declined' ? 'declined' : ($allSigned ? 'third_signature' : 'signed'), 'packet_id' => $p->id, 'actor_id' => $actor->id];
         });
+
+        // The signature above is committed first, so a completion problem can never lose it.
+        $problem = null;
+        $record = null;
+        $fresh = Packet::findOrFail($result['packet_id']);
+        if ($result['outcome'] === 'third_signature') {
+            [$record, $problem] = self::attemptCompletion($fresh, User::findOrFail($result['actor_id']), 'third_signature');
+            $fresh->refresh();
+        } elseif ($result['outcome'] === 'already_signed' && $fresh->state === 'Checked' && $fresh->signed_review_record_id) {
+            $record = SignedReviewRecord::find($fresh->signed_review_record_id);
+        }
+
+        $remaining = Signer::where('packet_id', $fresh->id)->where('state', 'Pending')->orderBy('role')->get()
+            ->map(fn (Signer $s) => self::ROLES[$s->role].' ('.$s->expected_name.')')->values()->all();
+
+        return [
+            'outcome' => $result['outcome'] === 'already_signed' ? 'already_signed' : ($record ? 'completed' : ($result['outcome'] === 'third_signature' ? 'completion_held' : $result['outcome'])),
+            'remaining' => $remaining,
+            'record_id' => $record?->id,
+            'next_due' => $record ? $record->meeting_date->copy()->addDays(70)->toDateString() : null,
+            'problem' => $problem,
+        ];
+    }
+
+    /**
+     * Complete a fully signed packet without an independent staff check. Never throws: the
+     * signatures are already saved, so any problem is recorded and reported to staff instead.
+     *
+     * @return array{0: ?SignedReviewRecord, 1: ?string}
+     */
+    public static function attemptCompletion(Packet $packet, User $actor, string $trigger): array
+    {
+        try {
+            return [self::completeSigned($packet, $actor, $trigger), null];
+        } catch (ValidationException $e) {
+            $message = collect($e->errors())->flatten()->first() ?? 'Completion needs checking.';
+            self::event($actor, $packet, null, 'completion_held', $packet->fresh()->version, $message);
+
+            return [null, $message];
+        } catch (\Throwable $e) {
+            report($e);
+            $message = 'The completed review PDF could not be generated or saved. All three signatures are kept. A tutor or administrator can retry completion from the signing page.';
+            try {
+                self::event($actor, $packet, null, 'completion_failed', $packet->fresh()->version, $message);
+            } catch (\Throwable) {
+            }
+
+            return [null, $message];
+        }
+    }
+
+    /** Staff may retry completion only after an automatic attempt was held or failed. */
+    public static function completionRetryAllowed(Packet $p): bool
+    {
+        return $p->state === 'All signed' && DB::table('electronic_review_events')
+            ->where('packet_id', $p->id)->whereIn('event', ['completion_held', 'completion_failed'])->exists();
+    }
+
+    public static function retryCompletion(User $u, int $auth, Packet $packet, int $v): array
+    {
+        $actor = self::actor($u, $auth);
+        abort_unless(self::staff($actor, Apprentice::findOrFail($packet->apprentice_id)), 403);
+        $p = Packet::findOrFail($packet->id);
+        self::version($p, $v);
+        if (! self::completionRetryAllowed($p)) {
+            self::fail('This review is not waiting for a completion retry.');
+        }
+
+        return self::attemptCompletion($p, $actor, 'staff_retry');
+    }
+
+    /** Reconciliation for packets fully signed before automatic completion existed. */
+    public static function reconcileLegacy(Packet $packet, User $actor): array
+    {
+        return self::attemptCompletion($packet, $actor, 'legacy_reconciliation');
+    }
+
+    /** Read-only readiness check used by the reconciliation preview. */
+    public static function completionBlocker(Packet $p): ?string
+    {
+        if ($p->state !== 'All signed') {
+            return 'Not fully signed';
+        }
+        if (! self::intact($p)) {
+            return 'Signing record integrity needs checking';
+        }
+        $signers = Signer::where('packet_id', $p->id)->get();
+        if ($signers->count() !== 3 || $signers->contains(fn ($s) => $s->state !== 'Signed' || ! self::signerIntact($s, $p))) {
+            return 'Signatures need checking';
+        }
+        if (! self::current($p)) {
+            return self::currentMismatchReason($p) ?? 'Review, participant or authority changed since signing';
+        }
+        $review = Review::find($p->progress_review_draft_id);
+        if ($review && (SignedReviewRecord::where('progress_review_draft_id', $review->id)->whereNull('withdrawn_at')->exists()
+            || SignedReviewRecord::where('apprentice_id', $p->apprentice_id)->whereDate('meeting_date', $review->fields['reviewDate'] ?? '1900-01-01')->whereNotNull('checked_at')->whereNull('withdrawn_at')->exists())) {
+            return 'A completed record already exists for this review or meeting date';
+        }
+
+        return null;
+    }
+
+    private static function completeSigned(Packet $packet, User $actor, string $trigger): SignedReviewRecord
+    {
+        $entry = null;
+        $temporary = null;
+        try {
+            return DB::transaction(function () use ($packet, $actor, $trigger, &$entry, &$temporary) {
+                $a = Apprentice::whereKey($packet->apprentice_id)->lockForUpdate()->firstOrFail();
+                $r = Review::whereKey($packet->progress_review_draft_id)->lockForUpdate()->firstOrFail();
+                $p = Packet::whereKey($packet->id)->lockForUpdate()->firstOrFail();
+                if ($p->state === 'Checked' && $p->signed_review_record_id) {
+                    return SignedReviewRecord::findOrFail($p->signed_review_record_id);
+                }
+                $signers = Signer::where('packet_id', $p->id)->orderBy('role')->lockForUpdate()->get();
+                if ($p->state !== 'All signed' || $signers->count() !== 3 || $signers->contains(fn ($s) => $s->state !== 'Signed' || ! self::signerIntact($s, $p))) {
+                    self::fail('All three valid signatures on this exact version are needed before the review can complete.');
+                }
+                if (! self::current($p, true)) {
+                    self::fail((self::currentMismatchReason($p) ?? 'The review, a participant or the employer signing authority changed after signing.').' The tutor or an administrator should withdraw this record, correct the review and collect fresh signatures on a new version.');
+                }
+                if (SignedReviewRecord::where('progress_review_draft_id', $r->id)->whereNull('withdrawn_at')->exists() || SignedReviewRecord::where('apprentice_id', $a->id)->whereDate('meeting_date', $r->fields['reviewDate'])->whereNotNull('checked_at')->whereNull('withdrawn_at')->exists()) {
+                    self::fail('A completed record already exists for this review or meeting date. An administrator should reconcile it.');
+                }
+                $completed = now()->startOfSecond();
+                $completionLabel = 'Completed automatically when the third signature was recorded';
+                $pdf = PortalPdf::response('pdf.electronic-review', ['packet' => $p, 'document' => $p->snapshot['document'], 'signers' => $signers, 'checkedName' => $completionLabel, 'checkedAt' => $completed->toIso8601String(), 'completionBasis' => 'third_signature', 'nextDue' => \Illuminate\Support\Carbon::parse($r->fields['reviewDate'])->addDays(70)->format('j F Y')], 'GTA-electronic-review-'.$p->id)->getContent();
+                $temporary = tempnam(sys_get_temp_dir(), 'gta-review-');
+                if ($temporary === false) {
+                    throw new \RuntimeException('Private PDF temporary file unavailable.');
+                }
+                chmod($temporary, 0600);
+                file_put_contents($temporary, $pdf);
+                $entry = PrivateEvidence::store(new UploadedFile($temporary, 'GTA-electronic-review.pdf', 'application/pdf', null, true), 'electronic-review-records', $actor->id);
+                $signatory = [];
+                foreach ($signers as $s) {
+                    $signatory[$s->role.'_name'] = $s->expected_name;
+                    $signatory[$s->role.'_date'] = $s->attested_at->toDateString();
+                }
+                $snapshot = ['origin' => 'electronic', 'electronic_packet_id' => $p->id, 'packet_hash' => $p->snapshot_hash, 'review_id' => $r->id, 'review_version' => $r->version, 'review_hash' => SignedReviews::reviewHash($r), 'apprentice_id' => $a->id, 'reference' => $a->reference, 'apprentice_name' => $a->first_name.' '.$a->last_name, 'employer' => $a->employerLabel(), 'profile_binding' => ReviewedImports::hash($a->only('id', 'reference', 'first_name', 'last_name', 'programme_id', 'employer_id', 'employer', 'start_date', 'mentor_id', 'tutor_id')), 'fields' => $r->fields, 'source_snapshot' => $r->source_snapshot, 'signatories' => $signatory, 'source_reference' => 'Electronic participant record '.$p->id, 'identity_reference' => $completionLabel, 'prepared_name' => User::findOrFail($p->prepared_by)->name, 'file_sha256' => $entry['sha256'], 'completion_basis' => 'third_signature', 'completion_trigger' => $trigger];
+                $record = SignedReviewRecord::create(['apprentice_id' => $a->id, 'progress_review_draft_id' => $r->id, 'review_version' => $r->version, 'meeting_date' => $r->fields['reviewDate'], 'snapshot' => $snapshot, 'snapshot_hash' => ReviewedImports::hash($snapshot), 'file' => $entry, 'prepared_by' => $p->prepared_by, 'checked_by' => null, 'checked_at' => $completed, 'history' => [['event' => 'completed_at_third_signature', 'packet_id' => $p->id, 'by' => $actor->id, 'trigger' => $trigger, 'at' => $completed->toIso8601String()]]]);
+                $p->state = 'Checked';
+                $p->checked_at = $completed;
+                $p->checked_by = null;
+                $p->signed_review_record_id = $record->id;
+                $p->completion = ['packet_id' => $p->id, 'snapshot_hash' => $p->snapshot_hash, 'record_id' => $record->id, 'file_sha256' => $entry['sha256'], 'checked_by' => null, 'checked_at' => $completed->toIso8601String(), 'signatures' => $signers->map(fn ($s) => ['id' => $s->id, 'hash' => $s->attestation_hash])->all(), 'basis' => 'third_signature', 'trigger' => $trigger];
+                $p->completion_hash = self::digest($p->completion);
+                $p->version++;
+                $p->save();
+                DB::table('signed_review_events')->insert(['signed_review_record_id' => $record->id, 'actor_id' => $actor->id, 'event' => 'completed_at_third_signature', 'created_at' => now()]);
+                self::event($actor, $p, null, 'completed_at_third_signature', $p->version, $trigger);
+
+                return $record;
+            });
+        } catch (\Throwable $e) {
+            if ($entry) {
+                PrivateEvidence::delete($entry);
+            }
+            throw $e;
+        } finally {
+            if ($temporary && is_file($temporary)) {
+                unlink($temporary);
+            }
+        }
     }
 
     public static function completedIntact(Packet $p): bool
@@ -530,73 +711,6 @@ class ElectronicReviews
 return $expected === $r->snapshot['signatories'];
         } catch (\Throwable) {
             return false;
-        }
-    }
-
-    public static function confirm(User $u, int $auth, Packet $packet, int $v, string $reference): SignedReviewRecord
-    {
-        $entry = null;
-        $temporary = null;
-        try {
-            return DB::transaction(function () use ($u, $auth, $packet, $v, $reference, &$entry, &$temporary) {
-                $a = Apprentice::whereKey($packet->apprentice_id)->lockForUpdate()->firstOrFail();
-                $actor = self::actor($u, $auth);
-                abort_unless(LearningAccess::manager($actor), 403);
-                $r = Review::whereKey($packet->progress_review_draft_id)->lockForUpdate()->firstOrFail();
-                $p = Packet::whereKey($packet->id)->lockForUpdate()->firstOrFail();
-                self::version($p, $v);
-                $signers = Signer::where('packet_id', $p->id)->orderBy('role')->lockForUpdate()->get();
-                if ($p->state !== 'All signed' || $p->prepared_by === $actor->id || $signers->contains('user_id', $actor->id) || ! self::current($p, true) || $signers->count() !== 3 || $signers->contains(fn ($s) => $s->state !== 'Signed' || ! self::signerIntact($s, $p))) {
-                    self::fail('A different administrator/CEO must check the current intact three-person signing record, source and authority before confirming.');
-                }
-                if (SignedReviewRecord::where('progress_review_draft_id', $r->id)->whereNull('withdrawn_at')->exists() || SignedReviewRecord::where('apprentice_id', $a->id)->whereDate('meeting_date', $r->fields['reviewDate'])->whereNotNull('checked_at')->whereNull('withdrawn_at')->exists()) {
-                    self::fail('A current signed record already exists for this review or meeting date. Reconcile it before confirming.');
-                }
-                $checked = now()->startOfSecond();
-                try {
-                    $pdf = PortalPdf::response('pdf.electronic-review', ['packet' => $p, 'document' => $p->snapshot['document'], 'signers' => $signers, 'checkedName' => $actor->name, 'checkedAt' => $checked->toIso8601String()], 'GTA-electronic-review-'.$p->id)->getContent();
-                    $temporary = tempnam(sys_get_temp_dir(), 'gta-review-');
-                    if ($temporary === false) {
-                        throw new \RuntimeException('Private PDF temporary file unavailable.');
-                    }
-                    chmod($temporary, 0600);
-                    file_put_contents($temporary, $pdf);
-                    $entry = PrivateEvidence::store(new UploadedFile($temporary, 'GTA-electronic-review.pdf', 'application/pdf', null, true), 'electronic-review-records', $actor->id);
-                } catch (\Throwable $error) {
-                    if ($error instanceof ValidationException || $error instanceof \Symfony\Component\HttpKernel\Exception\HttpExceptionInterface) {
-                        throw $error;
-                    }
-                    report($error);
-                    self::fail('The signed review PDF could not be generated or saved privately. All three signatures remain intact; please retry confirmation or contact support if the error persists.');
-                }
-                $signatory = [];
-                foreach ($signers as $s) {
-                    $signatory[$s->role.'_name'] = $s->expected_name;
-                    $signatory[$s->role.'_date'] = $s->attested_at->toDateString();
-                }
-                $snapshot = ['origin' => 'electronic', 'electronic_packet_id' => $p->id, 'packet_hash' => $p->snapshot_hash, 'review_id' => $r->id, 'review_version' => $r->version, 'review_hash' => SignedReviews::reviewHash($r), 'apprentice_id' => $a->id, 'reference' => $a->reference, 'apprentice_name' => $a->first_name.' '.$a->last_name, 'employer' => $a->employerLabel(), 'profile_binding' => ReviewedImports::hash($a->only('id', 'reference', 'first_name', 'last_name', 'programme_id', 'employer_id', 'employer', 'start_date', 'mentor_id', 'tutor_id')), 'fields' => $r->fields, 'source_snapshot' => $r->source_snapshot, 'signatories' => $signatory, 'source_reference' => 'Electronic participant record '.$p->id, 'identity_reference' => $reference, 'prepared_name' => User::findOrFail($p->prepared_by)->name, 'file_sha256' => $entry['sha256']];
-                $record = SignedReviewRecord::create(['apprentice_id' => $a->id, 'progress_review_draft_id' => $r->id, 'review_version' => $r->version, 'meeting_date' => $r->fields['reviewDate'], 'snapshot' => $snapshot, 'snapshot_hash' => ReviewedImports::hash($snapshot), 'file' => $entry, 'prepared_by' => $p->prepared_by, 'checked_by' => $actor->id, 'checked_at' => $checked, 'history' => [['event' => 'electronic_signatures_confirmed', 'packet_id' => $p->id, 'by' => $actor->id, 'at' => $checked->toIso8601String(), 'reference' => $reference]]]);
-                $p->state = 'Checked';
-                $p->checked_at = $checked;
-                $p->checked_by = $actor->id;
-                $p->signed_review_record_id = $record->id;
-                $p->completion = ['packet_id' => $p->id, 'snapshot_hash' => $p->snapshot_hash, 'record_id' => $record->id, 'file_sha256' => $entry['sha256'], 'checked_by' => $actor->id, 'checked_at' => $checked->toIso8601String(), 'signatures' => $signers->map(fn ($s) => ['id' => $s->id, 'hash' => $s->attestation_hash])->all()];
-                $p->completion_hash = self::digest($p->completion);
-                $p->version++;
-                $p->save();
-                DB::table('signed_review_events')->insert(['signed_review_record_id' => $record->id, 'actor_id' => $actor->id, 'event' => 'electronic_signatures_confirmed', 'created_at' => now()]);
-                self::event($actor, $p, null, 'independently_checked', $p->version, $reference);
-
-                return $record;
-            });
-        } catch (\Throwable $e) {
-            if ($entry) {
-                PrivateEvidence::delete($entry);
-            }throw $e;
-        } finally {
-            if ($temporary && is_file($temporary)) {
-                unlink($temporary);
-            }
         }
     }
 

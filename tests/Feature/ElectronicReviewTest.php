@@ -132,10 +132,11 @@ class ElectronicReviewTest extends TestCase
         $this->release($f);
         foreach(['learner','employer','mentor'] as $role)E::respond($f[$role],$f[$role]->auth_version,$f['p']->fresh(),$this->data($f,$f[$role]));
         $this->assertSame(3,Signer::where('packet_id',$f['p']->id)->where('state','Signed')->count());
-        $this->assertDatabaseCount('signed_review_records',0);
         $packet=$f['p']->fresh();
-        $record=E::confirm($f['checker'],$f['checker']->auth_version,$packet,$packet->version,'Fictional independent check of the shorter record');
-        $this->assertTrue(E::recordIntact($packet->fresh(),$record));
+        $this->assertSame('Checked',$packet->state);
+        $record=SignedReviewRecord::findOrFail($packet->signed_review_record_id);
+        $this->assertNull($record->checked_by);
+        $this->assertTrue(E::recordIntact($packet,$record));
         $this->assertDatabaseCount('signed_review_records',1);
     }
 
@@ -208,16 +209,11 @@ class ElectronicReviewTest extends TestCase
             ->assertSee('Your signature is needed')->assertSee($url, false);
         $this->get($url)->assertOk()
             ->assertSee('Sign as Learning & Progress Mentor')->assertSee('2 of 3 signed');
-        $this->post(route('electronic-reviews.respond', $f['p']), $this->data($f, $f['mentor']))->assertSessionHasNoErrors();
-        $this->actingAs($tutor)->get($url)->assertOk()->assertSee('Waiting for the independent staff check')
-            ->assertDontSee('Confirm review and retain PDF');
         $this->assertNull(SignedReviews::cycle($f['a'])['next_due']);
-
-        $this->actingAs($f['checker'])->get($url)->assertOk()->assertSee('Confirm review and retain PDF');
-        $this->post(route('electronic-reviews.confirm', $f['p']), [
-            'version' => $f['p']->fresh()->version, 'content_checked' => 1, 'identity_checked' => 1,
-            'signatures_checked' => 1, 'check_reference' => 'Fictional check reference',
-        ])->assertSessionHasNoErrors();
+        $this->post(route('electronic-reviews.respond', $f['p']), $this->data($f, $f['mentor']))->assertSessionHasNoErrors();
+        $this->assertSame('Checked', $f['p']->fresh()->state);
+        $this->actingAs($tutor)->get($url)->assertOk()->assertSee('Completed automatically')
+            ->assertDontSee('Confirm review and retain PDF');
         $this->actingAs($f['learner'])->get($url)->assertOk()->assertSee('Review complete');
         $this->get(route('electronic-reviews.pdf', $f['p']))->assertOk()->assertDownload();
         $this->assertSame('2027-01-29', SignedReviews::cycle($f['a'])['next_due']);
@@ -263,9 +259,10 @@ class ElectronicReviewTest extends TestCase
         }
     }
 
+    /** Reviews now complete automatically at the third signature; return the record created. */
     private function confirm(array $f): SignedReviewRecord
     {
-        return E::confirm($f['checker'], $f['checker']->auth_version, $f['p']->fresh(), $f['p']->fresh()->version, 'PRIVATE-FINAL-CHECK-REFERENCE');
+        return SignedReviewRecord::where('progress_review_draft_id', $f['p']->progress_review_draft_id)->whereNull('withdrawn_at')->latest('id')->firstOrFail();
     }
 
     public function test_authority_is_separate_from_reply_access_and_manager_only_with_private_reference(): void
@@ -375,12 +372,18 @@ class ElectronicReviewTest extends TestCase
         $this->assertArrayNotHasKey('attestation', $s->toArray());
         $this->assertStringNotContainsString(E::INTENT, DB::table('electronic_review_signers')->where('id', $s->id)->value('attestation'));
         $before = $s->getAttributes();
-        $this->invalid(fn () => E::respond($learner, $learner->auth_version, $p->fresh(), $data));
+        $this->assertSame('already_signed', E::respond($learner, $learner->auth_version, $p->fresh(), $data)['outcome']);
+        $this->assertSame($before, $s->fresh()->getAttributes());
+        $this->assertSame(1, DB::table('electronic_review_events')->where('packet_id', $p->id)->where('event', 'participant_signed')->count());
+        $stale = $data;
+        $stale['decision'] = 'Declined';
+        $stale['reason'] = 'Late change of mind';
+        $this->invalid(fn () => E::respond($learner, $learner->auth_version, $p->fresh(), $stale));
         $this->assertSame($before, $s->fresh()->getAttributes());
         $this->assertNull(SignedReviews::cycle($a)['next_due']);
     }
 
-    public function test_three_signatures_need_independent_check_before_any_review_cycle_change(): void
+    public function test_third_signature_completes_review_and_updates_cycle_without_independent_check(): void
     {
         $f = $this->fixture();
         extract($f);
@@ -390,20 +393,27 @@ class ElectronicReviewTest extends TestCase
         $this->actingAs($learner)->get(route('experience.home'))->assertOk()
             ->assertSee('Read and sign your review')->assertSee($url, false);
         $this->actingAs($employer)->get(route('employer-actions.index'))->assertOk()
+            ->assertSee('Read and sign the review')->assertSee($url, false)->assertSee('No other requests');
+        $this->actingAs($mentor)->get(route('home.index'))->assertOk()
             ->assertSee('Read and sign the review')->assertSee($url, false);
-        foreach ([$learner, $employer, $mentor] as $participant) {
+        foreach ([$learner, $employer] as $participant) {
             E::respond($participant, $participant->auth_version, $p->fresh(), $this->data($f, $participant));
         }
-        $this->actingAs($learner)->get(route('experience.home'))->assertOk()->assertDontSee($url, false);
-        $this->assertSame('All signed', $p->fresh()->state);
+        $this->assertSame('Released', $p->fresh()->state);
         $this->assertNull(SignedReviews::cycle($a)['next_due']);
+        $result = E::respond($mentor, $mentor->auth_version, $p->fresh(), $this->data($f, $mentor));
+        $this->assertSame('completed', $result['outcome']);
+        $this->actingAs($learner)->get(route('experience.home'))->assertOk()->assertDontSee($url, false);
+        $this->assertSame('Checked', $p->fresh()->state);
         $record = $this->confirm($f);
         $this->assertTrue(E::completedIntact($p->fresh()));
         $this->assertTrue(SignedReviews::intact($record));
         $this->assertSame(today()->subDays(10)->addDays(70)->toDateString(), SignedReviews::cycle($a)['next_due']);
+        $this->assertSame(SignedReviews::cycle($a)['next_due'], $result['next_due']);
         $this->assertSame($before, $review->fresh()->getAttributes());
         $this->assertTrue(PrivateEvidence::matchesHash($record->file));
         $this->assertSame('electronic', $record->snapshot['origin']);
+        $this->assertSame('third_signature', $record->snapshot['completion_basis']);
         $this->actingAs($learner)->get('/review-signing/'.$p->id.'/record.pdf')->assertOk()->assertDownload();
         $this->actingAs($employer)->get('/review-signing/'.$p->id.'/record.pdf')->assertOk();
         if ($dir = getenv('GTA_QA_EXPORT_DIR')) {
@@ -411,19 +421,14 @@ class ElectronicReviewTest extends TestCase
         }
     }
 
-    public function test_preparer_cannot_confirm_and_missing_checkbox_or_replay_is_refused(): void
+    public function test_independent_confirm_route_is_removed_and_repeat_submission_is_harmless(): void
     {
         $f = $this->fixture();
         extract($f);
         $this->allSigned($f);
-        $this->actingAs($checker)->post('/review-signing/'.$p->id.'/confirm', ['version' => $p->fresh()->version, 'check_reference' => 'Source'])->assertSessionHasErrors();
-        $p->prepared_by = $admin->id;
-        $p->save();
-        $this->invalid(fn () => E::confirm($admin, $admin->auth_version, $p, $p->version, 'Cannot self check'));
-        $p->prepared_by = $tutor->id;
-        $p->save();
-        $this->confirm($f);
-        $this->invalid(fn () => $this->confirm($f));
+        $this->actingAs($checker)->post('/review-signing/'.$p->id.'/confirm', ['version' => $p->fresh()->version, 'check_reference' => 'Source'])->assertNotFound();
+        $repeat = E::respond($mentor, $mentor->auth_version, $p->fresh(), $this->data($f, $mentor));
+        $this->assertSame('already_signed', $repeat['outcome']);
         $this->assertDatabaseCount('signed_review_records', 1);
     }
 
@@ -436,7 +441,7 @@ class ElectronicReviewTest extends TestCase
         E::respond($employer, $employer->auth_version, $p->fresh(), $this->data($f, $employer, 'Declined'));
         $this->assertSame('Declined', $p->fresh()->state);
         $this->invalid(fn () => $this->sign($f, $mentor));
-        $this->invalid(fn () => $this->confirm($f));
+        $this->assertDatabaseCount('signed_review_records', 0);
         $this->actingAs($learner)->get('/review-signing/'.$p->id)->assertOk()->assertDontSee('PRIVATE-DECLINE-REASON');
         $this->actingAs($tutor)->get('/review-signing/'.$p->id)->assertOk()->assertSee('PRIVATE-DECLINE-REASON');
         E::withdraw($tutor, $tutor->auth_version, $p->fresh(), $p->fresh()->version, 'Reconcile wording');
@@ -496,10 +501,12 @@ class ElectronicReviewTest extends TestCase
         $this->invalid(fn () => $this->release($f));
         $f = $this->fixture();
         extract($f);
-        $this->allSigned($f);
+        $this->release($f);
+        $this->sign($f, $learner);
+        $this->sign($f, $employer);
         $plan->active = false;
         $plan->save();
-        $this->invalid(fn () => $this->confirm($f));
+        $this->invalid(fn () => $this->sign($f, $mentor));
         $this->assertDatabaseCount('signed_review_records', 0);
     }
 
@@ -581,15 +588,20 @@ class ElectronicReviewTest extends TestCase
         $this->assertSame(0, Signer::where('state', 'Signed')->count());
     }
 
-    public function test_final_audit_failure_leaves_no_checked_row_or_orphan_pdf(): void
+    public function test_final_audit_failure_keeps_signatures_leaves_no_orphan_pdf_and_staff_can_retry(): void
     {
         $f = $this->fixture();
+        AuditFault::install('reject_e_final', 'electronic_review_events', 'Fictional final event failure', 'completed_at_third_signature');
         $this->allSigned($f);
-        AuditFault::install('reject_e_final', 'electronic_review_events', 'Fictional final event failure');
-        $this->actingAs($f['checker'])->post('/review-signing/'.$f['p']->id.'/confirm', ['version' => $f['p']->fresh()->version, 'check_reference' => 'Final checks', 'content_checked' => 1, 'identity_checked' => 1, 'signatures_checked' => 1])->assertStatus(500);
         $this->assertDatabaseCount('signed_review_records', 0);
         $this->assertCount(0, Storage::disk('local')->allFiles('electronic-review-records'));
         $this->assertSame('All signed', $f['p']->fresh()->state);
+        $this->assertSame(3, Signer::where('packet_id', $f['p']->id)->where('state', 'Signed')->count());
+        $this->assertTrue(E::completionRetryAllowed($f['p']->fresh()));
+        DB::statement('DROP TRIGGER reject_e_final');
+        $this->actingAs($f['tutor'])->post(route('electronic-reviews.complete', $f['p']), ['version' => $f['p']->fresh()->version])->assertSessionHasNoErrors();
+        $this->assertSame('Checked', $f['p']->fresh()->state);
+        $this->assertDatabaseCount('signed_review_records', 1);
     }
 
     public function test_signing_rate_limit_is_applied_to_real_route_and_password_is_not_flashed(): void
@@ -699,4 +711,127 @@ class ElectronicReviewTest extends TestCase
             $this->assertArrayNotHasKey($key,$d);
         }$this->actingAs($tutor)->get('/apprentices/'.$a->id.'/reviews/new')->assertOk()->assertSee('name="fields[employerRep]" value="'.e($employer->name).'"',false)->assertSee($mentor->name);
     }
+
+    public function test_any_signing_order_stays_open_at_two_and_completes_at_three_with_seventy_day_reference(): void
+    {
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-19 10:00:00'));
+        $f = $this->fixture();
+        $this->assertSame('2026-12-09', $f['review']->fields['reviewDate']);
+        $this->release($f);
+        $url = route('electronic-reviews.show', $f['p']);
+        $this->actingAs($f['mentor'])->post(route('electronic-reviews.respond', $f['p']), $this->data($f, $f['mentor']))
+            ->assertRedirect($url)->assertSessionHasNoErrors()->assertSessionHas('status', fn ($s) => str_contains($s, 'Still waiting for: Apprentice') && str_contains($s, 'Employer representative'));
+        $this->actingAs($f['employer'])->post(route('electronic-reviews.respond', $f['p']), $this->data($f, $f['employer']))->assertSessionHasNoErrors();
+        $this->assertSame('Released', $f['p']->fresh()->state);
+        $this->assertDatabaseCount('signed_review_records', 0);
+        $this->assertNull(SignedReviews::cycle($f['a'])['next_due']);
+
+        $last = $this->data($f, $f['learner']);
+        $this->actingAs($f['learner'])->post(route('electronic-reviews.respond', $f['p']), $last)
+            ->assertSessionHasNoErrors()->assertSessionHas('status', fn ($s) => str_contains($s, 'the review is complete') && str_contains($s, '17 February 2027'));
+        $this->assertSame('Checked', $f['p']->fresh()->state);
+        $this->assertSame('2027-02-17', SignedReviews::cycle($f['a'])['next_due']);
+        $page = $this->get($url)->assertOk()->assertSee('Review complete')->assertSee('Download signed review PDF')->assertDontSee('This record changed');
+
+        // Refresh and resubmit the last signature: one completion, one date, no duplicate signature or error.
+        $this->post(route('electronic-reviews.respond', $f['p']), $last)->assertSessionHasNoErrors();
+        $this->get($url)->assertOk()->assertDontSee('This record changed');
+        $this->assertDatabaseCount('signed_review_records', 1);
+        $this->assertSame(3, Signer::where('packet_id', $f['p']->id)->where('state', 'Signed')->count());
+        $this->assertSame(1, DB::table('electronic_review_events')->where('packet_id', $f['p']->id)->where('event', 'completed_at_third_signature')->count());
+        $this->assertSame(3, DB::table('electronic_review_events')->where('packet_id', $f['p']->id)->where('event', 'participant_signed')->count());
+        $this->assertSame('2027-02-17', SignedReviews::cycle($f['a'])['next_due']);
+        $this->assertNull(E::nextSignature($f['learner']));
+        $this->assertNull(E::nextSignature($f['mentor']));
+        $this->travelBack();
+    }
+
+    public function test_completed_pdf_shows_completion_basis_signers_and_excludes_private_notes(): void
+    {
+        $f = $this->fixture(false, withTargets: true);
+        $f['p'] = E::prepare($f['tutor'], $f['tutor']->auth_version, $f['review'], ['version' => $f['review']->version, 'authority_id' => $f['authority']->id, 'expires_on' => today()->addDays(20)->toDateString(), 'action_ids' => [$f['target']->id]]);
+        $this->allSigned($f);
+        $p = $f['p']->fresh();
+        $this->assertSame('Checked', $p->state);
+        $html = view('pdf.electronic-review', ['packet' => $p, 'document' => $p->snapshot['document'], 'signers' => Signer::where('packet_id', $p->id)->orderBy('role')->get(), 'checkedName' => 'Completed automatically when the third signature was recorded', 'checkedAt' => $p->checked_at->toIso8601String(), 'completionBasis' => 'third_signature', 'nextDue' => '1 January 2027', 'logo' => ''])->render();
+        $this->assertStringContainsString('<h2>Completion</h2>', $html);
+        $this->assertStringNotContainsString('Independent check', $html);
+        foreach (['mentor', 'employer', 'learner'] as $role) {
+            $this->assertStringContainsString(e($f[$role]->name), $html);
+        }
+        foreach (['PRIVATE-SUPPORT-NEVER-SHARE', 'PRIVATE-INCIDENT-REFERENCE', 'PRIVATE-REFLECTION-EVIDENCE', 'PRIVATE-AUTHORITY-REFERENCE', 'Unshared fictional action'] as $private) {
+            $this->assertStringNotContainsString($private, $html);
+        }
+        $record = $this->confirm($f);
+        $this->assertTrue(PrivateEvidence::matchesHash($record->file));
+    }
+
+    public function test_stale_copy_and_revoked_authority_block_completion_separately(): void
+    {
+        $f = $this->fixture();
+        $this->release($f);
+        $this->sign($f, $f['learner']);
+        $this->sign($f, $f['employer']);
+        $stale = $this->data($f, $f['mentor']);
+        $stale['document_hash'] = str_repeat('a', 64);
+        $this->actingAs($f['mentor'])->post(route('electronic-reviews.respond', $f['p']), $stale)->assertSessionHasErrors();
+        $this->assertSame('Released', $f['p']->fresh()->state);
+        $this->assertDatabaseCount('signed_review_records', 0);
+
+        $g = $this->fixture();
+        $this->release($g);
+        $this->sign($g, $g['learner']);
+        $this->sign($g, $g['employer']);
+        E::revokeAuthority($g['admin'], $g['admin']->auth_version, $g['authority'], $g['authority']->fresh()->version, 'Fictional authority revoked');
+        $this->actingAs($g['mentor'])->post(route('electronic-reviews.respond', $g['p']), $this->data($g, $g['mentor']))->assertSessionHasErrors();
+        $this->assertSame('Released', $g['p']->fresh()->state);
+        $this->assertDatabaseCount('signed_review_records', 0);
+        $this->actingAs($g['tutor'])->get(route('electronic-reviews.show', $g['p']))->assertOk()->assertSee('GTA needs to check this record');
+    }
+
+    public function test_quality_sample_is_recorded_separately_and_leaves_completion_and_dates_intact(): void
+    {
+        $sampled = $this->fixture();
+        $this->allSigned($sampled);
+        $plain = $this->fixture();
+        $this->allSigned($plain);
+        $dueBefore = [SignedReviews::cycle($sampled['a'])['next_due'], SignedReviews::cycle($plain['a'])['next_due']];
+        $packetBefore = $sampled['p']->fresh()->getAttributes();
+        $url = route('electronic-reviews.show', $sampled['p']);
+        $this->actingAs($sampled['tutor'])->post(route('electronic-reviews.sample', $sampled['p']), ['version' => $sampled['p']->fresh()->version, 'finding' => 'No issues', 'notes' => 'Tutor cannot sample'])->assertForbidden();
+        $this->actingAs($sampled['checker'])->get($url)->assertOk()->assertSee('Quality sample');
+        $this->post(route('electronic-reviews.sample', $sampled['p']), [
+            'version' => $sampled['p']->fresh()->version, 'finding' => 'Follow-up needed', 'notes' => 'Fictional sample notes',
+            'follow_up' => 'Check action wording', 'follow_up_owner_id' => $sampled['tutor']->id, 'follow_up_due' => today()->addDays(7)->toDateString(),
+        ])->assertSessionHasNoErrors();
+        $this->assertDatabaseCount('review_quality_samples', 1);
+        $this->assertSame($packetBefore, $sampled['p']->fresh()->getAttributes());
+        foreach ([$sampled, $plain] as $f) {
+            $this->assertSame('Checked', $f['p']->fresh()->state);
+            $this->assertTrue(E::completedIntact($f['p']->fresh()));
+            $this->assertTrue(SignedReviews::intact($this->confirm($f)));
+        }
+        $this->assertSame($dueBefore, [SignedReviews::cycle($sampled['a'])['next_due'], SignedReviews::cycle($plain['a'])['next_due']]);
+        $this->get($url)->assertOk()->assertSee('Fictional sample notes')->assertSee('Follow-up needed');
+        $this->get(route('electronic-reviews.index', ['filter' => 'sampled']))->assertOk()->assertSee($url, false)
+            ->assertDontSee(route('electronic-reviews.show', $plain['p']), false);
+    }
+
+    public function test_reconcile_command_previews_legacy_fully_signed_reviews_and_applies_only_named_packets(): void
+    {
+        $f = $this->fixture();
+        AuditFault::install('reject_e_legacy', 'electronic_review_events', 'Fictional legacy hold', 'completed_at_third_signature');
+        $this->allSigned($f);
+        DB::statement('DROP TRIGGER reject_e_legacy');
+        $this->assertSame('All signed', $f['p']->fresh()->state);
+        $this->artisan('gta:reviews-reconcile-signed')->expectsOutputToContain('"affected": 1')->expectsOutputToContain('"ready": 1')->assertSuccessful();
+        $this->assertSame('All signed', $f['p']->fresh()->state);
+        $this->artisan('gta:reviews-reconcile-signed', ['--apply' => true, '--actor' => $f['checker']->email])->assertFailed();
+        $this->artisan('gta:reviews-reconcile-signed', ['--apply' => true, '--actor' => $f['tutor']->email, '--packet' => [$f['p']->id]])->assertFailed();
+        $this->assertSame('All signed', $f['p']->fresh()->state);
+        $this->artisan('gta:reviews-reconcile-signed', ['--apply' => true, '--actor' => $f['checker']->email, '--packet' => [$f['p']->id]])->expectsOutputToContain('"outcome": "completed"')->assertSuccessful();
+        $this->assertSame('Checked', $f['p']->fresh()->state);
+        $this->assertSame('legacy_reconciliation', $this->confirm($f)->snapshot['completion_trigger']);
+    }
 }
+

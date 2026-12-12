@@ -59,7 +59,7 @@ $ctx = $snapshot['employer_context'] ?? \App\Support\ReviewProgress121::employer
     <p><a href="{{ route('employer-actions.staff', ['apprentice' => $apprentice, 'source' => 'review:'.$review->id]) }}#publish-employer-request">Request employer feedback</a></p>
 @endif
 <details><summary>Correct this frozen source</summary><form method="post" action="{{route('reviews.reopen',[$apprentice,$review])}}">@csrf<input type="hidden" name="version" value="{{$review->version}}">@if($hasSignedSource)<p>Withdraw current signed-copy evidence before reopening. The retained evidence and history remain.</p>@endif<label>Reason<textarea name="reason" required></textarea></label><button @disabled($hasSignedSource)>Reopen as draft</button></form></details></section>@endif
-<details><summary>How signing works</summary><p>Ready for signatures freezes the checked source. An independent staff check follows participant signing.</p></details>
+<details><summary>How signing works</summary><p>Ready for signatures freezes the checked source. The review completes automatically when the third participant signs.</p></details>
 <script src="{{asset('assets/simple-review83.js')}}" defer></script>
 </div>
 @endsection
