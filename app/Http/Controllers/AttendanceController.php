@@ -288,6 +288,7 @@ class AttendanceController extends Controller
             'plannedLessonPlan' => $session->planned_lesson_plan ?? $sowResolution['lesson_plan'],
             'sowSuggested' => $sowSuggested,
             'sowDefault' => $sowDefault,
+            'plannedSowWeek' => $plannedWeek ? \App\Support\SchemeOfWork120::findWeek($sowCatalogue, (string) $plannedWeek) : null,
             'usePlannedOtjByDefault' => isset($sowDefault['planned_otj_minutes'])
                 && (! $session->planned_subjects || (count($session->planned_subjects) === 1 && $plannedWeek))
                 && ! collect($session->history ?? [])->contains(fn ($event) => filled($event['other_subject'] ?? null)),

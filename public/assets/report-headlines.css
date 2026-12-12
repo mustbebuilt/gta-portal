@@ -51,6 +51,9 @@
     border-radius: inherit;
 }
 .report-headline .report-headline-table { min-width: 0; table-layout: fixed; }
+/* WS-07: one compact bar per headline card; the exact figures stay in text next to it. */
+.report-card .report-card-bar { margin: .55rem 0 .3rem; }
+.report-card .report-card-visual-text { margin: 0 0 .35rem; font-size: .9rem; }
 .report-headline-table caption { text-align: left; font-weight: 650; }
 .report-headline-table td { padding-inline: .5rem; }
 .report-headline-table th:first-child { width: 47%; }

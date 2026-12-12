@@ -179,10 +179,15 @@ return $this->page($r, $draft, 4, ['batch' => $batch, 'batch_calculation' => Rpl
         $status = $next === 1 && $step === 1 ? 'Draft saved. Review any possible existing record before continuing.' : 'Draft saved.';
         if ($step === 4) {
             $status = 'Prior learning saved to this draft.';
-            $calculation = Setup::review($d)['calculation'];
+            $stepReview = Setup::review($d);
+            $calculation = $stepReview['calculation'];
             if ($calculation) {
                 $label = $calculation['unresolved'] ? 'Provisional OTJ' : 'Planned OTJ';
                 $status .= ' '.$label.' '.number_format($calculation['revised_hours'], 2).' hours.';
+            }
+            $stillNeeded = collect($stepReview['issues'])->where('step', 4)->pluck('message')->first();
+            if ($stillNeeded) {
+                $status .= ' Still needed to finish this step: '.$stillNeeded;
             }
         }
 
@@ -238,19 +243,15 @@ return $this->page($r, $draft, 4, ['batch' => $batch, 'batch_calculation' => Rpl
         }
 
         $assessment = $values['data']['assessment_ref'] ?? null;
-        $saved = $draft->payload['rpl'] ?? [];
-        $hashInputs = [$template->source_hash, 'applies', $assessment, $adjustments];
-        if ($zeroReason !== null) {
-            $hashInputs[] = $zeroReason;
-        }
-        $sameConfirmation = !empty($saved['remaining_confirmed'])
-            && ($saved['confirmation_hash'] ?? null) === Rpl68::hash($hashInputs);
+        // WS-04: one normal save. Any complete, valid decision is confirmed whichever button is used;
+        // an incomplete decision still saves as a draft and Step 4 lists what is missing.
+        $complete = filled($assessment) && ($adjustments !== [] || $zeroReason !== null);
 
         return [
             'mode' => 'applies',
             'assessment_ref' => $assessment,
             'adjustments' => $adjustments,
-            'remaining_confirmed' => $continuing || $sameConfirmation,
+            'remaining_confirmed' => $complete,
             ...($zeroReason !== null ? ['zero_reduction_reason' => $zeroReason] : []),
         ];
     }

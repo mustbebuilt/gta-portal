@@ -59,7 +59,7 @@
 @include('setup68.employer-link-step')
 @endif
 @if($step !== 4 || $review['template'])
-<div class="actions"><button class="primary" type="submit" name="next" value="{{$step+1}}">Save and continue →</button><button type="submit" name="next" value="{{$step}}">{{ $step === 4 ? 'Save and check hours' : 'Save draft' }}</button></div>
+<div class="actions"><button class="primary" type="submit" name="next" value="{{$step+1}}">Save and continue →</button><button type="submit" name="next" value="{{$step}}">{{ $step === 4 ? 'Save and stay on this step' : 'Save draft' }}</button></div>
 @endif
 </section></form>
 @endif

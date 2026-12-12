@@ -20,7 +20,11 @@
             <article class="report-card">
                 <h3><a href="{{ $headline['href'] }}">{{ $headline['name'] }}</a></h3>
                 <strong>{{ $headline['value'] === null ? 'Unknown' : ($headline['percentage'] ? number_format($headline['value'], 1).'%' : $headline['value']) }}</strong>
-                <span class="report-rag report-rag-{{ $headline['status'] }}" title="{{ $headline['rule'] }}">{{ $headline['label'] }}</span>
+                <span class="report-rag report-rag-{{ $headline['status'] }}">{{ $headline['label'] }}</span>
+                @if(!empty($headline['visual']))
+                    <span class="report-bar-track report-card-bar" aria-hidden="true"><span style="--bar: {{ max(0, min(100, $headline['visual']['percent'])) }}%"></span></span>
+                    <p class="report-card-visual-text">{{ $headline['visual']['text'] }}</p>
+                @endif
                 <p>{{ $headline['detail'] }}</p>
             </article>
         @endforeach
