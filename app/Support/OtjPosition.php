@@ -15,10 +15,23 @@ class OtjPosition
     {
         $parts = [];
         $details = is_array($trainingRecord?->details) ? $trainingRecord->details : [];
-        if (! empty($details['scheme_of_work']['subject'])) {
-            $parts[] = trim((string) $details['scheme_of_work']['subject']);
+        $items = is_array($details['items'] ?? null) ? $details['items'] : [];
+        $sowSubject = trim((string) ($details['scheme_of_work']['subject'] ?? ''));
+        $sowWeekId = (string) ($details['scheme_of_work']['week_id'] ?? '');
+        // WS-01: the selected scheme-of-work week is usually also saved as a delivered vocational
+        // item ("Block 1 · Week 1 · FS01 — …"). Show that subject once, using the fuller item label.
+        $weekAlsoDelivered = $sowSubject !== '' && collect($items)->contains(function ($item) use ($sowSubject, $sowWeekId): bool {
+            if ($sowWeekId !== '' && (string) ($item['subjectId'] ?? '') === $sowWeekId) {
+                return true;
+            }
+            $label = trim((string) ($item['label'] ?? $item['topic'] ?? $item['title'] ?? ''));
+
+            return $label === $sowSubject || preg_match('/·\s*'.preg_quote($sowSubject, '/').'(\s*—|\s*$)/u', $label) === 1;
+        });
+        if ($sowSubject !== '' && ! $weekAlsoDelivered) {
+            $parts[] = $sowSubject;
         }
-        foreach ($details['items'] ?? [] as $item) {
+        foreach ($items as $item) {
             $label = trim((string) ($item['label'] ?? $item['topic'] ?? $item['title'] ?? ''));
             if ($label !== '' && ! in_array($label, $parts, true)) {
                 $parts[] = $label;

@@ -152,7 +152,10 @@ class Patch05FoundationSkillsOtjAndNavTest extends TestCase
         $labels = array_column($ttGroup['links'], 'label');
         $this->assertContains('Tutor groups', $labels);
         $this->assertContains('Timetable', $labels);
-        $this->assertContains('Weekly registers', $labels);
+        // WS-06: the duplicate "Weekly registers" shortcut is removed; the main register entry remains.
+        $this->assertNotContains('Weekly registers', $labels);
+        $this->assertContains('Register changes', $labels);
+        $this->assertContains(route('attendance.index'), array_column($nav['primary'], 'href'));
 
         $this->actingAs($admin)->get(route('apprentices.show', $apprentice))
             ->assertOk()

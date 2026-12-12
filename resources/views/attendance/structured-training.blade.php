@@ -45,6 +45,14 @@
                 @endforeach
                 <option value="outside" @selected($selectedSowWeek === 'outside')>Outside the scheme of work (record reason below)</option>
             </select>
+            @if(!empty($plannedSowWeek))
+                <p class="muted" data-planned-week>
+                    Planned: <strong>{{ $plannedSowWeek['label'] }}</strong>
+                    @if(!empty($savedSow['week_id']) && $savedSow['week_id'] !== $plannedSowWeek['id'])
+                        · Actual delivery recorded differs from the plan.
+                    @endif
+                </p>
+            @endif
             <div class="form-grid" style="margin-top:10px">
                 <div>
                     <label for="sow-outcome">Planned week delivery</label>

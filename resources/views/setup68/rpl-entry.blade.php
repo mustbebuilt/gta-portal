@@ -31,7 +31,7 @@
                 @elseif(!filled($p['programme']['start_date'] ?? null))
                     <p class="muted">Enter the first day in learning in Step 3 to calculate planned end dates.</p>
                 @endif
-                <p data-rpl-unsaved role="status" hidden>Changes on this screen have not been saved. Select Save and check hours to update the figures.</p>
+                <p data-rpl-unsaved role="status" hidden>Changes on this screen have not been saved. Select a save button to update the hours and dates.</p>
             @else
                 <p><strong>{{ number_format($calculation['original_hours'], 2) }} starting OTJ hours</strong> · Choose the prior learning outcome below.</p>
             @endif

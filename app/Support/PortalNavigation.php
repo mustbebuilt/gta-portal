@@ -55,7 +55,7 @@ class PortalNavigation
         }
         if(CentrePlanning::staff($u)){$links[]=$item('Timetable','centre-planning.index',[],['centre-planning.*','annual.*','occurrence-register.*','work-moves.*','optimiser.*','timetable-duties.*','timetable-governance.*']);}
         if(in_array($u->role,['admin','ceo','tutor'],true)) {
-            $links[]=$item('Weekly registers','attendance.index',[],['attendance.*']);
+            // The main Registers entry already opens attendance.index; keep only register changes here.
             $links[]=$item('Register changes','session-operations.index',[],['session-operations.*','session-changes.*','register-actions.*']);
         }
         if(\App\Support\ApprenticeRecordChecks::allowed($u)){$links[]=$item('Record checks','record-checks.index',[],['record-checks.*']);}

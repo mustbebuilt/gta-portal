@@ -471,7 +471,7 @@ class GuidedSetup68
         }
         if (! ($r['remaining_confirmed'] ?? false) || ($t && ($r['confirmation_hash'] ?? null) !== Rpl68::hash($expectedRplHashInputs))) {
             if (in_array($r['mode'] ?? null, ['none', 'applies'], true)) {
-                $add(4, 'Review the saved prior learning and select Save and continue.', 'rpl-mode');
+                $add(4, 'Save the prior learning decision in Step 4 to confirm it.', 'rpl-mode');
             }
         }
         if ($calc && $calc['unresolved']) {

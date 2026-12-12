@@ -34,16 +34,31 @@ final class ReportHeadlines
         $items = [
             self::item('Attendance', $attendance['percent'] ?? null, $attendanceUrl,
                 $attendance === null ? 'Apprentice lists on saved registers need checking'
-                    : $attendance['attended'].' of '.$attendance['expected'].' expected sessions · '.$from.' to '.$to,
-                'attendance', $attendance['expected'] ?? null),
+                    : $attendance['attended'].' of '.$attendance['expected'].' expected sessions · '.$from.' to '.$to
+                        .(($attendance['percent'] ?? null) === null && ($attendance['unmarked'] ?? 0) > 0
+                            ? ' · '.$attendance['unmarked'].' '.($attendance['unmarked'] === 1 ? 'session' : 'sessions').' not yet marked, so no percentage yet'
+                            : ''),
+                'attendance', $attendance['expected'] ?? null,
+                ($attendance['percent'] ?? null) !== null
+                    ? ['percent' => (float) $attendance['percent'], 'text' => $attendance['attended'].' of '.$attendance['expected'].' expected sessions attended']
+                    : null),
             self::item('Awaiting marking', $waiting->count(), $operationsUrl.'#report-marking',
                 'Current submitted tasks', null),
         ];
         if ($user->role !== 'apprentice') {
             $items[] = self::item('Apprentices in scope', count($ids), $operationsUrl, 'All authorised records, including historic records', null);
             $hasMissingDates = $waiting->contains(fn ($task) => !$task->submitted_at || $task->submitted_at->gt(now()));
-            $items[] = self::item('Overdue marking', $hasMissingDates || !$ids ? null : $waiting->filter->markingOverdue()->count(),
-                $operationsUrl.'#report-marking', $hasMissingDates ? 'Check submission dates' : 'More than seven calendar days', 'exceptions');
+            $overdueMarking = $hasMissingDates || !$ids ? null : $waiting->filter->markingOverdue()->count();
+            $awaitingCount = $waiting->count();
+            // WS-07: overdue is a subset of all work awaiting marking in the same scope, so show its share.
+            $markingVisual = $overdueMarking !== null && $awaitingCount > 0
+                ? ['percent' => round($overdueMarking / $awaitingCount * 100, 1),
+                    'text' => $overdueMarking.' of '.$awaitingCount.' awaiting marking '.($overdueMarking === 1 ? 'is' : 'are').' overdue ('.number_format($overdueMarking / $awaitingCount * 100, 0).'%)']
+                : null;
+            $items[] = self::item('Overdue marking', $overdueMarking,
+                $operationsUrl.'#report-marking', $hasMissingDates ? 'Check submission dates'
+                    : ($awaitingCount === 0 ? 'More than seven calendar days · nothing is awaiting marking' : 'More than seven calendar days'),
+                'exceptions', null, $markingVisual);
             $actions = SmartAction::whereIn('apprentice_id', $ids)->with('task')->get();
             $items[] = self::item('Overdue actions', $ids ? $actions->filter->overdue()->count() : null, $operationsUrl.'#report-actions',
                 'Open actions past a recorded deadline', 'exceptions');
@@ -63,11 +78,12 @@ final class ReportHeadlines
         return $items;
     }
 
-    private static function item(string $label, ?float $value, string $url, string $detail, ?string $measure, ?int $denominator = null): array
+    private static function item(string $label, ?float $value, string $url, string $detail, ?string $measure, ?int $denominator = null, ?array $visual = null): array
     {
         return [
             'name' => $label, 'value' => $value, 'href' => $url, 'detail' => $detail,
             'percentage' => $measure === 'attendance',
+            'visual' => $visual,
             ...ReportThresholds::internal($value, $measure, $denominator),
         ];
     }
