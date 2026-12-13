@@ -10,7 +10,7 @@
 @include('setup68.home-actions')
 
 <p class="muted">{{ $metrics['apprentices'] }} apprentices in this view</p>
-@php($taskChart=\App\Support\PortalVisuals::tasks($tasks))
+@php($taskChart=$taskChart??\App\Support\PortalVisuals::tasks($tasks))
 @include('dashboard.priorities')
 <details class="panel" data-print-expand><summary>Qualification targets and other follow-up</summary><p>{{ $metrics['qualifications_overdue'] }} qualification targets overdue · {{ $metrics['qualification_date_checks'] }} qualification date checks.</p>
 @include('dashboard.register-followup')

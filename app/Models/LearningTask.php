@@ -27,6 +27,7 @@ class LearningTask extends Model
                 $tpl = $task->template;
                 if (is_array($tpl)) {
                     $task->attributes['template_kind'] = isset($tpl['kind']) ? substr((string) $tpl['kind'], 0, 32) : null;
+                    $task->attributes['template_catalogue_id'] = isset($tpl['catalogueId']) ? substr((string) $tpl['catalogueId'], 0, 32) : null;
                     $task->attributes['template_sha256'] = isset($tpl['sha256']) ? substr((string) $tpl['sha256'], 0, 64) : null;
                 }
             }

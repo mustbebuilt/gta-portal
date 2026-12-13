@@ -30,17 +30,69 @@ class ReviewReminders
         $paused=!$statusCheck && $status!=='Active';
         $due=!$statusCheck && !$paused && $cycle['next_due'] && $cycle['next_due']<=today()->toDateString();
         $items=[];$ownerChecks=0;
-        if($due){
-            $record=SignedReviewRecord::findOrFail($cycle['latest_record_id']);
-            foreach(['tutor','mentor'] as $role){
-                $owner=$a->{$role.'_id'} ? User::whereKey($a->{$role.'_id'})->when($lock,fn($q)=>$q->lockForUpdate())->first() : null;
-                if(!$owner || !$owner->active || ($role==='mentor' ? !StaffDuties::has($owner,'mentor') : $owner->role!=='tutor')){$ownerChecks++;continue;}
-                $source=['outcome_id'=>$outcome->id,'status_binding'=>ReviewedImports::hash(collect($outcome->context)->only('status','sourceRef','endDate')->all()),'apprentice_id'=>$a->id,'record_id'=>$record->id,'record_version'=>$record->version,'snapshot_hash'=>$record->snapshot_hash,'checked_at'=>$record->checked_at->toIso8601String(),'meeting_date'=>$cycle['last_meeting'],'due_date'=>$cycle['next_due'],'recipient_id'=>$owner->id,'recipient_role'=>$role];
-                if($role==='mentor' && ($binding=StaffDuties::binding($owner,'mentor'))!==null){$source['duty_binding']=$binding;}
-                $key=ReviewedImports::hash($source);
-                $reminder=ReviewReminder::where('source_key',$key)->first();
-                $intact=!$reminder || (ReviewedImports::hash($reminder->source)===$key && $reminder->apprentice_id===$a->id && $reminder->signed_review_record_id===$record->id && $reminder->recipient_id===$owner->id);
-                $items[]=['owner'=>$owner,'source'=>$source,'key'=>$key,'reminder'=>$reminder,'intact'=>$intact];
+        if ($due) {
+            $batched = ! $lock && ReportRead85::ids() !== null && in_array($a->id, ReportRead85::ids(), true);
+            $record = $batched
+                ? ReportRead85::rows(SignedReviewRecord::class, $a->id, fn () => SignedReviewRecord::where('apprentice_id', $a->id)->get())->firstWhere('id', $cycle['latest_record_id'])
+                : null;
+            $record ??= SignedReviewRecord::findOrFail($cycle['latest_record_id']);
+            if ($batched) {
+                $owners = ReportRead85::remember('review-reminders:owners', function () {
+                    $ownerIds = Apprentice::whereIn('id', ReportRead85::ids())
+                        ->get(['tutor_id', 'mentor_id'])
+                        ->flatMap(fn (Apprentice $person) => [$person->tutor_id, $person->mentor_id])
+                        ->filter()->unique()->values();
+
+                    return $ownerIds->isEmpty() ? collect() : User::whereIn('id', $ownerIds)->get()->keyBy('id');
+                });
+                $duties = ReportRead85::remember('review-reminders:duties', function () use ($owners) {
+                    $ownerIds = $owners->keys()->all();
+
+                    return $ownerIds === [] ? collect() : \App\Models\StaffDuty::whereIn('user_id', $ownerIds)->get()->keyBy('user_id');
+                });
+            }
+            foreach (['tutor', 'mentor'] as $role) {
+                $ownerId = $a->{$role.'_id'};
+                if ($batched) {
+                    $owner = $ownerId ? $owners->get($ownerId) : null;
+                    $hasDuty = false;
+                    $binding = null;
+                    if ($owner && $owner->active && in_array($owner->role, DirectoryCatalog::STAFF_ROLES, true)) {
+                        if ($role === 'mentor') {
+                            $dutyRow = $duties->get($owner->id);
+                            $hasDuty = StaffDuties::primary($owner, 'mentor') || (bool) ($dutyRow?->mentor);
+                            if ($dutyRow) {
+                                $binding = ReviewedImports::hash([
+                                    'id' => $owner->id, 'role' => $owner->role, 'auth_version' => $owner->auth_version,
+                                    'version' => $dutyRow->version, 'duty' => 'mentor', 'enabled' => $hasDuty,
+                                ]);
+                            }
+                        } else {
+                            $hasDuty = $owner->role === 'tutor';
+                        }
+                    }
+                    if (! $hasDuty) {
+                        $ownerChecks++;
+                        continue;
+                    }
+                } else {
+                    $owner = $ownerId ? User::whereKey($ownerId)->when($lock, fn ($q) => $q->lockForUpdate())->first() : null;
+                    if (! $owner || ! $owner->active || ($role === 'mentor' ? ! StaffDuties::has($owner, 'mentor') : $owner->role !== 'tutor')) {
+                        $ownerChecks++;
+                        continue;
+                    }
+                    $binding = $role === 'mentor' ? StaffDuties::binding($owner, 'mentor') : null;
+                }
+                $source = ['outcome_id' => $outcome->id, 'status_binding' => ReviewedImports::hash(collect($outcome->context)->only('status', 'sourceRef', 'endDate')->all()), 'apprentice_id' => $a->id, 'record_id' => $record->id, 'record_version' => $record->version, 'snapshot_hash' => $record->snapshot_hash, 'checked_at' => $record->checked_at->toIso8601String(), 'meeting_date' => $cycle['last_meeting'], 'due_date' => $cycle['next_due'], 'recipient_id' => $owner->id, 'recipient_role' => $role];
+                if ($role === 'mentor' && $binding !== null) {
+                    $source['duty_binding'] = $binding;
+                }
+                $key = ReviewedImports::hash($source);
+                $reminder = $batched
+                    ? ReportRead85::rows(ReviewReminder::class, $a->id, fn () => ReviewReminder::where('apprentice_id', $a->id)->get())->firstWhere('source_key', $key)
+                    : ReviewReminder::where('source_key', $key)->first();
+                $intact = ! $reminder || (ReviewedImports::hash($reminder->source) === $key && $reminder->apprentice_id === $a->id && $reminder->signed_review_record_id === $record->id && $reminder->recipient_id === $owner->id);
+                $items[] = ['owner' => $owner, 'source' => $source, 'key' => $key, 'reminder' => $reminder, 'intact' => $intact];
             }
         }
         return ['programme_status'=>$status,'programme_check'=>$statusCheck,'paused'=>$paused,'cycle'=>$cycle,'due'=>(bool)$due,'owner_checks'=>$ownerChecks,'items'=>$items];

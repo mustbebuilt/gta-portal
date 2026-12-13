@@ -44,8 +44,8 @@ return ['open' => true, 'label' => 'Previous training-block tasks approved'];
             $control = $controls->get($task->apprentice_id);
             return $control?->enabled && $task->block > 1 && $task->block <= 10 && !isset(($control->exceptions ?? [])[(string)$task->block]);
         })->pluck('apprentice_id')->unique();
-        $prior = $required->isEmpty() ? collect() : LearningTask::whereIn('apprentice_id', $required)->get(['id','apprentice_id','block','reference','status','template->catalogueId as source_catalogue','template->kind as source_kind'])->map(function ($row) {
-            return ['apprentice_id'=>$row->apprentice_id,'block'=>$row->block,'reference'=>$row->reference,'status'=>$row->status,'catalogue'=>$row->source_catalogue===null?'autocare':(string)$row->source_catalogue,'kind'=>$row->source_kind];
+        $prior = $required->isEmpty() ? collect() : DB::table('learning_tasks')->whereIn('apprentice_id', $required)->get(['id','apprentice_id','block','reference','status','template_catalogue_id','template_kind'])->map(function ($row) {
+            return ['apprentice_id'=>(int)$row->apprentice_id,'block'=>(int)$row->block,'reference'=>$row->reference,'status'=>$row->status,'catalogue'=>$row->template_catalogue_id===null?'autocare':(string)$row->template_catalogue_id,'kind'=>$row->template_kind];
         })->groupBy(fn ($row) => $row['apprentice_id'].':'.$row['block']);
         $catalogues = []; $out = []; $memo = [];
         foreach ($tasks as $task) {

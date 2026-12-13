@@ -7,6 +7,12 @@ class PortalVisuals
  {
   $n=['Approved'=>0,'Awaiting marking'=>0,'Referred'=>0,'Draft / other'=>0,'Source needs checking'=>0];
   foreach($tasks as$t){$kind=$t->template['kind']??'source-pending';$key=$kind==='source-pending'?'Source needs checking':(array_key_exists($t->status,$n)?$t->status:'Draft / other');$n[$key]++;}
+  return self::tasksFromCounts($n);
+ }
+ public static function tasksFromCounts(array $counts):array
+ {
+  $n=['Approved'=>0,'Awaiting marking'=>0,'Referred'=>0,'Draft / other'=>0,'Source needs checking'=>0];
+  foreach($n as $label=>$zero){$n[$label]=(int)($counts[$label]??0);}
   return ['key'=>'tasks','title'=>'Allocated training task decisions','type'=>'donut','unit'=>'tasks','note'=>'Current allocated tasks only. Source-pending tasks are separate. This is not overall apprenticeship, block or KSB achievement.','rows'=>self::rows($n)];
  }
  public static function topics(Collection $topics):array
