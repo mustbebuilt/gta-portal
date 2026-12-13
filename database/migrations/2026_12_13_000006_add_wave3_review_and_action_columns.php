@@ -21,13 +21,17 @@ return new class extends Migration
             if (! Schema::hasColumn('smart_actions', 'creation_token')) {
                 $table->string('creation_token', 64)->nullable();
             }
-            $table->unique(['apprentice_id', 'action_number'], 'smart_actions_apprentice_number_unique');
-            $table->unique(['apprentice_id', 'creation_token'], 'smart_actions_apprentice_token_unique');
+            if (! Schema::hasIndex('smart_actions', 'smart_actions_apprentice_number_unique')) {
+                $table->unique(['apprentice_id', 'action_number'], 'smart_actions_apprentice_number_unique');
+            }
+            if (! Schema::hasIndex('smart_actions', 'smart_actions_apprentice_token_unique')) {
+                $table->unique(['apprentice_id', 'creation_token'], 'smart_actions_apprentice_token_unique');
+            }
         });
 
         Schema::table('progress_review_drafts', function (Blueprint $table): void {
             if (! Schema::hasColumn('progress_review_drafts', 'review_appointment_id')) {
-                $table->uuid('review_appointment_id')->nullable()->index();
+                $table->uuid('review_appointment_id')->nullable()->index('prd_review_appt_idx');
             }
         });
 
@@ -58,14 +62,22 @@ return new class extends Migration
 
         Schema::table('progress_review_drafts', function (Blueprint $table): void {
             if (Schema::hasColumn('progress_review_drafts', 'review_appointment_id')) {
-                $table->dropIndex(['review_appointment_id']);
+                if (Schema::hasIndex('progress_review_drafts', 'prd_review_appt_idx')) {
+                    $table->dropIndex('prd_review_appt_idx');
+                } elseif (Schema::hasIndex('progress_review_drafts', 'progress_review_drafts_review_appointment_id_index')) {
+                    $table->dropIndex('progress_review_drafts_review_appointment_id_index');
+                }
                 $table->dropColumn('review_appointment_id');
             }
         });
 
         Schema::table('smart_actions', function (Blueprint $table): void {
-            $table->dropUnique('smart_actions_apprentice_number_unique');
-            $table->dropUnique('smart_actions_apprentice_token_unique');
+            if (Schema::hasIndex('smart_actions', 'smart_actions_apprentice_number_unique')) {
+                $table->dropUnique('smart_actions_apprentice_number_unique');
+            }
+            if (Schema::hasIndex('smart_actions', 'smart_actions_apprentice_token_unique')) {
+                $table->dropUnique('smart_actions_apprentice_token_unique');
+            }
             $drops = array_values(array_filter(
                 ['action_number', 'creation_token'],
                 fn (string $col) => Schema::hasColumn('smart_actions', $col)

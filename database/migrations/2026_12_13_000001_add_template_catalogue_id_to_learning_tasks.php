@@ -13,7 +13,9 @@ return new class extends Migration
             if (! Schema::hasColumn('learning_tasks', 'template_catalogue_id')) {
                 $table->string('template_catalogue_id', 32)->nullable()->after('template_kind');
             }
-            $table->index(['apprentice_id', 'status', 'due_date'], 'learning_tasks_apprentice_status_due_idx');
+            if (! Schema::hasIndex('learning_tasks', 'learning_tasks_apprentice_status_due_idx')) {
+                $table->index(['apprentice_id', 'status', 'due_date'], 'learning_tasks_apprentice_status_due_idx');
+            }
         });
 
         $driver = DB::getDriverName();
@@ -37,7 +39,9 @@ return new class extends Migration
     public function down(): void
     {
         Schema::table('learning_tasks', function (Blueprint $table) {
-            $table->dropIndex('learning_tasks_apprentice_status_due_idx');
+            if (Schema::hasIndex('learning_tasks', 'learning_tasks_apprentice_status_due_idx')) {
+                $table->dropIndex('learning_tasks_apprentice_status_due_idx');
+            }
             if (Schema::hasColumn('learning_tasks', 'template_catalogue_id')) {
                 $table->dropColumn('template_catalogue_id');
             }

@@ -2,6 +2,7 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
@@ -26,15 +27,23 @@ return new class extends Migration
             }
         });
 
-        Schema::create('smart_action_dismissals', function (Blueprint $table): void {
-            $table->id();
-            $table->foreignId('apprentice_id')->constrained('apprentices')->cascadeOnDelete();
-            $table->string('suggestion_key', 64);
-            $table->foreignId('dismissed_by')->constrained('users')->restrictOnDelete();
-            $table->text('reason')->nullable();
-            $table->timestamps();
-            $table->unique(['apprentice_id', 'suggestion_key'], 'smart_action_dismissals_unique');
-        });
+        if (Schema::hasTable('smart_action_dismissals')
+            && ! Schema::hasIndex('smart_action_dismissals', 'smart_action_dismissals_unique')
+            && DB::table('smart_action_dismissals')->count() === 0) {
+            Schema::drop('smart_action_dismissals');
+        }
+
+        if (! Schema::hasTable('smart_action_dismissals')) {
+            Schema::create('smart_action_dismissals', function (Blueprint $table): void {
+                $table->id();
+                $table->foreignId('apprentice_id')->constrained('apprentices', 'id', 'sad_apprentice_fk')->cascadeOnDelete();
+                $table->string('suggestion_key', 64);
+                $table->foreignId('dismissed_by')->constrained('users', 'id', 'sad_dismissed_by_fk')->restrictOnDelete();
+                $table->text('reason')->nullable();
+                $table->timestamps();
+                $table->unique(['apprentice_id', 'suggestion_key'], 'smart_action_dismissals_unique');
+            });
+        }
     }
 
     public function down(): void
