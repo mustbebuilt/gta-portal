@@ -8,6 +8,7 @@ use App\Models\LearningTask;
 use App\Models\ProgrammeOutcome;
 use App\Models\RegisterTrainingRecord;
 use App\Models\ReviewSigningAuthority;
+use App\Models\SmartAction;
 use App\Models\TimetablePlan;
 use App\Models\TimetablePlanEntry;
 use App\Models\TrainingSession;
@@ -461,7 +462,7 @@ final class ReviewProgress121
     /**
      * Unfinished block tasks overdue or due within 10 weeks that do not already have a linked SMART action.
      */
-    public static function suggestedTaskTargets(Collection $tasks, Collection $existingActions, ?string $meetingDate): array
+    public static function suggestedTaskTargets(Collection $tasks, Collection $existingActions, ?string $meetingDate, ?Apprentice $apprentice = null): array
     {
         $cutoff = Carbon::parse(filled($meetingDate) ? $meetingDate : today()->toDateString())
             ->addDays(70)
@@ -469,11 +470,13 @@ final class ReviewProgress121
         $today = today()->toDateString();
 
         $linkedTaskIds = $existingActions
-            ->pluck('learning_task_id')
+            ->flatMap(static fn (SmartAction $action) => $action->allLinkedTaskIds())
             ->filter()
             ->map(static fn ($id) => (int) $id)
             ->flip()
             ->all();
+
+        $plan = $apprentice ? DeliveryPlan::approved($apprentice) : null;
 
         return $tasks
             ->filter(static fn (LearningTask $task): bool => $task->status !== 'Approved'
@@ -487,6 +490,7 @@ final class ReviewProgress121
                 'reference' => $task->reference,
                 'title' => $task->title,
                 'block' => $task->block,
+                'block_label' => $apprentice ? BlockTitleResolver::format($apprentice, (int) $task->block, $plan) : 'Block '.$task->block,
                 'status' => $task->status,
                 'due_date' => $task->due_date->toDateString(),
                 'overdue' => $task->due_date->toDateString() < $today,

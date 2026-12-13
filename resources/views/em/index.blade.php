@@ -17,11 +17,22 @@
 <div class="dashboard-grid">@foreach($subjects as $subject)
 @php($assigned=$topics->where('subject',$subject)->filter(fn($t)=>(float)$t->planned_hours>0))
 @php($done=$assigned->where('status','Completed')->count())
-<section class="panel"><h2>{{ ucfirst($subject) }} training</h2>@if($assigned->count())<div class="progress-summary"><div class="progress-ring" style="--progress:{{ round(100*$done/$assigned->count()) }};--progress-color:var(--achieved)"><strong>{{ round(100*$done/$assigned->count()) }}%</strong></div><div><p>{{ $done }} of {{ $assigned->count() }} assigned training topics completed.</p><p class="muted">{{ number_format($assigned->sum('planned_hours'),2) }} planned training hours. These are not achieved hours.</p></div></div>@else<p>No training topics with planned hours assigned. No completion percentage available.</p>@endif<p class="muted">{{ $topics->where('subject',$subject)->where('status','Secure')->count() }} zero-hour secure areas, excluded from training completion.</p>
+@php($subjectState = $fsStatus[$subject] ?? null)
+<section class="panel"><h2>{{ ucfirst($subject) }} training</h2>@if($subjectState)<p><span class="status {{ $subjectState['conflict'] ? 'red' : ($subjectState['status_key'] === 'maintaining' ? 'achieved' : 'neutral') }}">{{ $subjectState['status_label'] }}</span></p>@if($subjectState['conflict'])<p class="notice">{{ $subjectState['conflict_message'] }} <a href="{{ $subjectState['links']['setup'] }}">Check Step 6 setup</a> · <a href="{{ $subjectState['links']['qualifications'] }}">Check qualification records</a></p>@elseif($subjectState['omit_qualification_prompts'])<p class="muted">Maintaining skills through vocational delivery; overdue qualification prompts are omitted.</p>@endif @endif @if($assigned->count())<div class="progress-summary"><div class="progress-ring" style="--progress:{{ round(100*$done/$assigned->count()) }};--progress-color:var(--achieved)"><strong>{{ round(100*$done/$assigned->count()) }}%</strong></div><div><p>{{ $done }} of {{ $assigned->count() }} assigned training topics completed.</p><p class="muted">{{ number_format($assigned->sum('planned_hours'),2) }} planned training hours. These are not achieved hours.</p></div></div>@else<p>No training topics with planned hours assigned. No completion percentage available.</p>@endif<p class="muted">{{ $topics->where('subject',$subject)->where('status','Secure')->count() }} zero-hour secure areas, excluded from training completion.</p>
+
+@if(!empty($subjectState['vocational_examples']))
+    <details open><summary>Embedded vocational examples · {{ count($subjectState['vocational_examples']) }}</summary>
+        <ul>
+            @foreach($subjectState['vocational_examples'] as $example)
+                <li><strong>{{ $example['session_date'] }}</strong>@if(filled($example['block_title'])) · {{ $example['block_title'] }}@elseif(filled($example['vocational_subject'])) · {{ $example['vocational_subject'] }}@endif — {{ $example['example_text'] }}</li>
+            @endforeach
+        </ul>
+    </details>
+@endif
 
 @if(in_array($subject, $editableSubjects, true))
     <div class="toolbar">
-        @unless(in_array($subject, $subjectsWithFunctionalSkillsRecord, true))
+        @unless(in_array($subject, $subjectsWithFunctionalSkillsRecord, true) || ($subjectState['omit_qualification_prompts'] ?? false))
             <a class="button primary" href="{{ route('qualifications.create', ['apprentice'=>$apprentice, 'subject'=>$subject]) }}">Add {{ ucfirst($subject) }} training</a>
         @endunless
         <a href="#assigned-topics">Assigned topics</a>

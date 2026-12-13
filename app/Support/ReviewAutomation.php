@@ -57,7 +57,12 @@ class ReviewAutomation
             $progress[] = 'Current plan blocks already ended: '.number_format($o['planned_due_hours'], 2).' planned hours. Loaded-record gap against those ended blocks: '.number_format($o['loaded_record_gap_hours'], 2).' hours. No daily interpolation or automatic compliance judgement.';
         }
         foreach (collect($facts['topics'])->groupBy('subject') as $subject => $rows) {
-            $line = ucfirst($subject).' assigned topics: '.$rows->where('status', 'Completed')->count().'/'.$rows->count().' completed; '.number_format($rows->sum('planned_hours'), 2).' planned training hours. Topic completion is separate from qualification achievement.';
+            $assigned = $rows->filter(fn ($row) => (float) ($row['planned_hours'] ?? 0) > 0);
+            $secure = $rows->filter(fn ($row) => (float) ($row['planned_hours'] ?? 0) === 0.0);
+            $line = ucfirst($subject).' assigned topics: '.$assigned->where('status', 'Completed')->count().'/'.$assigned->count().' completed; '.number_format($assigned->sum('planned_hours'), 2).' planned training hours. Topic completion is separate from qualification achievement.';
+            if ($secure->isNotEmpty()) {
+                $line .= ' ('.$secure->count().' zero-hour secure area(s) excluded.)';
+            }
             $progress[] = $line;
         }
         if (! $facts['topics']) {

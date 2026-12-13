@@ -68,6 +68,12 @@ final class RegisterTraining
             }
         }
         $out = $topicExceptions ? compact('items', 'exceptions', 'topicExceptions') : compact('items', 'exceptions');
+        foreach (['embedded_maths_example', 'embedded_english_example'] as $exampleKey) {
+            $exampleText = isset($submitted[$exampleKey]) ? trim((string) $submitted[$exampleKey]) : '';
+            if ($exampleText !== '') {
+                $out[$exampleKey] = $exampleText;
+            }
+        }
         if (! empty($submitted['scheme_of_work']) && is_array($submitted['scheme_of_work'])) {
             $out['scheme_of_work'] = $submitted['scheme_of_work'];
         }
@@ -256,7 +262,7 @@ final class RegisterTraining
 
     public static function save(?RegisterTrainingRecord $record, TrainingSession $session, array $details, int $actor, ?string $reason): void
     {
-        if (! $record && empty($details['items']) && empty($details['scheme_of_work']) && empty($details['individual_activities'])) {
+        if (! $record && empty($details['items']) && empty($details['scheme_of_work']) && empty($details['individual_activities']) && empty($details['embedded_maths_example']) && empty($details['embedded_english_example'])) {
             return;
         }
         $record ??= new RegisterTrainingRecord;

@@ -72,7 +72,8 @@ class EnglishMathsController extends Controller
             $subjects = [$data['subject']];
         }
         $topics = TrainingTopic::where('apprentice_id', $apprentice->id)->whereIn('subject', $subjects)->orderBy('subject')->orderBy('topic')->get();
-        $quals = Qualification::where('apprentice_id', $apprentice->id)->whereIn('subject', $subjects)->orderBy('subject')->get();
+        $allQuals = Qualification::where('apprentice_id', $apprentice->id)->whereIn('subject', ['maths', 'english'])->orderBy('subject')->get();
+        $quals = $allQuals->whereIn('subject', $subjects)->values();
         $subjectsWithFunctionalSkillsRecord = $quals->where('type', 'Functional Skills')->pluck('subject')->unique()->all();
         $filter = $data['show'] ?? null;
         $quals = $quals->filter(fn ($q) => match ($filter) {
@@ -80,9 +81,8 @@ class EnglishMathsController extends Controller
         });
 
         $editableSubjects = array_values(array_filter($subjects, fn ($subject) => Access::subject($r->user(), $apprentice, $subject)));
-        $entryRequirements = $editableSubjects
-            ? ProgrammeOutcome::where('apprentice_id', $apprentice->id)->first()
-            : null;
+        $entryRequirements = ProgrammeOutcome::where('apprentice_id', $apprentice->id)->first();
+        $fsStatus = \App\Support\FunctionalSkillsStatus::forApprentice($apprentice, $allQuals, $topics, $entryRequirements);
 
         $assignedTopics = $topics->keyBy(fn (TrainingTopic $topic) => implode('|', [$topic->subject, $topic->level, $topic->topic]));
         $unassignedCatalogue = array_filter($this->catalogue(), function (array $entry) use ($editableSubjects, $assignedTopics) {
@@ -93,7 +93,7 @@ class EnglishMathsController extends Controller
                     ->contains(fn ($name) => $assignedTopics->has(implode('|', [strtolower($subject), $level, $name])));
         });
 
-        return view('em.index', ['apprentice' => $apprentice, 'learner' => Access::learner($r->user(), $apprentice), 'subjects' => $subjects, 'topics' => $topics, 'topicRows' => $topics->filter(fn ($t) => match ($data['topics'] ?? '') { 'awaiting' => $t->evidence_stage === 'Awaiting review', 'referred' => $t->evidence_stage === 'Referred', default => true }), 'qualifications' => $quals, 'catalogue' => $unassignedCatalogue, 'assignedTopics' => $assignedTopics, 'availableSubjects' => $availableSubjects, 'subjectsWithFunctionalSkillsRecord' => $subjectsWithFunctionalSkillsRecord, 'canManage' => Access::manager($r->user()), 'entryRequirements' => $entryRequirements, 'editableSubjects' => $editableSubjects]);
+        return view('em.index', ['apprentice' => $apprentice, 'learner' => Access::learner($r->user(), $apprentice), 'subjects' => $subjects, 'topics' => $topics, 'topicRows' => $topics->filter(fn ($t) => match ($data['topics'] ?? '') { 'awaiting' => $t->evidence_stage === 'Awaiting review', 'referred' => $t->evidence_stage === 'Referred', default => true }), 'qualifications' => $quals, 'catalogue' => $unassignedCatalogue, 'assignedTopics' => $assignedTopics, 'availableSubjects' => $availableSubjects, 'subjectsWithFunctionalSkillsRecord' => $subjectsWithFunctionalSkillsRecord, 'canManage' => Access::manager($r->user()), 'entryRequirements' => $entryRequirements, 'editableSubjects' => $editableSubjects, 'fsStatus' => $fsStatus]);
     }
 
     public function saveSetupAssessments(Request $request, Apprentice $apprentice): RedirectResponse

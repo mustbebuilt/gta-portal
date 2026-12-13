@@ -312,7 +312,7 @@ class AttendanceController extends Controller
         $isDraft = ($data['save_mode'] ?? 'submit') === 'draft';
         $r->validate(array_fill_keys(['training_subjects', 'training_coverage', 'training_confirmed', 'training_custom', 'training_custom_coverage', 'training_note', 'training_exceptions'], ['prohibited']));
         $training = $r->validate([
-            'training' => ['sometimes', 'array:vocational,functional_skills,maths,english,themes,exceptions,subjects,topic_exceptions,topic_exceptions_present,sow_week,sow_outcome,sow_reason,flexible_day,individual_activities'],
+            'training' => ['sometimes', 'array:vocational,functional_skills,maths,english,embedded_maths_example,embedded_english_example,themes,exceptions,subjects,topic_exceptions,topic_exceptions_present,sow_week,sow_outcome,sow_reason,flexible_day,individual_activities'],
             'training.subjects' => ['nullable', 'array', 'list', 'max:300'],
             'training.subjects.*' => ['required', 'string', 'max:120'],
             'training.topic_exceptions_present' => ['nullable', 'boolean'],
@@ -323,6 +323,8 @@ class AttendanceController extends Controller
             'training.functional_skills' => ['nullable', 'string', 'max:3000'],
             'training.maths' => ['nullable', 'string', 'max:3000'],
             'training.english' => ['nullable', 'string', 'max:3000'],
+            'training.embedded_maths_example' => ['nullable', 'string', 'max:1000'],
+            'training.embedded_english_example' => ['nullable', 'string', 'max:1000'],
             'training.themes' => ['nullable', 'string', 'max:3000'],
             'training.exceptions' => ['nullable', 'array'],
             'training.exceptions.*' => ['array:vocational,functional_skills,themes'],
@@ -424,7 +426,7 @@ class AttendanceController extends Controller
             $details = $training === null ? $trainingRecord?->details : RegisterTraining::details($training, $ids, empty($training['subjects']) ? []
                 : \App\Support\RegisterTopicChoices::options($sowCatalogue['weeks']) + SessionPlanning::deliveryOptions($s, $apprentices, $trainingRecord?->details ?? []));
             $trainingChanged = $details !== null && ($trainingRecord
-                ? $trainingRecord->details !== $details : ((bool) $details['items'] || ! empty($details['scheme_of_work']) || ! empty($details['individual_activities'])));
+                ? $trainingRecord->details !== $details : ((bool) $details['items'] || ! empty($details['scheme_of_work']) || ! empty($details['individual_activities']) || ! empty($details['embedded_maths_example']) || ! empty($details['embedded_english_example'])));
             if (! $isDraft && $trainingChanged && $s->regular_week === null) {
                 $r->validate(['weekly_confirmed' => ['accepted']]);
             }
@@ -559,6 +561,9 @@ class AttendanceController extends Controller
             }
             if ($details !== null) {
                 RegisterTraining::save($trainingRecord, $s, $details, $r->user()->id, $data['correction_reason'] ?? null);
+            }
+            if (! $isDraft) {
+                \App\Support\VocationalFsExamples::syncFromRegister($s, RegisterTrainingRecord::whereKey($s->id)->first(), $r->user()->id, $data['correction_reason'] ?? null);
             }
             foreach ($ids as $id) {
                 if (isset($monthly[$id])) {

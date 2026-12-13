@@ -200,7 +200,8 @@ class ProgressReviewController extends Controller
             ? \App\Support\ReviewProgress121::suggestedTaskTargets(
                 LearningTask::where('apprentice_id', $apprentice->id)->get(),
                 $actions,
-                $period['reviewDate'] ?? null
+                $period['reviewDate'] ?? null,
+                $apprentice
             )
             : [];
         $gatewaySummary = ! $frozen && GatewayReadiness::staff($r->user(), $apprentice)

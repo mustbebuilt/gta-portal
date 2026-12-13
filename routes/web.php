@@ -478,6 +478,7 @@ Route::middleware(['auth', ActiveAccount::class, RequireSecondFactor::class, Req
     Route::get('/qualifications/{qualification}/files/{file}', [EnglishMathsController::class, 'downloadQualification'])->name('qualifications.download');
     Route::get('/apprentices/{apprentice}/actions', [SmartActionController::class, 'index'])->name('actions.index');
     Route::get('/apprentices/{apprentice}/actions/proposals', [SmartActionController::class, 'proposals'])->name('actions.proposals');
+    Route::post('/apprentices/{apprentice}/actions/dismiss-suggestion', [SmartActionController::class, 'dismissSuggestion'])->name('actions.dismiss');
     Route::get('/apprentices/{apprentice}/actions/create', [SmartActionController::class, 'form'])->name('actions.create');
     Route::post('/apprentices/{apprentice}/actions', [SmartActionController::class, 'save'])->name('actions.store');
     Route::get('/apprentices/{apprentice}/actions/{action}/edit', [SmartActionController::class, 'form'])->name('actions.edit');

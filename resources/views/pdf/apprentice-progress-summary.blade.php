@@ -33,6 +33,15 @@
 @empty<p>No dated outstanding tasks captured through the next review.</p>@endforelse
 <h2>Source records</h2>
 <p>{{ count($snapshot['delivered'] ?? []) }} attended delivery records · {{ count($snapshot['action_plan'] ?? []) }} captured actions. Open the saved portal review for the full record.</p>
+@if(!empty($snapshot['functional_skills_status']))
+<h2>Maths and English</h2>
+@foreach($snapshot['functional_skills_status'] as $fsKey => $fs)
+<p>{{ ucfirst($fsKey) }}: <strong>{{ $fs['status_label'] }}</strong>@if(!empty($fs['conflict_message'])) — {{ $fs['conflict_message'] }}@endif</p>
+@foreach($fs['vocational_examples'] ?? [] as $ex)
+<p>{{ ucfirst($fsKey) }} vocational example ({{ $ex['session_date'] }}@if(filled($ex['block_title'] ?? null)) · {{ $ex['block_title'] }}@endif): {{ $ex['example_text'] }}</p>
+@endforeach
+@endforeach
+@endif
 @if($snapshot['monthly_snapshots'] ?? [])
 <h2>Monthly development</h2>
 @foreach($snapshot['monthly_snapshots'] as $month)
