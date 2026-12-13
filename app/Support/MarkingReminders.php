@@ -24,7 +24,9 @@ class MarkingReminders
         if ($user) {
             abort_unless(self::allowed($user), 403);
             if (! LearningAccess::manager($user)) {
-                $q->whereHas('apprentice', fn ($a) => $a->where('tutor_id', $user->id));
+                $delegatedIds = StaffDelegationService::delegatedApprenticeIds($user);
+                $q->whereHas('apprentice', fn ($a) => $a->where('tutor_id', $user->id)
+                    ->when($delegatedIds !== [], fn ($x) => $x->orWhereIn('id', $delegatedIds)));
             }
         }
 

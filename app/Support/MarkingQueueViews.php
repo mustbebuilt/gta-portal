@@ -8,32 +8,64 @@ class MarkingQueueViews
 {
     public const VIEWS=['overdue','today','all','date-check','needs-owner'];
 
+    public const TYPES = ['', 'practical', 'knowledge', 'jobcard', 'resubmission', 'overdue'];
+
     public static function parameters(mixed $input): array
     {
         if (!is_array($input)) {
             $input = [];
         }
-        return [
+        $type = in_array($input['type'] ?? null, self::TYPES, true) ? $input['type'] : '';
+        $params = [
             'view'=>in_array($input['view'] ?? null, self::VIEWS, true) ? $input['view'] : 'all',
             'search'=>is_string($input['search'] ?? null) ? trim(mb_substr($input['search'], 0, 250)) : '',
             'tutor'=>is_string($input['tutor'] ?? null) ? mb_substr($input['tutor'], 0, 30) : '',
         ];
+        if ($type !== '') {
+            $params['type'] = $type;
+        }
+
+        return $params;
     }
 
-    public static function filter(Builder $query, string $search, string $tutor): Builder
+    public static function filter(Builder $query, string $search, string $tutor, string $type = ''): Builder
     {
         if ($tutor === 'unassigned') {
             $query->whereHas('apprentice', fn ($a) => $a->whereNull('tutor_id'));
         } elseif ($tutor !== '') {
             $query->whereHas('apprentice', fn ($a) => $a->where('tutor_id', $tutor));
         }
+        $search = trim($search);
         if ($search !== '') {
-            $pattern = '%'.$search.'%';
-            $query->whereHas('apprentice', fn ($a) => $a->where(fn ($name) => $name
-                ->where('reference', 'like', $pattern)->orWhere('first_name', 'like', $pattern)->orWhere('last_name', 'like', $pattern)));
+            $query->whereHas('apprentice', function (Builder $a) use ($search): void {
+                foreach (preg_split('/\s+/u', $search, -1, PREG_SPLIT_NO_EMPTY) as $term) {
+                    $pattern = '%'.$term.'%';
+                    $a->where(fn ($name) => $name
+                        ->where('reference', 'like', $pattern)
+                        ->orWhere('first_name', 'like', $pattern)
+                        ->orWhere('last_name', 'like', $pattern));
+                }
+            });
+        }
+        if ($type === 'practical') {
+            $query->whereIn('template_kind', ['practical', 'jobcard']);
+        } elseif ($type === 'knowledge') {
+            $query->where('template_kind', 'knowledge');
+        } elseif ($type === 'jobcard') {
+            $query->where('template_kind', 'jobcard');
+        } elseif ($type === 'overdue') {
+            $query->where('submitted_at', '<', now()->subDays(7));
+        } elseif ($type === 'resubmission') {
+            $resubIds = (clone $query)
+                ->select(['learning_tasks.id', 'learning_tasks.submissions'])
+                ->get()
+                ->filter(fn ($task) => count((array) ($task->submissions ?? [])) > 1)
+                ->pluck('id')
+                ->all();
+            $query->whereIn('learning_tasks.id', $resubIds ?: [0]);
         }
 
-        return $query;
+        return $query->distinct('learning_tasks.id');
     }
 
     public static function next(User $user, array $filters, int $previous): ?int
@@ -46,7 +78,7 @@ class MarkingQueueViews
             return null;
         }
 
-        return self::apply(self::filter($query, $filters['search'], $tutor), $filters['view'])
+        return self::apply(self::filter($query, $filters['search'], $tutor, $filters['type'] ?? ''), $filters['view'])
             ->orderBy('submitted_at')->orderBy('id')->cursor()
             ->first(function ($task) {
                 $attempt = collect($task->submissions ?? [])->last();

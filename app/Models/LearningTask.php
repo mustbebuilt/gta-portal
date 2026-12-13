@@ -17,7 +17,7 @@ class LearningTask extends Model
 
     protected function casts(): array
     {
-        return ['template' => 'array', 'answers' => 'array', 'submissions' => 'array', 'deadline_history' => 'array', 'due_date' => 'date', 'submitted_at' => 'datetime', 'block' => 'integer', 'version' => 'integer'];
+        return ['template' => 'array', 'answers' => 'array', 'submissions' => 'array', 'marking_draft' => 'array', 'deadline_history' => 'array', 'due_date' => 'date', 'resit_date' => 'date', 'stretch_due_date' => 'date', 'submitted_at' => 'datetime', 'block' => 'integer', 'version' => 'integer'];
     }
 
     protected static function booted(): void

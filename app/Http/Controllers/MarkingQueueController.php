@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\MarkingReminder;
+use App\Support\BlockTitleResolver;
 use App\Support\LearningAccess;
 use App\Support\MarkingReminders;
 use App\Support\MarkingQueueViews;
@@ -35,7 +36,8 @@ class MarkingQueueController extends Controller
 
         abort_unless($canMarkTasks, 403);
         $base = MarkingReminders::query($request->user());
-        $input=$request->validate(['view'=>['nullable','string','max:30'],'search'=>['nullable','string','max:250'],'tutor'=>['nullable','string','max:30']]);
+        $queueTotal = (clone $base)->count();
+        $input=$request->validate(['view'=>['nullable','string','max:30'],'type'=>['nullable',Rule::in(MarkingQueueViews::TYPES)],'search'=>['nullable','string','max:250'],'tutor'=>['nullable','string','max:30']]);
         $manager=LearningAccess::manager($request->user());
         $tutorFilter=$input['tutor']??'';$tutorOptions=collect();
         if($manager){
@@ -48,7 +50,8 @@ class MarkingQueueController extends Controller
             abort(403, 'Your worklist follows your current apprentice assignments.');
         }
         $search = trim($input['search'] ?? '');
-        $base = MarkingQueueViews::filter($base, $search, $tutorFilter);
+        $typeFilter = $input['type'] ?? '';
+        $base = MarkingQueueViews::filter($base, $search, $tutorFilter, $typeFilter);
         $counts=MarkingQueueViews::counts($base);
         $filter=$input['view']??'all';if(!in_array($filter,MarkingQueueViews::VIEWS,true)){$filter='overdue';}
         $q=MarkingQueueViews::apply(clone $base,$filter);
@@ -56,12 +59,14 @@ class MarkingQueueController extends Controller
         $tasks=(clone $q)->paginate(25)->withQueryString();
         if($tasks->currentPage()>$tasks->lastPage()){$tasks=(clone $q)->paginate(25,['*'],'page',$tasks->lastPage())->withQueryString();}
         $sources = [];
+        $blockLabels = [];
         foreach ($tasks as $task) {
             $sources[$task->id] = MarkingReminders::source($task);
+            $blockLabels[$task->id] = BlockTitleResolver::format($task->apprentice, (int) $task->block);
         }
         $reminders = MarkingReminder::whereIn('source_key', array_filter(array_column($sources, 'source_key')))->get()->keyBy('source_key');
 
-        return view('marking.index', ['hasSubjectMarking' => (bool) $subjects, 'nextTask83'=>MarkingQueueViews::next($request->user(),['view'=>$filter,'search'=>$search,'tutor'=>$tutorFilter],0),'reminderScheduleEnabled'=>(bool)config('portal_reminders.scheduled',false),'lastReminderRun'=>LearningAccess::manager($request->user()) ? \Illuminate\Support\Facades\DB::table('portal_reminder_runs')->latest('id')->first() : null,'tasks' => $tasks, 'counts' => $counts, 'sources' => $sources, 'reminders' => $reminders, 'manager' => LearningAccess::manager($request->user()), 'filter' => $filter, 'search' => $search,'tutorFilter'=>$tutorFilter,'tutorOptions'=>$tutorOptions]);
+        return view('marking.index', ['hasSubjectMarking' => (bool) $subjects, 'nextTask83'=>MarkingQueueViews::next($request->user(),MarkingQueueViews::parameters(['view'=>$filter,'search'=>$search,'tutor'=>$tutorFilter,'type'=>$typeFilter]),0),'reminderScheduleEnabled'=>(bool)config('portal_reminders.scheduled',false),'lastReminderRun'=>LearningAccess::manager($request->user()) ? \Illuminate\Support\Facades\DB::table('portal_reminder_runs')->latest('id')->first() : null,'tasks' => $tasks, 'queueTotal' => $queueTotal, 'counts' => $counts, 'sources' => $sources, 'blockLabels' => $blockLabels, 'reminders' => $reminders, 'manager' => LearningAccess::manager($request->user()), 'filter' => $filter, 'typeFilter' => $typeFilter, 'search' => $search,'tutorFilter'=>$tutorFilter,'tutorOptions'=>$tutorOptions, 'returnWorkloadUrl' => str_starts_with((string) $request->query('return_workload'), url('/staff-handovers/workload')) ? (string) $request->query('return_workload') : null]);
     }
 
     public function record(Request $request): RedirectResponse

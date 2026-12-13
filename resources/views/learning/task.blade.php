@@ -155,6 +155,16 @@
     @endif
 </section>
 @if($isJobcard)
+@php($jobcardMentorStatus = \App\Support\TaskPresentation::mentorVerificationStatus($task))
+<section class="panel" id="workplace-verification">
+    <h2>Workplace mentor verification</h2>
+    @if($jobcardMentorStatus)
+        <p data-task-mentor-status><span class="status {{ $jobcardMentorStatus['recorded'] ? 'achieved' : 'neutral' }}">{{ $jobcardMentorStatus['label'] }}</span> — {{ $jobcardMentorStatus['detail'] }}</p>
+    @endif
+    @if($tutor && \App\Support\EmployerActions::staff(auth()->user(), $apprentice))
+        <p><a class="button" href="{{ route('employer-actions.staff', ['apprentice' => $apprentice, 'source' => 'task_verification:'.$task->id]) }}">Request workplace mentor verification</a></p>
+    @endif
+</section>
 <details class="panel"><summary>Task instructions and source</summary><p class="recorded-answer">{{ $task->template['instructions'] ?? '' }}</p><p class="muted">Source: {{ $task->template['filename'] }} · Version {{ $task->template['version'] ?? '' }}.</p></details>
 @endif
 @if($tutor && ($task->status === 'Awaiting marking' || ($isKnowledge && $task->editable())))

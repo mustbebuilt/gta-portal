@@ -167,8 +167,16 @@ class EmployerPortalController extends Controller
     public function staff(Request $r, Apprentice $apprentice)
     {
         abort_unless(EmployerActions::staff($r->user(), $apprentice), 403);
-        $choice = $r->validate(['source' => ['nullable', 'regex:/^(review|workplace|target):[1-9][0-9]*$/D']])['source'] ?? null;
+        $choice = $r->validate(['source' => ['nullable', 'regex:/^(review|workplace|target|task_verification):[1-9][0-9]*$/D']])['source'] ?? null;
         $sources = collect();
+        foreach (\App\Models\LearningTask::where('apprentice_id', $apprentice->id)->where('template_kind', 'jobcard')->orderBy('block')->orderBy('reference')->get() as $task) {
+            $sources->put('task_verification:'.$task->id, [
+                'label' => $task->reference.' · '.$task->title.' (workplace verification)',
+                'title' => 'Verify '.$task->reference.': '.$task->title,
+                'detail' => 'Please confirm the workplace observations and job card work recorded by '.$apprentice->first_name.' '.$apprentice->last_name.'.',
+                'due' => $task->due_date?->gte(today()) ? $task->due_date->toDateString() : null,
+            ]);
+        }
         foreach (ProgressReviewDraft::where('apprentice_id', $apprentice->id)->where('state', 'Ready for signatures')->latest()->get() as $review) {
             $sources->put('review:'.$review->id, [
                 'label' => 'Review '.$review->id.' · ready for signatures',
@@ -214,7 +222,7 @@ class EmployerPortalController extends Controller
     public function publish(Request $r, Apprentice $apprentice)
     {
         abort_unless(EmployerActions::staff($r->user(), $apprentice), 403);
-        $data = $r->validate(['request_token' => ['required', 'uuid'], 'grant_id' => ['required', 'integer'], 'source_choice' => ['required', 'regex:/^(review|workplace|target):[1-9][0-9]*$/D'], 'title' => ['required', 'string', 'max:180'], 'detail' => ['required', 'string', 'max:10000'], 'due_date' => ['nullable', 'date_format:Y-m-d'], 'confirmed' => ['accepted']]);
+        $data = $r->validate(['request_token' => ['required', 'uuid'], 'grant_id' => ['required', 'integer'], 'source_choice' => ['required', 'regex:/^(review|workplace|target|task_verification):[1-9][0-9]*$/D'], 'title' => ['required', 'string', 'max:180'], 'detail' => ['required', 'string', 'max:10000'], 'due_date' => ['nullable', 'date_format:Y-m-d'], 'confirmed' => ['accepted']]);
         [$data['kind'],$data['source_id']] = explode(':', $data['source_choice']);
         EmployerActions::publish($r->user(), (int) $r->session()->get('auth_version'), $apprentice, $data);
 

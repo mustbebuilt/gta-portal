@@ -378,7 +378,39 @@ class LearningTaskController extends Controller
     public function decide(Request $r, LearningTask $task): RedirectResponse
     {
         abort_unless(Access::tutor($r->user(), $task->apprentice) || Access::manager($r->user()), 403);
-        $decisionData = $r->validate(['version' => ['required', 'integer'], 'decision' => ['required', Rule::in(['Approved', 'Referred'])], 'decision_date' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'], 'referral_reason_code' => ['exclude_unless:decision,Referred', 'nullable', Rule::in(array_keys(\App\Support\ReportedChoices::MARKING_REFERRAL))], 'feedback' => ['nullable', 'required_if:decision,Referred', 'string'], 'confirmed' => ['accepted'], 'after_save' => ['nullable', Rule::in(['stay', 'next', 'target'])]]);
+        if ($r->input('after_save') === 'draft') {
+            $draftData = $r->validate([
+                'version' => ['required', 'integer'],
+                'decision' => ['nullable', Rule::in(['Approved', 'Referred', ''])],
+                'decision_date' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:today'],
+                'referral_reason_code' => ['nullable', 'string', 'max:80'],
+                'feedback' => ['nullable', 'string', 'max:20000'],
+                'test_title' => ['nullable', 'string', 'max:250'],
+                'marks_available' => ['nullable', 'numeric', 'min:0.01'],
+                'marks_achieved' => ['nullable', 'numeric', 'min:0'],
+                'test_evidence_reference' => ['nullable', 'string', 'max:2000'],
+            ]);
+            DB::transaction(function () use ($r, $task, $draftData): void {
+                $apprentice = Apprentice::whereKey($task->apprentice_id)->lockForUpdate()->firstOrFail();
+                $t = LearningTask::whereKey($task->id)->lockForUpdate()->firstOrFail();
+                abort_unless($t->apprentice_id === $apprentice->id
+                    && (Access::tutor($r->user(), $apprentice) || Access::manager($r->user())), 403);
+                $t->setRelation('apprentice', $apprentice);
+                $this->version($r, $t);
+                $t->marking_draft = [
+                    ...collect($draftData)->except('version')->all(),
+                    'saved_by' => $r->user()->id,
+                    'saved_at' => now()->toIso8601String(),
+                ];
+                $t->version++;
+                $t->save();
+                $this->audit($r, $t->apprentice_id, $t->id, 'marking_draft_saved');
+            });
+
+            return back()->with('status', 'Marking draft saved. No decision has been issued yet.');
+        }
+
+        $decisionData = $r->validate(['version' => ['required', 'integer'], 'decision' => ['required', Rule::in(['Approved', 'Referred'])], 'decision_date' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'], 'referral_reason_code' => ['exclude_unless:decision,Referred', 'nullable', Rule::in(array_keys(\App\Support\ReportedChoices::MARKING_REFERRAL))], 'feedback' => ['nullable', 'required_if:decision,Referred', 'string'], 'confirmed' => ['accepted'], 'apply_resubmission_deadline' => ['nullable', 'boolean'], 'after_save' => ['nullable', Rule::in(['stay', 'next', 'target'])]]);
         \App\Support\MarkingFeedback::requireSpecificDetail($r->input('feedback'));
         DB::transaction(function () use ($r, $task, $decisionData): void {
             $apprentice = Apprentice::whereKey($task->apprentice_id)->lockForUpdate()->firstOrFail();
@@ -391,7 +423,7 @@ class LearningTaskController extends Controller
                 BlockRelease::check($t);
             }
             $knowledge = $t->template['kind'] === 'knowledge';
-            if ((! $knowledge && $t->status !== 'Awaiting marking') || ($knowledge && ! $t->editable())) {
+            if ((! $knowledge && $t->status !== 'Awaiting marking') || ($knowledge && ! $t->editable() && $t->status !== 'Awaiting marking')) {
                 throw ValidationException::withMessages(['decision' => 'Only the current awaiting submission can receive a decision.']);
             }
             if (! $knowledge && $t->submitted_at && $r->input('decision_date') < $t->submitted_at->toDateString()) {
@@ -420,10 +452,25 @@ class LearningTaskController extends Controller
                 $history[$index]['decision']['referral_reason_code'] = $decisionData['referral_reason_code'];
             }
             $t->submissions = $history;
+            $t->marking_draft = null;
             $t->status = $r->input('decision');
+            if ($t->status === 'Referred' && ($r->boolean('apply_resubmission_deadline') || ! $t->due_date)) {
+                $actor = TaskDeadlineHistory::actor($r->user(), (int) $r->session()->get('auth_version'), $apprentice);
+                TaskDeadlineHistory::record(
+                    $t,
+                    \App\Support\TaskDeadlines::resubmissionDeadline($decisionData['decision_date']),
+                    $actor,
+                    'referral_resubmission',
+                    'Default 7-day resubmission deadline after referral'
+                );
+            }
             $t->version++;
             $t->save();
             $this->audit($r, $t->apprentice_id, $t->id, 'decision_recorded');
+            $notifyEvent = 'decision_notified:v'.($history[$index]['version'] ?? ($index + 1));
+            if (! DB::table('learning_events')->where('kind', 'task')->where('record_id', $t->id)->where('event', $notifyEvent)->exists()) {
+                $this->audit($r, $t->apprentice_id, $t->id, $notifyEvent);
+            }
         });
 
         $workContext = \App\Support\Workday83::returnParameters($r);
@@ -452,13 +499,46 @@ class LearningTaskController extends Controller
     public function deadline(Request $r, LearningTask $task): RedirectResponse
     {
         abort_unless(Access::manager($r->user()) || Access::tutor($r->user(), $task->apprentice), 403);
-        $data = $r->validate(['version' => ['required', 'integer'], 'due_date' => ['nullable', 'date_format:Y-m-d'], 'reason' => ['nullable', 'string', 'max:2000']]);
+        $data = $r->validate([
+            'version' => ['required', 'integer'],
+            'intent' => ['nullable', Rule::in(['set', 'extend', 'resit', 'stretch'])],
+            'due_date' => ['nullable', 'date_format:Y-m-d'],
+            'resit_date' => ['nullable', 'date_format:Y-m-d'],
+            'stretch_due_date' => ['nullable', 'date_format:Y-m-d'],
+            'reason' => ['nullable', 'required_if:intent,extend', 'string', 'max:2000'],
+        ]);
         DB::transaction(function () use ($r, $task, $data): void {
             $t = LearningTask::whereKey($task->id)->lockForUpdate()->firstOrFail();
             $this->version($r, $t);
             $a = Apprentice::whereKey($t->apprentice_id)->lockForUpdate()->firstOrFail();
             $actor = TaskDeadlineHistory::actor($r->user(), $r->session()->get('auth_version'), $a);
-            if (! TaskDeadlineHistory::record($t, $data['due_date'] ?? null, $actor, 'manual', $data['reason'] ?? null)) {
+            $intent = $data['intent'] ?? 'set';
+            $changed = false;
+            if ($intent === 'resit') {
+                $before = $t->resit_date?->toDateString();
+                $after = $data['resit_date'] ?? null;
+                if ($before !== $after) {
+                    $history = $t->deadline_history ?? [];
+                    $history[] = ['before' => $before, 'after' => $after, 'by' => $actor->id, 'by_name' => $actor->name, 'at' => now()->toIso8601String(), 'origin' => 'resit', 'reason' => $data['reason'] ?? 'Tutor reassessment date', 'source' => [], 'before_version' => $t->version, 'after_version' => $t->version + 1];
+                    $t->deadline_history = $history;
+                    $t->resit_date = $after;
+                    $changed = true;
+                }
+            } elseif ($intent === 'stretch') {
+                $before = $t->stretch_due_date?->toDateString();
+                $after = $data['stretch_due_date'] ?? null;
+                if ($before !== $after) {
+                    $history = $t->deadline_history ?? [];
+                    $history[] = ['before' => $before, 'after' => $after, 'by' => $actor->id, 'by_name' => $actor->name, 'at' => now()->toIso8601String(), 'origin' => 'stretch', 'reason' => $data['reason'] ?? 'Individually agreed stretch date', 'source' => [], 'before_version' => $t->version, 'after_version' => $t->version + 1];
+                    $t->deadline_history = $history;
+                    $t->stretch_due_date = $after;
+                    $changed = true;
+                }
+            } else {
+                $origin = $intent === 'extend' ? 'extension' : 'manual';
+                $changed = TaskDeadlineHistory::record($t, $data['due_date'] ?? null, $actor, $origin, $data['reason'] ?? null);
+            }
+            if (! $changed) {
                 return;
             }
             $t->version++;

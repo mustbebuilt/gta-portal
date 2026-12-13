@@ -25,14 +25,19 @@ class ApprenticeExperience
         return $rows->count() === 1 ? $rows->first() : null;
     }
 
-    public static function blocks(Apprentice $a, ?Collection $sourceTasks = null): array
+    public static function blocks(Apprentice $a, ?Collection $sourceTasks = null, ?array $releaseStates = null): array
     {
         $tasks = $sourceTasks ?? LearningTask::where('apprentice_id', $a->id)->orderBy('block')->orderBy('reference')->get();
+        $release = $releaseStates ?? BlockRelease::states($tasks);
+        $plan = DeliveryPlan::approved($a);
         $rows = [];
         for ($i = 1; $i <= 10; $i++) {
             $block = $tasks->where('block', $i);
             $valid = $block->filter(fn ($t) => ($t->template['kind'] ?? 'source-pending') !== 'source-pending');
             $approved = $valid->where('status', 'Approved')->count();
+            $released = $block->isEmpty()
+                ? $i === 1
+                : $block->contains(fn ($t) => $release[$t->id]['open'] ?? false);
             // This is only a count of allocated task decisions, never a Gateway/KSB judgement.
             $complete = $block->count() === 5 && $valid->count() === 5 && $block->pluck('reference')->unique()->count() === 5 && $approved === 5;
             if ($complete) {
@@ -40,10 +45,19 @@ class ApprenticeExperience
                 $expected = array_column(array_filter(TaskCatalogue::tasks($key), fn ($t) => (int) $t['block'] === $i), 'id');
                 $complete = count($expected) === 5 && ! array_diff($expected, $block->pluck('reference')->all()) && $block->every(fn ($t) => TaskCatalogue::savedKey($t) === $key);
             }
-            $rows[] = ['block' => $i, 'label' => 'Training block '.$i, 'approved' => $approved, 'allocated' => $block->count(), 'complete' => $complete, 'status' => $complete ? 'Five allocated tasks approved' : ($block->isEmpty() ? 'Tasks not allocated' : $approved.' of '.$block->count().' allocated tasks approved')];
+            $rows[] = [
+                'block' => $i,
+                'label' => 'Training block '.$i,
+                'block_title' => BlockTitleResolver::format($a, $i, $plan),
+                'released' => $released,
+                'approved' => $approved,
+                'allocated' => $block->count(),
+                'complete' => $complete,
+                'status' => $complete ? 'Five allocated tasks approved' : ($block->isEmpty() ? 'Tasks not allocated' : $approved.' of '.$block->count().' allocated tasks approved'),
+            ];
         }
         foreach ([11 => 'Gateway preparation', 12 => 'EPA'] as $i => $label) {
-            $rows[] = ['block' => $i, 'label' => $label, 'approved' => null, 'allocated' => null, 'complete' => false, 'status' => 'Separate checks and sign-off required'];
+            $rows[] = ['block' => $i, 'label' => $label, 'block_title' => $label, 'released' => false, 'approved' => null, 'allocated' => null, 'complete' => false, 'status' => 'Separate checks and sign-off required'];
         }
 
         return $rows;
@@ -66,10 +80,11 @@ class ApprenticeExperience
     public static function home(Apprentice $a): array
     {
         $tasks = LearningTask::where('apprentice_id', $a->id)->orderBy('block')->orderBy('reference')->get();
+        $release = BlockRelease::states($tasks);
         $task = self::nextTask($tasks);
         $actions = SmartAction::with('task')->where('apprentice_id', $a->id)->where('owner', 'Apprentice')->get()->filter(fn ($x) => $x->currentStatus() === 'To do')->sortBy(fn ($x) => $x->deadline()?->toDateString() ?? '9999-12-31')->values();
         $next = $task ? ['title' => $task->title, 'label' => $task->status === 'Referred' ? 'Make your task changes' : 'Continue your next task', 'url' => route('tasks.show', $task), 'due' => $task->due_date?->toDateString()] : null;
-        $action = $actions->first(fn ($x) => ! $x->learning_task_id || ($x->task && $x->task->editable() && ! in_array($x->task->template['kind'] ?? 'source-pending', ['source-pending', 'knowledge'], true) && self::taskCanBeContinued($x->task, BlockRelease::state($x->task)['open'])));
+        $action = $actions->first(fn ($x) => ! $x->learning_task_id || ($x->task && $x->task->editable() && ! in_array($x->task->template['kind'] ?? 'source-pending', ['source-pending', 'knowledge'], true) && self::taskCanBeContinued($x->task, $release[$x->task->id]['open'] ?? false)));
         if ($action && (! $next || ($action->overdue() && (! $task->due_date || ! $task->due_date->lt(today()))))) {
             $next = ['title' => $action->title, 'label' => 'Open your agreed action', 'url' => route('actions.index', $a).'#action-'.$action->id, 'due' => $action->deadline()?->toDateString()];
         }
@@ -79,7 +94,42 @@ class ApprenticeExperience
             return $roster['shape'] && ! $roster['duplicates'] && in_array($a->id, $roster['ids'], true) && TimetableChanges::time($s->start_time) && TimetableChanges::time($s->end_time) && $s->end_time > $s->start_time && ! $s->ended();
         });
 
-        return ['next' => $next, 'actions' => $actions, 'session' => $session, 'review' => SignedReviews::cycle($a), 'blocks' => self::blocks($a), 'awaiting' => $tasks->where('status', 'Awaiting marking')->count()];
+        // Exclude unreleased/locked tasks from outstanding totals.
+        $outstandingCount = $tasks->filter(fn (LearningTask $t) => $t->editable()
+            && ($t->template['kind'] ?? 'source-pending') !== 'source-pending'
+            && ($release[$t->id]['open'] ?? false))->count();
+        $lockedCount = $tasks->filter(fn (LearningTask $t) => $t->status !== 'Approved'
+            && ! ($release[$t->id]['open'] ?? false))->count();
+
+        $recentFeedback = $tasks->map(function (LearningTask $t): ?array {
+            $decision = collect($t->submissions ?? [])->last()['decision'] ?? null;
+            $feedback = is_array($decision) ? ($decision['feedback'] ?? null) : null;
+            if (! filled($feedback)) {
+                return null;
+            }
+
+            return [
+                'task_id' => $t->id,
+                'reference' => $t->reference,
+                'title' => $t->title,
+                'status' => $decision['status'] ?? $t->status,
+                'date' => $decision['date'] ?? null,
+                'feedback' => $feedback,
+                'url' => route('tasks.show', $t),
+            ];
+        })->filter()->sortByDesc('date')->take(5)->values()->all();
+
+        return [
+            'next' => $next,
+            'actions' => $actions,
+            'session' => $session,
+            'review' => SignedReviews::cycle($a),
+            'blocks' => self::blocks($a, $tasks, $release),
+            'awaiting' => $tasks->where('status', 'Awaiting marking')->count(),
+            'outstanding_count' => $outstandingCount,
+            'locked_count' => $lockedCount,
+            'recent_feedback' => $recentFeedback,
+        ];
     }
 
     public static function queueAllowed(User $u): bool

@@ -14,7 +14,9 @@ class TaskDeadlineHistory
 
     public static function record(LearningTask $task, ?string $date, User $actor, string $origin, ?string $reason=null, array $source=[]): bool
     {
-        if(!in_array($origin,['manual','approved_plan'],true)) {throw new \InvalidArgumentException('Unknown deadline origin.');}
+        if (! in_array($origin, ['manual', 'approved_plan', 'extension', 'referral_resubmission', 'resit', 'stretch'], true)) {
+            throw new \InvalidArgumentException('Unknown deadline origin.');
+        }
         $before=$task->due_date?->toDateString();
         if($before===$date) {return false;}
         $history=$task->deadline_history??[];

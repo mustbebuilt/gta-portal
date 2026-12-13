@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Models\Apprentice;
+use App\Models\ElectronicReviewPacket;
 use App\Models\EmployerPortalAction;
 use App\Models\LearningTask;
 use App\Models\ProgrammeOutcome;
@@ -28,10 +29,14 @@ class StaffAttention
         abort_unless(self::allowed($u), 403);
         $q = Apprentice::select('id', 'reference', 'first_name', 'last_name', 'tutor_id', 'mentor_id', 'start_date', 'programme_id');
         if (! LearningAccess::manager($u)) {
-            $q->where(function ($q) use ($u): void {
+            $delegatedIds = StaffDelegationService::delegatedApprenticeIds($u);
+            $q->where(function ($q) use ($u, $delegatedIds): void {
                 $q->whereRaw('1=0');
                 if ($u->role === 'tutor') {
                     $q->orWhere('tutor_id', $u->id);
+                    if ($delegatedIds !== []) {
+                        $q->orWhereIn('id', $delegatedIds);
+                    }
                 }if (StaffDuties::has($u, 'mentor')) {
                     $q->orWhere('mentor_id', $u->id);
                 }
@@ -124,6 +129,24 @@ class StaffAttention
             today()->subWeeks(6)->startOfWeek()->toDateString(),
             today()->toDateString()
         );
+        $pendingSignaturesByApprentice = ElectronicReviewPacket::whereIn('apprentice_id', $ids)
+            ->where('state', 'Released')
+            ->whereHas('signers', fn ($q) => $q->where('user_id', $u->id)->where('state', 'Pending'))
+            ->get(['id', 'apprentice_id', 'expires_on'])
+            ->groupBy('apprentice_id');
+
+        $workCounts = [
+            'awaiting_marking' => 0,
+            'overdue_marking' => 0,
+            'overdue_marking_percent' => 0,
+            'marking_people' => 0,
+            'registers_due' => 0,
+            'reviews_due' => 0,
+            'signatures_due' => 0,
+            'actions_due' => 0,
+            'interventions_due' => 0,
+        ];
+        $markingPeopleIds = [];
 
         foreach ($people as $a) {
             $reasons = [];
@@ -146,17 +169,27 @@ class StaffAttention
                 if (! $due) {
                     $add('review', 'checks', 'Completed-review history needs checking; no reliable due reference', null, $reviewUrl);
                 } elseif ($due <= today()->toDateString()) {
+                    $workCounts['reviews_due']++;
                     $add('review', $due < today()->toDateString() ? 'overdue' : 'today', 'Review due reference from latest checked signed copy', $due, $reviewUrl);
                 }
+            }
+            foreach ($pendingSignaturesByApprentice->get($a->id, collect()) as $packet) {
+                $workCounts['signatures_due']++;
+                $expires = $packet->expires_on?->toDateString();
+                $bucket = $expires && $expires < today()->toDateString() ? 'overdue' : 'today';
+                $add('review', $bucket, 'Review signature awaiting your sign-off', $expires, route('electronic-reviews.show', $packet));
             }
             if ($active && isset($trainingSet[$a->id])) {
                 $own = $tasks->get($a->id, collect());
                 foreach ($own as $task) {
                     $url = route('tasks.show', $task);
                     if ($task->status === 'Awaiting marking') {
+                        $workCounts['awaiting_marking']++;
+                        $markingPeopleIds[$a->id] = true;
                         if (! $task->submitted_at || $task->submitted_at->gt(now())) {
                             $add('marking', 'checks', 'Submission date needs checking: '.$task->reference, null, $url);
                         } elseif ($task->markingOverdue()) {
+                            $workCounts['overdue_marking']++;
                             $add('marking', 'overdue', 'Tutor marking past seven-day reference: '.$task->reference, $task->submitted_at->copy()->addDays(7)->toDateString(), $url);
                         } elseif ($task->submitted_at->copy()->addDays(7)->isToday()) {
                             $add('marking', 'today', 'Tutor marking reaches seven-day reference today: '.$task->reference, today()->toDateString(), $url);
@@ -187,6 +220,7 @@ class StaffAttention
                         continue;
                     }$date = $x->deadline()?->toDateString();
                     if (! $date || $date <= today()->toDateString()) {
+                        $workCounts['actions_due']++;
                         $add('action', ! $date ? 'checks' : ($date < today()->toDateString() ? 'overdue' : 'today'), 'Agreed action: '.$x->title, $date, route('actions.index', $a).'#action-'.$x->id);
                     }
                 }
@@ -195,17 +229,20 @@ class StaffAttention
                 $pair = collect($report['pairs'])->last();
                 $attendanceUrl = route('attendance.index');
                 if ($pair) {
+                    $workCounts['interventions_due']++;
                     $add('attendance', 'overdue', 'Recorded non-attendance in two consecutive completed weeks (holiday/sickness/kept-at-work included)', $pair['to'], $attendanceUrl);
                 } else {
                     foreach ($sessions as $s) {
                         if ($s['ended'] && $s['state'] !== 'Cancelled' && $s['date'] >= today()->subDays(14)->toDateString() && in_array($s['code'], ['A', 'H', 'S', 'W'], true)) {
+                            $workCounts['interventions_due']++;
                             $add('attendance', 'followup', 'Recorded missed session: '.AttendanceMath::CODES[$s['code']], $s['date'], $attendanceUrl);
                         }
                     }
                 }
                 foreach ($sessions as $s) {
                     if ($s['state'] !== 'Cancelled' && (! $s['valid'] || ($s['ended'] && ! $s['code']))) {
-                        $add('attendance', 'checks', 'The saved register or apprentice list needs checking. No absence is assumed.', $s['date'], $attendanceUrl);
+                        $workCounts['registers_due']++;
+                        $add('attendance', 'checks', 'The saved register or apprentice list needs checking; not assumed absence.', $s['date'], $attendanceUrl);
                     }
                 }
                 if ($own->isNotEmpty() && $own->where('status', 'Approved')->count() < $own->count()) {
@@ -235,11 +272,15 @@ class StaffAttention
             $rows[] = ['apprentice' => $a, 'reasons' => $reasons, 'bucket' => $reasons[0]['bucket']];
         }
         usort($rows, fn ($x, $y) => [self::RANK[$x['bucket']], $x['reasons'][0]['date'] ?? '9999', $x['apprentice']->reference, $x['apprentice']->id] <=> [self::RANK[$y['bucket']], $y['reasons'][0]['date'] ?? '9999', $y['apprentice']->reference, $y['apprentice']->id]);
+        $workCounts['marking_people'] = count($markingPeopleIds);
+        $workCounts['overdue_marking_percent'] = $workCounts['awaiting_marking'] > 0
+            ? (int) round(100 * $workCounts['overdue_marking'] / $workCounts['awaiting_marking'])
+            : 0;
         $counts = ['all' => count($rows)];
         foreach (array_keys(self::RANK) as $bucket) {
             $counts[$bucket] = count(array_filter($rows, fn ($row) => collect($row['reasons'])->contains('bucket', $bucket)));
         }
 
-        return ['rows' => collect($rows), 'counts' => $counts, 'scope_count' => $people->count()];
+        return ['rows' => collect($rows), 'counts' => $counts, 'work_counts' => $workCounts, 'scope_count' => $people->count()];
     }
 }

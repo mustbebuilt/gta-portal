@@ -4,6 +4,7 @@
 <header class="page-heading"><div><p class="eyebrow">Staff follow-up · {{ today()->format('d M Y') }}</p><h1>Who needs attention today?</h1><p>Start with the next action for each apprentice. Open the other reasons when you need them.</p></div></header>
 @include('learning.errors')
 @include('staff-workflow.daily-tools')
+<p class="muted" data-work-counts>{{ $position['work_counts']['awaiting_marking'] ?? 0 }} awaiting marking (including {{ $position['work_counts']['overdue_marking'] ?? 0 }} overdue, {{ $position['work_counts']['overdue_marking_percent'] ?? 0 }}%) across {{ $position['work_counts']['marking_people'] ?? 0 }} apprentice(s) · {{ $position['counts']['all'] }} distinct apprentice(s) with priority actions.</p>
 @if($nextRow = $rows->first())
     @include('staff-workflow.attention-row', ['row'=>$nextRow, 'nextAction'=>true])
 @endif

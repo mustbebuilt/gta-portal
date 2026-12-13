@@ -16,7 +16,7 @@ use Illuminate\Validation\ValidationException;
 
 class EmployerActions
 {
-    public const KINDS = ['review' => 'Review content response', 'workplace' => 'Workplace training confirmation', 'target' => 'Workplace target response'];
+    public const KINDS = ['review' => 'Review content response', 'workplace' => 'Workplace training confirmation', 'target' => 'Workplace target response', 'task_verification' => 'Workplace job card verification'];
 
     public const RESPONSES = ['Confirmed', 'Changes requested', 'Cannot confirm'];
 
@@ -168,14 +168,22 @@ class EmployerActions
             self::fail('Employer authority needs rechecking.');
         }
         $class = match ($kind) {
-            'review' => ProgressReviewDraft::class,'workplace' => ExtraTraining::class,'target' => SmartAction::class,default => null
+            'review' => ProgressReviewDraft::class,
+            'workplace' => ExtraTraining::class,
+            'target' => SmartAction::class,
+            'task_verification' => LearningTask::class,
+            default => null,
         };
         if (! $class) {
             self::fail('Unknown employer action kind.');
         }
         $record = $class::whereKey($id)->where('apprentice_id', $a->id)->when($lock, fn ($q) => $q->lockForUpdate())->first();
-        if (! $record || ($kind === 'review' && $record->state !== 'Ready for signatures') || ($kind === 'workplace' && ($record->withdrawn_at || ! $record->occurred())) || ($kind === 'target' && ($record->owner !== 'Employer / workplace mentor' || $record->status === 'Completed' || ($record->learning_task_id && ! LearningTask::whereKey($record->learning_task_id)->where('apprentice_id', $a->id)->exists())))) {
-            self::fail('Choose this apprentice’s frozen review, occurred/unwithdrawn training record or outstanding employer-owned target.');
+        if (! $record
+            || ($kind === 'review' && $record->state !== 'Ready for signatures')
+            || ($kind === 'workplace' && ($record->withdrawn_at || ! $record->occurred()))
+            || ($kind === 'target' && ($record->owner !== 'Employer / workplace mentor' || $record->status === 'Completed' || ($record->learning_task_id && ! LearningTask::whereKey($record->learning_task_id)->where('apprentice_id', $a->id)->exists())))
+            || ($kind === 'task_verification' && ($record->template['kind'] ?? null) !== 'jobcard')) {
+            self::fail('Choose this apprentice’s frozen review, occurred/unwithdrawn training record, eligible Task 2 job card or outstanding employer-owned target.');
         }
 
         $linked = $kind === 'target' && $record->learning_task_id ? LearningTask::whereKey($record->learning_task_id)->where('apprentice_id', $a->id)->when($lock, fn ($q) => $q->lockForUpdate())->first() : null;
@@ -189,7 +197,10 @@ class EmployerActions
     public static function staffSourceUrl(EmployerPortalAction $x): string
     {
         return match ($x->kind) {
-            'review' => route('reviews.edit', [$x->apprentice_id, $x->source_id]),'workplace' => route('extra.index', $x->apprentice_id),default => route('actions.index', $x->apprentice_id).'#action-'.$x->source_id
+            'review' => route('reviews.edit', [$x->apprentice_id, $x->source_id]),
+            'workplace' => route('extra.index', $x->apprentice_id),
+            'task_verification' => route('tasks.show', $x->source_id),
+            default => route('actions.index', $x->apprentice_id).'#action-'.$x->source_id,
         };
     }
 
@@ -221,6 +232,17 @@ class EmployerActions
             $g = EmployerApprenticeGrant::whereKey($data['grant_id'])->where('apprentice_id', $a->id)->lockForUpdate()->firstOrFail();
             $public = collect($data)->only('title', 'detail', 'due_date')->all();
             $public['due_date'] ??= null;
+            if ($data['kind'] === 'task_verification') {
+                $existingTaskRequest = EmployerPortalAction::where('employer_apprentice_grant_id', $g->id)
+                    ->where('kind', 'task_verification')
+                    ->where('source_id', (int) $data['source_id'])
+                    ->where('state', 'Pending')
+                    ->lockForUpdate()
+                    ->first();
+                if ($existingTaskRequest) {
+                    return $existingTaskRequest;
+                }
+            }
             $source = self::source($a, $g, $data['kind'], (int) $data['source_id'], $public, true);
             if (EmployerPortalAction::where('employer_apprentice_grant_id', $g->id)->where('kind', $data['kind'])->where('source_id', $data['source_id'])->where('state', 'Pending')->where('source_hash', ReviewedImports::hash($source))->exists()) {
                 self::fail('The same published request is already pending.');
