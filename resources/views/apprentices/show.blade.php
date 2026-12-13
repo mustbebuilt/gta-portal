@@ -17,10 +17,10 @@
         <p class="muted">{{ $apprentice->employerLabel() ?? 'Employer not recorded' }} · Main tutor {{ $apprentice->tutor?->name ?? 'not assigned' }}</p>
         @if($canRetention ?? false)
             <p class="muted" data-rol-profile-details>
-                <strong>RoL score: {{ $rolScore ? $rolScore->displayLabel() : 'Not yet assessed' }}</strong>
+                <strong>RoL score: {{ ($rolMovement['label'] ?? null) ?: ($rolScore ? $rolScore->displayLabel() : 'Not yet assessed') }}</strong>
                 @if($rolScore?->calculated_at) · Calculated {{ $rolScore->calculated_at->timezone('Europe/London')->format('j M Y H:i') }} UK @endif
                 @if($rolScore && !empty($rolScore->reasons)) · {{ implode(' · ', array_slice($rolScore->reasons, 0, 3)) }} @endif
-                @if(($rolAction?->priority ?? null) === 'urgent') · <span class="status red">Urgent employer loss review</span> @endif
+                @if(($rolAction?->priority ?? null) === 'urgent') · <span class="status red">Urgent employer loss review</span> @elseif($rolAction) · Next: {{ ucfirst($rolAction->priority) }} Retention review @endif
                 · <a href="{{ route('support.index', [$apprentice, 'register' => 'retention']) }}">Retention record</a>
             </p>
         @endif
@@ -54,6 +54,9 @@
     @endif
     <a class="button" href="{{ route('delivery.show', $apprentice) }}">Delivery plan</a>
     <a class="button" href="{{ route('actions.index', $apprentice) }}">Action plan</a>
+    @if(\App\Support\SupportAccess::anyRegister(auth()->user(), $apprentice) || \App\Support\LearningAccess::tutor(auth()->user(), $apprentice))
+        <a class="button" href="{{ route('support.index', $apprentice) }}#support-new-concern">{{ \App\Support\SupportAccess::anyRegister(auth()->user(), $apprentice) ? 'Support &amp; retention' : 'Raise a concern' }}</a>
+    @endif
     @if(\App\Support\LearningAccess::manager(auth()->user()) && !$archived)
         <a class="button" href="{{ route('apprentices.edit', $apprentice) }}">Edit details</a>
         <a class="button" href="{{ route('apprentices.edit', $apprentice) }}#tutor_group_id">Change teaching group</a>

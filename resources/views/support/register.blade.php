@@ -16,6 +16,7 @@
         @if($canRetention ?? true)<a href="{{ route('rol.index') }}">Risk of Leaving (RoL)</a>@endif
         @if($canRetention ?? true)<a href="{{ route('weekly-retention.index') }}">Weekly early warnings</a>@endif
         @if($canRetention ?? true)<a href="{{ route('rol.index') }}">Risk of Leaving rules &amp; comparison</a>@endif
+        <a href="{{ route('support.meeting.minutes') }}">Weekly meeting minutes</a>
         @if($canSupport ?? true)<a href="{{ route('support.report', \Illuminate\Support\Arr::only($meetingFilters, ['group', 'tutor', 'by'])) }}">Support and Retention report</a>@endif
     </div>
 </header>
@@ -185,10 +186,23 @@
 @if($meetingRows->isNotEmpty())
     <p><a class="button primary" href="{{ route('support.worklist', [...$meetingFilters, 'meeting'=>$meetingRows->first()['person']->id]) }}">Start meeting · {{ $meetingRows->count() }} {{ \Illuminate\Support\Str::plural('apprentice', $meetingRows->count()) }}</a></p>
 @endif
+@if(isset($c2Counts))
+<section class="panel" aria-label="C2 caseload dashboard summary">
+    <div class="dashboard-grid">
+        <p><a class="button" href="{{ route('support.worklist', [...$meetingFilters, 'view' => 'urgent']) }}">Urgent cases · {{ $c2Counts['urgent'] }}</a></p>
+        <p><a class="button" href="{{ route('support.worklist', [...$meetingFilters, 'view' => 'overdue']) }}">Overdue reviews · {{ $c2Counts['overdue'] }}</a></p>
+        <p><a class="button" href="{{ route('support.worklist', [...$meetingFilters, 'view' => 'due-this-week']) }}">Reviews this week · {{ $c2Counts['due-this-week'] }}</a></p>
+        <p><a class="button" href="{{ route('support.worklist', [...$meetingFilters, 'view' => 'overdue-actions']) }}">Overdue actions · {{ $c2Counts['overdue-actions'] }}</a></p>
+        <p><a class="button" href="{{ route('support.worklist', [...$meetingFilters, 'view' => 'high-risk']) }}">Risk of Leaving &ge; 30% · {{ $c2Counts['high-risk'] }}</a></p>
+        <p><a class="button" href="{{ route('support.worklist', [...$meetingFilters, 'view' => 'referrals']) }}">Referrals · {{ $c2Counts['referrals'] }}</a></p>
+        <p><a class="button" href="{{ route('support.worklist', [...$meetingFilters, 'view' => 'closed']) }}">Resolved / Closed · {{ $c2Counts['closed'] }}</a></p>
+    </div>
+</section>
+@endif
 <nav class="toolbar register-views" aria-label="Register views">
     @foreach(\App\Support\SupportRegister71::MEETING_VIEWS as $key => $label)
         <a class="button" href="{{ route('support.worklist', [...$meetingFilters, 'view'=>$key]) }}" @if($view === $key) aria-current="page" @endif>
-            {{ $label }} · {{ $key === 'closed' ? ($statusCounts['closed'] ?? $closedCount ?? 0) : ($statusCounts[$key] ?? 0) }}
+            {{ $label }} · {{ $c2Counts[$key] ?? ($key === 'closed' ? ($statusCounts['closed'] ?? $closedCount ?? 0) : ($statusCounts[$key] ?? 0)) }}
         </a>
     @endforeach
 </nav>
@@ -272,6 +286,23 @@
                 @else
                     <span class="register-status {{ $row['overdue'] ? 'is-overdue' : ($row['needs_review'] ? 'is-attention' : 'is-positive') }}">{{ $row['overdue'] ? 'Review overdue' : ($row['first_review'] ? 'First review' : ($row['needs_review'] ? 'Needs review' : 'No review due')) }}</span>
                 @endif
+                @if(!empty($row['case_guidance']['escalated']))
+                    <p class="status red">Escalation check: {{ $row['case_guidance']['escalation_reason'] }}</p>
+                @elseif(!empty($row['case_guidance']['improvement_prompt']))
+                    <p class="status green">{{ $row['case_guidance']['improvement_prompt']['message'] }}</p>
+                @endif
+                <details>
+                    <summary>Separate plan deadlines &amp; caseload detail</summary>
+                    @if(!empty($row['support_plan_summary']))
+                        <p><strong>Support Plan:</strong> {{ $row['support_plan_summary']['count'] }} active plan(s) · {{ $row['support_plan_summary']['open_actions'] }} open Support action(s) · Next due {{ $row['support_plan_summary']['next_due'] ?? 'Not set' }}</p>
+                    @endif
+                    @if(!empty($row['retention_plan_summary']))
+                        <p><strong>Retention Action Plan:</strong> {{ $row['retention_plan_summary']['open_actions'] }} open Retention action(s) · Next due {{ $row['retention_plan_summary']['next_due'] ?? 'Not set' }} @if($row['retention_plan_summary']['rol_score'] !== null)· RoL {{ $row['retention_plan_summary']['rol_score'] }}%@endif</p>
+                    @endif
+                    @if(!empty($row['agenda_reasons']))
+                        <p class="muted">Meeting agenda drivers: {{ implode(', ', $row['agenda_reasons']) }}</p>
+                    @endif
+                </details>
             </div>
             <div class="register-action">
                 @if($action)

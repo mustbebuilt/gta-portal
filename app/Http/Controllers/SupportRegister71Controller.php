@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Support\ReportedChoices;
 use App\Support\SupportAccess;
 use App\Support\SupportRegister71;
+use App\Support\SupportReviewLimits;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -86,6 +87,7 @@ class SupportRegister71Controller extends Controller
             'kind' => ['required', 'string'],
             'review_date' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:today'],
             'interval_key' => ['nullable', 'string', 'max:20'],
+            'next_review_date' => ['nullable', 'date_format:Y-m-d'],
             'review_outcome_code' => ['exclude_unless:kind,formal_review', 'nullable', Rule::in(array_keys(ReportedChoices::SUPPORT_REVIEW))],
             'note' => ['nullable', Rule::requiredIf($r->input('kind') === 'formal_review' && $r->input('review_outcome_code') === 'other'), 'string', 'max:2000'],
             ...SupportRegister71::reviewTargetRules(),
@@ -96,6 +98,7 @@ class SupportRegister71Controller extends Controller
             'formal_review' => 'Review saved. Next review date updated.',
             'discussion_only' => 'Discussion logged. Formal review due date was not moved.',
             'change_frequency' => 'Review frequency updated with recorded reason.',
+            'escalate_marker' => 'Case flagged for escalation review while keeping concern open.',
             'close_marker' => 'Marker episode closed and history retained.',
         });
     }
@@ -136,10 +139,24 @@ class SupportRegister71Controller extends Controller
 
     public function completeAction(Request $r, SupportSharedAction71 $action): RedirectResponse
     {
-        $v = $r->validate(['outcome' => ['nullable', 'string', 'max:1000']]);
+        $v = $r->validate([
+            'outcome' => ['nullable', 'string', 'max:1000'],
+            'impact_rating' => ['nullable', Rule::in(array_keys(SupportReviewLimits::IMPACT_RATINGS))],
+        ]);
         SupportRegister71::completeAction($r->user(), $action, $v);
 
-        return back()->with(['status' => 'Action completed.', 'support_record_area' => 'actions']);
+        return back()->with(['status' => 'Action completed. Impact rated separately; concern remains open until authorised closure.', 'support_record_area' => 'actions']);
+    }
+
+    public function recordImpact(Request $r, SupportSharedAction71 $action): RedirectResponse
+    {
+        $v = $r->validate([
+            'impact_rating' => ['required', Rule::in(array_keys(SupportReviewLimits::IMPACT_RATINGS))],
+            'impact_note' => ['nullable', 'string', 'max:1000'],
+        ]);
+        SupportRegister71::recordActionImpact($r->user(), $action, $v['impact_rating'], $v['impact_note'] ?? null);
+
+        return back()->with(['status' => 'Impact rating recorded separately from action completion.', 'support_record_area' => 'actions']);
     }
 
     private function authoriseInput85(Request $request): void

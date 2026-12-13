@@ -179,7 +179,7 @@ final class SupportRegister71
         abort_unless(SupportAccess::canAccessRegister($actor, $initialArea, $apprentice), 403);
 
         $kind = (string) ($data['kind'] ?? 'formal_review');
-        if (! in_array($kind, ['formal_review', 'discussion_only', 'change_frequency', 'close_marker'], true)) {
+        if (! in_array($kind, ['formal_review', 'discussion_only', 'change_frequency', 'escalate_marker', 'close_marker'], true)) {
             throw ValidationException::withMessages(['kind' => 'Choose a valid review action.']);
         }
 
@@ -208,7 +208,12 @@ final class SupportRegister71
                     throw ValidationException::withMessages(['interval_key' => 'Choose a valid review interval up to six-monthly.']);
                 }
                 self::saveReviewTarget($actor, $concern, $data, $reviewDate);
-                $nextDue = self::addInterval($reviewDate, $interval);
+                if (! empty($data['next_review_date'])) {
+                    $nextDue = (string) $data['next_review_date'];
+                    SupportReviewLimits::assertWithinSixMonths($reviewDate, $nextDue, 'next_review_date');
+                } else {
+                    $nextDue = self::addInterval($reviewDate, $interval);
+                }
                 $s->interval_key = $interval;
                 $s->first_review_completed = true;
                 $s->last_formal_review_date = $reviewDate;
@@ -273,6 +278,28 @@ final class SupportRegister71
                     $concern->version++;
                     $concern->save();
                 }
+            } elseif ($kind === 'escalate_marker') {
+                if ($note === '') {
+                    throw ValidationException::withMessages(['note' => 'Record a reason when escalating an unresolved marker case.']);
+                }
+                if ($concern && $concern->status !== 'Closed') {
+                    $cHist = $concern->history ?? [];
+                    $cHist[] = [
+                        'event' => 'escalated',
+                        'by' => $actor->id,
+                        'at' => now()->toIso8601String(),
+                        'reason' => $note,
+                    ];
+                    $concern->history = $cHist;
+                    $concern->version++;
+                    $concern->save();
+                }
+                $history[] = [
+                    'event' => 'escalated',
+                    'by' => $actor->id,
+                    'at' => now()->toIso8601String(),
+                    'reason' => $note,
+                ];
             } elseif ($kind === 'close_marker') {
                 if ($note === '') {
                     throw ValidationException::withMessages(['note' => 'Record a closure outcome before closing this marker episode.']);
@@ -309,7 +336,18 @@ final class SupportRegister71
         });
     }
 
-    public const MEETING_VIEWS = ['needs-review'=>'Needs review', 'overdue'=>'Overdue', 'first-review'=>'First review', 'overdue-actions'=>'Overdue actions', 'all'=>'All open markers', 'closed'=>'Closed cases'];
+    public const MEETING_VIEWS = [
+        'needs-review' => 'Needs review',
+        'urgent' => 'Urgent cases',
+        'overdue' => 'Overdue',
+        'due-this-week' => 'Reviews this week',
+        'first-review' => 'First review',
+        'overdue-actions' => 'Overdue actions',
+        'high-risk' => 'Risk of Leaving',
+        'referrals' => 'Referrals',
+        'all' => 'All open markers',
+        'closed' => 'Closed cases',
+    ];
     public const MEETING_FILTERS = ['register','view','search','by','marker','group','tutor'];
 
     public static function reviewTargetRules(): array
@@ -436,16 +474,26 @@ final class SupportRegister71
         return DB::transaction(function () use ($actor, $action, $data) {
             $a = SupportSharedAction71::whereKey($action->id)->lockForUpdate()->firstOrFail();
             if ($a->state === 'Completed') {
+                if (! empty($data['impact_rating']) && isset(SupportReviewLimits::IMPACT_RATINGS[$data['impact_rating']])) {
+                    return self::applyActionImpact($actor, $a, (string) $data['impact_rating'], $data['outcome'] ?? null);
+                }
+
                 return $a;
             }
             $details = $a->details ?? [];
             $details['outcome'] = trim((string) ($data['outcome'] ?? 'Completed'));
+            if (! empty($data['impact_rating']) && isset(SupportReviewLimits::IMPACT_RATINGS[$data['impact_rating']])) {
+                $details['impact_rating'] = (string) $data['impact_rating'];
+                $details['impact_assessed_at'] = now()->toIso8601String();
+                $details['impact_assessed_by'] = $actor->id;
+            }
             $history = $a->history ?? [];
             $history[] = [
                 'event' => 'action_completed',
                 'by' => $actor->id,
                 'at' => now()->toIso8601String(),
                 'outcome' => $details['outcome'],
+                ...(! empty($details['impact_rating']) ? ['impact_rating' => $details['impact_rating']] : []),
             ];
             $a->state = 'Completed';
             $a->completed_at = now();
@@ -456,6 +504,49 @@ final class SupportRegister71
 
             return $a;
         });
+    }
+
+    public static function recordActionImpact(User $actor, SupportSharedAction71 $action, string $impactRating, ?string $note = null): SupportSharedAction71
+    {
+        if (! isset(SupportReviewLimits::IMPACT_RATINGS[$impactRating])) {
+            throw ValidationException::withMessages(['impact_rating' => 'Choose one of the five impact ratings.']);
+        }
+        $apprentice = Apprentice::findOrFail($action->apprentice_id);
+        $concern = $action->support_concern_id ? SupportConcern::find($action->support_concern_id) : null;
+        $area = $concern ? SupportRegisterArea::forConcern($concern) : (($action->details['lead_team'] ?? null) === 'marketing' || ! empty($action->details['attendance_warning']) ? SupportRegisterArea::RETENTION : SupportRegisterArea::SUPPORT);
+        abort_unless(SupportAccess::canAccessRegister($actor, $area, $apprentice), 403);
+
+        return DB::transaction(function () use ($actor, $action, $impactRating, $note) {
+            $locked = SupportSharedAction71::whereKey($action->id)->lockForUpdate()->firstOrFail();
+
+            return self::applyActionImpact($actor, $locked, $impactRating, $note);
+        });
+    }
+
+    private static function applyActionImpact(User $actor, SupportSharedAction71 $action, string $impactRating, ?string $note = null): SupportSharedAction71
+    {
+        $details = $action->details ?? [];
+        $details['impact_rating'] = $impactRating;
+        $details['impact_assessed_at'] = now()->toIso8601String();
+        $details['impact_assessed_by'] = $actor->id;
+        if (filled($note)) {
+            $details['impact_note'] = trim((string) $note);
+        }
+        $history = $action->history ?? [];
+        $history[] = [
+            'event' => 'impact_assessed',
+            'by' => $actor->id,
+            'at' => $details['impact_assessed_at'],
+            'impact_rating' => $impactRating,
+            ...(! empty($details['impact_note']) ? ['note' => $details['impact_note']] : []),
+        ];
+        $action->details = $details;
+        $action->history = $history;
+        $action->version++;
+        $action->save();
+
+        // Completing or rating an action NEVER closes a concern or Support Plan automatically.
+        return $action;
     }
 
     public static function query(User $actor, array $filters = [], ?string $today = null): array

@@ -67,7 +67,7 @@
 @php($m=$session->marks->firstWhere('apprentice_id',$a->id))
 @php($progress = $memberProgress[$a->id] ?? ['tone' => 'grey', 'label' => 'Not assessed'])
 @php($markerCount = $markerCounts[$a->id] ?? 0)
-<section class="register120-person" data-register-person><h3><a href="{{ route('training-journey72.show', $a) }}">{{ $a->first_name }} {{ $a->last_name }}</a>@if($markerCount > 0) <span class="status register120-marker-badge" data-marker-badge>{{ $markerCount }} {{ $markerCount === 1 ? 'marker' : 'markers' }}</span>@endif</h3><p class="muted">{{ $a->reference }}</p><p class="register120-progress"><span class="register120-dot register120-dot--{{ $progress['tone'] }}" aria-hidden="true"></span><span>Planned progress: {{ $progress['label'] }}</span></p>
+<section class="register120-person" data-register-person><h3><a href="{{ route('training-journey72.show', $a) }}">{{ $a->first_name }} {{ $a->last_name }}</a>@if($markerCount > 0) <span class="status register120-marker-badge" data-marker-badge>{{ $markerCount }} {{ $markerCount === 1 ? 'marker' : 'markers' }}</span>@endif @if(\App\Support\SupportAccess::team(auth()->user(), $a) || \App\Support\LearningAccess::tutor(auth()->user(), $a)) <a href="{{ route('support.index', [$a, 'from_session' => $session->id]) }}#support-new-concern">Raise a concern</a>@endif</h3><p class="muted">{{ $a->reference }}</p><p class="register120-progress"><span class="register120-dot register120-dot--{{ $progress['tone'] }}" aria-hidden="true"></span><span>Planned progress: {{ $progress['label'] }}</span></p>
 @if(isset($reflectionStarts[$a->id]))
     <p class="muted"><a href="{{ route('tasks.show', $reflectionStarts[$a->id]['task']) }}#reflection-start">Task 5A</a> · {{ $reflectionStarts[$a->id]['label'] }}</p>
 @endif
@@ -137,6 +137,9 @@
                 @foreach($members as $member)
                     <li>
                         {{ $member->first_name }} {{ $member->last_name }} · {{ $member->reference }}
+                        @if(\App\Support\SupportAccess::team(auth()->user(), $member) || \App\Support\LearningAccess::tutor(auth()->user(), $member))
+                            · <a href="{{ route('support.index', [$member, 'from_session' => $session->id]) }}#support-new-concern">Raise a concern</a>
+                        @endif
                         @if(isset($reflectionStarts[$member->id]))
                             · <a href="{{ route('tasks.show', $reflectionStarts[$member->id]['task']) }}#reflection-start">Task 5A</a>
                             · {{ $reflectionStarts[$member->id]['label'] }}

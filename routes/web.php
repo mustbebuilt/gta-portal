@@ -544,6 +544,10 @@ Route::middleware(['auth', ActiveAccount::class, RequireSecondFactor::class, Req
     Route::get('/staff-support-permissions', [SupportPermissionController::class, 'index'])->name('support.permissions');
     Route::post('/staff-support-permissions/{target}', [SupportPermissionController::class, 'save'])->name('support.permissions.save');
     Route::get('/support', [SupportController::class, 'worklist'])->name('support.worklist');
+    Route::get('/support/weekly-meeting/minutes', [SupportController::class, 'weeklyMeetingMinutes'])->name('support.meeting.minutes');
+    Route::post('/support/weekly-meeting/{apprentice}', [SupportController::class, 'saveWeeklyMeetingEntry'])->name('support.meeting.save');
+    Route::post('/support/weekly-meeting-entries/{entry}/remind', [SupportController::class, 'remindWeeklyMeetingEntry'])->name('support.meeting.remind');
+    Route::post('/apprentices/{apprentice}/retention-interventions', [SupportController::class, 'syncRetentionIntervention'])->name('support.retention-interventions.sync');
     Route::get('/support/weekly-early-warnings', [WeeklyRetentionController::class, 'index'])->name('weekly-retention.index');
     Route::post('/support/weekly-early-warnings/{check}/attendance-action', [WeeklyRetentionController::class, 'createAttendanceAction'])->name('weekly-retention.attendance-action');
     Route::post('/support/weekly-early-warnings/{check}/reviewed', [WeeklyRetentionController::class, 'reviewed'])->name('weekly-retention.reviewed');

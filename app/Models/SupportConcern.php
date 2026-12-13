@@ -12,7 +12,17 @@ class SupportConcern extends Model
 
     protected $attributes = ['version' => 1, 'status' => 'New'];
 
-    protected $fillable = ['apprentice_id', 'raised_by', 'initial_note'];
+    protected $fillable = [
+        'apprentice_id',
+        'raised_by',
+        'initial_note',
+        'referral_type',
+        'urgency',
+        'action_taken',
+        'referrer_status_note',
+        'request_token',
+        'training_session_id',
+    ];
 
     protected function casts(): array
     {
