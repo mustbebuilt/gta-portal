@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\EnforceTabletSigningLock;
 use App\Http\Middleware\LocalTestOnly;
 use App\Http\Middleware\SensitiveAccess85;
 use Illuminate\Foundation\Application;
@@ -14,7 +15,7 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        $middleware->web(append: [LocalTestOnly::class, SensitiveAccess85::class]);
+        $middleware->web(append: [LocalTestOnly::class, SensitiveAccess85::class, EnforceTabletSigningLock::class]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->dontFlash(['sealed', 'token', 'code', 'current_password', 'privacy_concern', 'privacy_reason', 'privacy_body']);

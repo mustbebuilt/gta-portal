@@ -54,7 +54,7 @@
     @endforeach
 @endif
 @if($editable)<p>Open targets carry forward from the Action Plan. Review their owners and dates before agreeing any changes.</p>@endif
-@forelse(collect($targets)->where('status','!=','Completed') as $target)<article class="work-row"><div><h3>{{$target['title']}}</h3>@if(($target['relevance']??null)===\App\Models\SmartAction::OTJ_CATCHUP)<span class="badge">OTJ catch-up</span>@endif<p>{{$target['owner']}} · Due {{$target['due_date']??'Not set'}} · {{$target['status']}}</p></div></article>@empty<p>No unfinished targets recorded.</p>@endforelse
+@forelse(collect($targets)->where('status','!=','Completed') as $target)<article class="work-row"><div><h3>@if(!empty($target['action_number']))Action {{ $target['action_number'] }} · @endif{{$target['title']}}</h3>@if(($target['relevance']??null)===\App\Models\SmartAction::OTJ_CATCHUP)<span class="badge">OTJ catch-up</span>@endif<p>{{$target['owner']}} · Due {{$target['due_date']??'Not set'}} · {{$target['status']}}</p></div></article>@empty<p>No unfinished targets recorded.</p>@endforelse
 @if($editable && \App\Support\LearningAccess::training(auth()->user(), $apprentice))
     <button name="after_save" value="targets">Save draft and open Action Plan</button>
 @endif
@@ -82,7 +82,7 @@
         </ul>
     </div>
 @endif
-<details><summary>Completed targets</summary>@foreach(collect($targets)->where('status','Completed') as $target)<p>{{$target['title']}} · {{$target['owner']}} · Completed {{$target['completion_date']??'Date not recorded'}}</p>@endforeach</details>
+<details><summary>Completed targets</summary>@foreach(collect($targets)->where('status','Completed') as $target)<p>@if(!empty($target['action_number']))Action {{ $target['action_number'] }} · @endif{{$target['title']}} · {{$target['owner']}} · Completed {{$target['completion_date']??'Date not recorded'}}</p>@endforeach</details>
 
 @if($editable && $review->exists && !empty($review->source_snapshot['action_plan']))
 <details><summary>Action Plan position captured</summary>
@@ -92,8 +92,19 @@
 @endif
 @unless($forParticipant)<p>Targets use the original Action Plan; saving this review does not create copies.</p>@endunless</section>
 <section class="panel" id="review-4"><span id="review-6"></span><h2>4. Finish</h2>
+@if(!$forParticipant && ($errors->has('prepare_plan_hash') || $errors->has('prepare_confirmed')))
+<div class="panel errors" role="alert">
+    @foreach($errors->get('prepare_plan_hash') as $msg)<p>{{ $msg }}</p>@endforeach
+    @foreach($errors->get('prepare_confirmed') as $msg)<p>{{ $msg }}</p>@endforeach
+    <p>
+        @if($errors->has('prepare_plan_hash'))<a href="{{ route('delivery.show', $apprentice) }}">Open delivery plan</a>@endif
+        @if($errors->has('prepare_plan_hash') && $errors->has('prepare_confirmed')) · @endif
+        @if($errors->has('prepare_confirmed'))<a href="#review-declaration">Go to review declaration</a>@endif
+    </p>
+</div>
+@endif
 @unless($forParticipant)<input type="hidden" name="fields[checked83]" value="0">@endunless
-<label class="check"><input type="checkbox" name="fields[checked83]" value="1" @checked($fieldValue('checked83', false))>I checked the progress figures and current plan, agreed realistic targets with the responsible people, and checked the review content.</label>
+<label id="review-declaration" class="check"><input id="prepare-confirmed" type="checkbox" name="fields[checked83]" value="1" @checked($fieldValue('checked83', false))>I checked the progress figures and current plan, agreed realistic targets with the responsible people, and checked the review content.</label>
 <p>Next review reference: {{$f['nextReview']??'Calculated after saving the actual meeting date'}} · not a booked appointment.</p>
 @if($editable)<div class="form-actions"><button class="primary" name="after_save" value="signoff">Save and continue to sign-off</button><button name="after_save" value="stay">Save draft</button></div><p>Preparing signatures freezes this checked version. Participants still need to sign.</p>@endif
 </section></fieldset>

@@ -378,9 +378,13 @@ Route::middleware(['auth', ActiveAccount::class, RequireSecondFactor::class, Req
     Route::get('/reviews/{review}/participant-record', [ElectronicReviewController::class, 'prepareForm'])->name('electronic-reviews.prepare-form');
     Route::post('/reviews/{review}/participant-record', [ElectronicReviewController::class, 'prepare'])->name('electronic-reviews.prepare');
     Route::get('/review-signing/{packet}', [ElectronicReviewController::class, 'show'])->whereUuid('packet')->name('electronic-reviews.show');
+    Route::get('/review-signing/{packet}/tablet', [ElectronicReviewController::class, 'tablet'])->whereUuid('packet')->name('electronic-reviews.tablet');
+    Route::post('/review-signing/{packet}/tablet/sign', [ElectronicReviewController::class, 'tabletSign'])->whereUuid('packet')->name('electronic-reviews.tablet.sign');
+    Route::post('/review-signing/{packet}/tablet/exit', [ElectronicReviewController::class, 'tabletExit'])->whereUuid('packet')->name('electronic-reviews.tablet.exit');
     Route::post('/review-signing/{packet}/release', [ElectronicReviewController::class, 'release'])->whereUuid('packet')->name('electronic-reviews.release');
     Route::post('/review-signing/{packet}/respond', [ElectronicReviewController::class, 'respond'])->middleware('throttle:6,1')->whereUuid('packet')->name('electronic-reviews.respond');
     Route::post('/review-signing/{packet}/complete', [ElectronicReviewController::class, 'retryCompletion'])->whereUuid('packet')->name('electronic-reviews.complete');
+    Route::post('/review-signing/{packet}/deliveries/retry', [ElectronicReviewController::class, 'retryDeliveries'])->whereUuid('packet')->name('electronic-reviews.deliveries.retry');
     Route::post('/review-signing/{packet}/quality-sample', [ElectronicReviewController::class, 'sample'])->whereUuid('packet')->name('electronic-reviews.sample');
     Route::post('/review-signing/{packet}/withdraw', [ElectronicReviewController::class, 'withdraw'])->whereUuid('packet')->name('electronic-reviews.withdraw');
     Route::get('/review-signing/{packet}/record.pdf', [ElectronicReviewController::class, 'download'])->whereUuid('packet')->name('electronic-reviews.pdf');
@@ -605,6 +609,7 @@ Route::middleware(['auth', ActiveAccount::class, RequireSecondFactor::class, Req
     Route::get('/apprentices/{apprentice}/formal-ksb-assessments', [FormalKsbAssessmentController::class, 'index'])->name('reviews.ksb.index');
     Route::post('/apprentices/{apprentice}/formal-ksb-assessments', [FormalKsbAssessmentController::class, 'store'])->name('reviews.ksb.store');
     Route::get('/apprentices/{apprentice}/reviews/new', [ProgressReviewController::class, 'form'])->name('reviews.create');
+    Route::get('/apprentices/{apprentice}/reviews/from-booking/{appointment}', [ProgressReviewController::class, 'fromBooking'])->whereUuid('appointment')->name('reviews.from-booking');
     Route::get('/apprentices/{apprentice}/reviews/history', [ProgressReviewController::class, 'history'])->name('reviews.history');
     Route::get('/apprentices/{apprentice}/reviews/{review}', [ProgressReviewController::class, 'form'])->name('reviews.edit');
     Route::post('/apprentices/{apprentice}/reviews/{review}/ready', [ProgressReviewController::class, 'ready'])->name('reviews.ready');

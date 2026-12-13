@@ -5,7 +5,7 @@
 @php
 $f=$review->fields??[];
 $editable=$review->state!=='Ready for signatures';
-$targets=$editable ? $actions->map(fn($a)=>['title'=>$a->title,'owner'=>$a->owner,'status'=>$a->currentStatus(),'due_date'=>$a->deadline()?->toDateString(),'completion_date'=>$a->completedOn()?->toDateString(),'relevance'=>$a->relevance])->all() : ($snapshot['action_plan']??[]);
+$targets=$editable ? $actions->map(fn($a)=>['action_number'=>$a->action_number,'title'=>$a->title,'owner'=>$a->owner,'status'=>$a->currentStatus(),'due_date'=>$a->deadline()?->toDateString(),'completion_date'=>$a->completedOn()?->toDateString(),'relevance'=>$a->relevance])->all() : ($snapshot['action_plan']??[]);
 $ctx = $snapshot['employer_context'] ?? \App\Support\ReviewProgress121::employerContext($apprentice);
 @endphp
 <div class="r121-review">

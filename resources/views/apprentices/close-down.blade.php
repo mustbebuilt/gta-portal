@@ -1,6 +1,13 @@
 @extends('layout')
 @section('title', 'Programme outcome')
 @section('content')
+@php
+    $attentionReturn = request()->query('return');
+    $safeAttentionReturn = is_string($attentionReturn)
+        && str_starts_with($attentionReturn, url('/needs-attention'))
+        ? $attentionReturn
+        : null;
+@endphp
 <header class="page-heading">
     <div>
         <p class="eyebrow">{{ $apprentice->first_name }} {{ $apprentice->last_name }} · {{ $apprentice->reference }}</p>
@@ -8,6 +15,9 @@
         <p>{{ $apprentice->programmeLabel() ?? 'Programme not recorded' }}</p>
     </div>
     <div class="toolbar">
+        @if($safeAttentionReturn)
+            <a class="button" href="{{ $safeAttentionReturn }}">Back to Needs attention</a>
+        @endif
         <a class="button" href="{{ route('apprentices.show', $apprentice) }}">Apprentice record</a>
         @if($admin)<a class="button" href="{{ route('apprentices.archive') }}">Apprentice archive</a>@endif
     </div>

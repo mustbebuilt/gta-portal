@@ -7,6 +7,7 @@ use App\Models\LearningTask;
 use App\Models\MonthlyScorecard;
 use App\Models\ProgressReviewDraft;
 use App\Models\Qualification;
+use App\Models\ReviewAppointment;
 use App\Models\SmartAction;
 use App\Models\TrainingSession;
 use App\Models\TrainingTopic;
@@ -76,6 +77,69 @@ class ProgressReviewController extends Controller
             [$person->id => \App\Support\ReviewWorkspace::position($actor, $person)]
         ) : collect();
         return view('reviews.index', ['preparation' => $preparation, 'preparationView' => $preparationView, 'apprentices'=>$apprentices,'positions'=>$positions,'triageCounts'=>$triageCounts,'triageView'=>$triageView,'reviewRows'=>$reviewRows,'reviewCounts'=>$followup['counts'],'reviewView'=>$view,'reviewSearch'=>$search,'manager'=>Access::manager($r->user()),'reminderPreview'=>Access::manager($r->user()) ? \App\Support\ReviewReminders::generate() : null,'reminderScheduleEnabled'=>(bool)config('portal_reminders.scheduled',false),'lastReminderRun'=>Access::manager($r->user()) ? DB::table('portal_reminder_runs')->latest('id')->first() : null]);
+    }
+
+    public function fromBooking(Request $r, Apprentice $apprentice, ReviewAppointment $appointment): RedirectResponse
+    {
+        abort_unless($this->allowed($r, $apprentice), 403);
+        abort_unless($appointment->apprentice_id === $apprentice->id, 404);
+        abort_unless(\App\Support\ReviewAppointments::intact($appointment), 409, 'This booking needs checking before preparing a review.');
+
+        $draft = DB::transaction(function () use ($r, $apprentice, $appointment): ProgressReviewDraft {
+            $fresh = Apprentice::whereKey($apprentice->id)->lockForUpdate()->firstOrFail();
+            $appt = ReviewAppointment::whereKey($appointment->id)->lockForUpdate()->firstOrFail();
+
+            $existing = ProgressReviewDraft::where('apprentice_id', $fresh->id)
+                ->where('review_appointment_id', $appt->id)
+                ->whereIn('state', ['Draft', 'Ready for signatures', 'Signed'])
+                ->lockForUpdate()
+                ->first();
+            if ($existing) {
+                return $existing;
+            }
+
+            $defaults = \App\Support\ReviewAutomation::defaults($fresh);
+            $logistics = $appt->source['logistics'] ?? [];
+            $parties = $appt->source['basis']['parties'] ?? [];
+            $date = (string) ($logistics['date'] ?? today()->toDateString());
+            if ($date > today()->toDateString()) {
+                $date = today()->toDateString();
+            }
+            $modeRaw = mb_strtolower((string) ($logistics['mode'] ?? ''));
+            $method = match (true) {
+                str_contains($modeRaw, 'remote'), str_contains($modeRaw, 'video'), str_contains($modeRaw, 'online') => 'Video meeting',
+                str_contains($modeRaw, 'phone'), str_contains($modeRaw, 'tel') => 'Telephone',
+                default => 'Face to face',
+            };
+            $fields = [
+                'format83' => 'simple83',
+                'reviewDate' => $date,
+                'trainingFrom' => $defaults['trainingFrom'],
+                'nextReview' => Carbon::parse($date)->addDays(70)->toDateString(),
+                'method' => $method,
+                'employerRep' => $parties['employer']['name'] ?? ($defaults['employerRep'] ?? null),
+                'mentor' => $parties['mentor']['name'] ?? ($defaults['mentor'] ?? null),
+                'tutor' => $parties['host']['name'] ?? ($defaults['tutor'] ?? $fresh->tutor?->name),
+            ];
+            $snapshot = \App\Support\ReviewSnapshot::capture($fresh, ['trainingFrom' => $fields['trainingFrom'], 'reviewDate' => $fields['reviewDate']]);
+            $facts = \App\Support\ReviewFacts83::fill([], $snapshot);
+            foreach (['learning', 'progressDiscussion'] as $key) {
+                if (filled($facts[$key] ?? null)) {
+                    $fields[$key] = $facts[$key];
+                }
+            }
+
+            return ProgressReviewDraft::create([
+                'apprentice_id' => $fresh->id,
+                'author_id' => $r->user()->id,
+                'review_appointment_id' => $appt->id,
+                'draft_token' => (string) Str::uuid(),
+                'fields' => $fields,
+                'source_snapshot' => $snapshot,
+            ]);
+        });
+
+        return to_route('reviews.edit', [$apprentice, $draft, ...\App\Support\Workday83::returnParameters($r)]);
     }
 
     public function history(Request $r, Apprentice $apprentice): View
@@ -188,7 +252,13 @@ class ProgressReviewController extends Controller
         }
         $rules['fields.safetyAnswer'] = ['nullable', Rule::in(['yes','no','private'])];
         $rules['fields.safetyFollowup'] = ['nullable', 'string', 'max:250'];
-        $data = $r->validate($rules);
+        $messages = [
+            'prepare_plan_hash.required' => 'Obtain and confirm a current approved delivery plan before preparing signatures.',
+            'prepare_plan_hash.size' => 'The linked delivery plan reference is incomplete. Open the delivery plan and try again.',
+            'prepare_confirmed.required' => 'Tick the review declaration to confirm you have checked the review before preparing signatures.',
+            'prepare_confirmed.accepted' => 'Tick the review declaration to confirm you have checked the review before preparing signatures.',
+        ];
+        $data = $r->validate($rules, $messages);
         $keys = array_map(fn ($key) => substr($key, 7), array_filter(array_keys($rules), fn ($key) => str_starts_with($key, 'fields.')));
         $fields = collect($data['fields'])->only($keys)->all();
         if (filled($fields['trainingFrom'] ?? null) && filled($fields['reviewDate'] ?? null) && $fields['trainingFrom'] > $fields['reviewDate']) {

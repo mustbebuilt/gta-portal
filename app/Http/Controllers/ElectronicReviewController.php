@@ -147,6 +147,7 @@ class ElectronicReviewController extends Controller
             'samples' => $manager && $packet->state === 'Checked' ? \App\Support\ReviewQualitySamples::forPacket($packet) : collect(),
             'canSample' => $manager && $packet->state === 'Checked',
             'sampleOwners' => $manager && $packet->state === 'Checked' ? \App\Models\User::where('active', true)->whereIn('role', ['admin', 'ceo', 'manager', 'tutor'])->orderBy('name')->get(['id', 'name']) : collect(),
+            'deliveries' => $staff && $packet->state === 'Checked' ? \App\Models\ReviewPdfDelivery::where('electronic_review_packet_id', $packet->id)->orderBy('id')->get() : collect(),
             'events' => $events,
         ]);
     }
@@ -173,6 +174,74 @@ class ElectronicReviewController extends Controller
         };
 
         return to_route('electronic-reviews.show', $packet)->with('status', $message);
+    }
+
+    public function tablet(Request $r, Packet $packet)
+    {
+        $a = Apprentice::findOrFail($packet->apprentice_id);
+        abort_unless(E::staff($r->user(), $a), 403);
+        abort_unless(E::intact($packet), 409, 'The participant record needs checking by GTA.');
+        $signers = $packet->signers()->orderBy('role')->get();
+        $pending = $signers->where('state', 'Pending')->values();
+        $current = in_array($packet->state, ['Draft', 'Released', 'All signed'], true) ? E::current($packet) : null;
+
+        $r->session()->put('tablet_signing_lock', [
+            'packet_id' => $packet->id,
+            'staff_id' => $r->user()->id,
+            'staff_auth_version' => $this->auth($r),
+        ]);
+
+        return $this->page('tablet', [
+            'packet' => $packet,
+            'document' => $packet->snapshot['document'],
+            'signers' => $signers,
+            'pendingSigners' => $pending,
+            'current' => $current,
+        ]);
+    }
+
+    public function tabletSign(Request $r, Packet $packet)
+    {
+        $d = $r->validate([
+            'role' => ['required', Rule::in(array_keys(E::ROLES))],
+            'document_hash' => ['required', 'string', 'regex:/^[a-f0-9]{64}$/D'],
+            'typed_name' => ['required', 'string', 'max:255'],
+            'signature_svg' => ['required', 'string', 'max:20000'],
+            'identity_confirmed' => ['accepted'],
+            'confirmed' => ['accepted'],
+        ]);
+        $result = E::respondOnTablet($r->user(), $this->auth($r), $packet, $d);
+
+        $message = match ($result['outcome']) {
+            'completed' => 'Signature recorded. All three signatures are recorded and the review is complete. Next due '.\Carbon\Carbon::parse($result['next_due'])->format('j F Y').'.',
+            'completion_held' => 'Signature recorded. All three signatures are saved; completion needs checking: '.$result['problem'],
+            'already_signed' => 'This signature was already recorded on the tablet.',
+            default => 'Signature recorded on tablet. '.($result['remaining'] ? 'Hand over for next signer: '.implode(', ', $result['remaining']).'.' : ''),
+        };
+
+        return to_route('electronic-reviews.tablet', $packet)->with('status', $message);
+    }
+
+    public function tabletExit(Request $r, Packet $packet)
+    {
+        $d = $r->validate(['current_password' => ['required', 'string', 'max:1000']]);
+        if (! \Illuminate\Support\Facades\Hash::check($d['current_password'], $r->user()->password)) {
+            return back()->withErrors(['current_password' => 'Confirm your staff password to exit tablet handover mode.']);
+        }
+        $r->session()->forget('tablet_signing_lock');
+
+        return to_route('electronic-reviews.show', $packet)->with('status', 'Returned to staff review controls.');
+    }
+
+    public function retryDeliveries(Request $r, Packet $packet)
+    {
+        $results = \App\Support\ReviewPdfDistribution::retryFailed($r->user(), $this->auth($r), $packet);
+        $held = collect($results)->where('status', 'held')->count();
+        $failed = collect($results)->where('status', 'failed')->count();
+
+        return back()->with('status', ($held || $failed)
+            ? 'Retried unsent PDF copies. Still held: '.$held.', failed: '.$failed.'.'
+            : 'All completed progress review PDF copies are sent.');
     }
 
     public function retryCompletion(Request $r, Packet $packet)

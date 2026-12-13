@@ -168,6 +168,29 @@ class SignedReviews
         return ['confirmed_count' => $records->count() - $invalid, 'integrity_checks' => $invalid, 'latest_record_id' => $latest?->id, 'last_meeting' => $latest?->meeting_date->toDateString(), 'next_due' => $due?->toDateString(), 'status' => $invalid ? 'Evidence integrity needs checking' : (! $due ? 'History to check' : ($due->lt(today()) ? 'Overdue tracked reference' : ($due->isToday() ? 'Due today' : 'Future tracked reference'))), 'first_review_reference' => $a->start_date?->copy()->addDays(70)->toDateString(), 'basis' => $due ? 'Latest unwithdrawn independently checked signed copy in this portal' : 'No reliable completed-copy reference; check historical records', 'history_completeness' => 'Not verified; no whole-cohort compliance rate inferred'];
     }
 
+    /**
+     * Reconcile confirmed due dates vs provisional first-review references across profile, appointments, and calendar.
+     */
+    public static function dueDateSummary(Apprentice $a, ?array $cycle = null): array
+    {
+        $cycle ??= self::cycle($a);
+        $confirmed = $cycle['next_due'] ?? null;
+        $provisional = $confirmed ? null : ($cycle['first_review_reference'] ?? null);
+        $isProvisional = $confirmed === null && filled($provisional);
+
+        return [
+            'confirmed_due' => $confirmed,
+            'provisional_reference' => $provisional,
+            'is_provisional' => $isProvisional,
+            'display' => $confirmed
+                ?? ($isProvisional
+                    ? 'Provisional first-review reference: '.$provisional.' (no completed review recorded yet)'
+                    : 'Check review history'),
+            'short_display' => $confirmed
+                ?? ($isProvisional ? 'Provisional: '.$provisional : 'Check review history'),
+        ];
+    }
+
     public static function nextDueByApprentice(array $apprenticeIds): array
     {
         if (! $apprenticeIds) {

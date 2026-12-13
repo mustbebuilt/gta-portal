@@ -353,7 +353,7 @@ class ElectronicReviews
                 $row = collect($r->source_snapshot['action_plan'] ?? [])->firstWhere('id', (int) $id);
                 if (! $row) {
                     self::fail('Select only actions captured in this frozen review.');
-                }$actions[] = collect($row)->only('id', 'title', 'owner', 'status', 'due_date', 'completion_date')->all();
+                }$actions[] = collect($row)->only('id', 'action_number', 'title', 'owner', 'status', 'due_date', 'completion_date')->all();
             }
             $document = ['reference' => $a->reference, 'apprentice_name' => $a->first_name.' '.$a->last_name, 'employer' => $a->employerLabel(), 'review_id' => $r->id, 'review_version' => $r->version, 'fields' => collect($r->fields)->only(array_keys(self::FIELDS))->all(), 'actions' => $actions, 'excluded' => 'Restricted support needs/summary, questionnaires, careers, private feedback, evidence files and internal source snapshots are not included.'];
             if (($r->fields['format83'] ?? null) === 'simple83') {
@@ -468,8 +468,9 @@ class ElectronicReviews
             abort_unless(self::participantView($actor, $p), 403);
             $slot = Signer::where('packet_id', $p->id)->where('user_id', $actor->id)->lockForUpdate()->firstOrFail();
             // A refresh or double-click resubmitting an already recorded identical signature is
-            // acknowledged without a second signature, event, completion or error message.
-            if ($slot->state === 'Signed' && ($d['decision'] ?? null) === 'Signed'
+            // acknowledged without a second signature, event, completion or error message, unless withdrawn/declined.
+            if (in_array($p->state, ['Released', 'All signed', 'Checked'], true)
+                && $slot->state === 'Signed' && ($d['decision'] ?? null) === 'Signed'
                 && hash_equals((string) ($slot->attestation['snapshot_hash'] ?? ''), (string) $d['document_hash'])
                 && self::signerIntact($slot, $p)) {
                 return ['outcome' => 'already_signed', 'packet_id' => $p->id, 'actor_id' => $actor->id];
@@ -511,6 +512,108 @@ class ElectronicReviews
         });
 
         // The signature above is committed first, so a completion problem can never lose it.
+        $problem = null;
+        $record = null;
+        $fresh = Packet::findOrFail($result['packet_id']);
+        if ($result['outcome'] === 'third_signature') {
+            [$record, $problem] = self::attemptCompletion($fresh, User::findOrFail($result['actor_id']), 'third_signature');
+            $fresh->refresh();
+        } elseif ($result['outcome'] === 'already_signed' && $fresh->state === 'Checked' && $fresh->signed_review_record_id) {
+            $record = SignedReviewRecord::find($fresh->signed_review_record_id);
+        }
+
+        $remaining = Signer::where('packet_id', $fresh->id)->where('state', 'Pending')->orderBy('role')->get()
+            ->map(fn (Signer $s) => self::ROLES[$s->role].' ('.$s->expected_name.')')->values()->all();
+
+        return [
+            'outcome' => $result['outcome'] === 'already_signed' ? 'already_signed' : ($record ? 'completed' : ($result['outcome'] === 'third_signature' ? 'completion_held' : $result['outcome'])),
+            'remaining' => $remaining,
+            'record_id' => $record?->id,
+            'next_due' => $record ? $record->meeting_date->copy()->addDays(70)->toDateString() : null,
+            'problem' => $problem,
+        ];
+    }
+
+    /**
+     * Supervised in-person tablet handover signature for one of the three authorised participant roles.
+     * Supports mixing tablet and remote signatures and automatically completes at the third signature.
+     *
+     * @return array{outcome: string, remaining: list<string>, record_id: ?int, next_due: ?string, problem: ?string}
+     */
+    public static function respondOnTablet(User $staffUser, int $staffAuth, Packet $packet, array $d): array
+    {
+        $role = (string) ($d['role'] ?? '');
+        if (! array_key_exists($role, self::ROLES)) {
+            self::fail('Only the Apprentice, Employer representative or Learning & Progress Mentor can sign a review.');
+        }
+
+        $result = DB::transaction(function () use ($staffUser, $staffAuth, $packet, $role, $d): array {
+            $a = Apprentice::whereKey($packet->apprentice_id)->lockForUpdate()->firstOrFail();
+            $staffActor = self::actor($staffUser, $staffAuth);
+            abort_unless(self::staff($staffActor, $a), 403);
+            Review::whereKey($packet->progress_review_draft_id)->lockForUpdate()->firstOrFail();
+            $p = Packet::whereKey($packet->id)->lockForUpdate()->firstOrFail();
+            $slot = Signer::where('packet_id', $p->id)->where('role', $role)->lockForUpdate()->firstOrFail();
+
+            if (in_array($p->state, ['Released', 'All signed', 'Checked'], true)
+                && $slot->state === 'Signed'
+                && hash_equals((string) ($slot->attestation['snapshot_hash'] ?? ''), (string) $d['document_hash'])
+                && self::signerIntact($slot, $p)) {
+                return ['outcome' => 'already_signed', 'packet_id' => $p->id, 'actor_id' => $staffActor->id];
+            }
+
+            if ($p->state !== 'Released' || ! self::current($p, true) || $slot->state !== 'Pending' || ! self::signerIntact($slot, $p) || ! hash_equals($p->snapshot_hash, (string) $d['document_hash'])) {
+                self::fail('This review copy or participant authority changed or expired. Reopen the current signing page.');
+            }
+            if (self::name((string) $d['typed_name']) !== self::name($slot->expected_name) || empty($d['confirmed']) || empty($d['identity_confirmed'])) {
+                self::fail('Confirm the named signer’s identity, type their recorded name and tick the declaration.');
+            }
+
+            $svg = trim((string) ($d['signature_svg'] ?? ''));
+            if ($svg === '' || mb_strlen($svg) > 20000) {
+                self::fail('Draw a clear signature before confirming.');
+            }
+
+            $at = now()->startOfSecond();
+            $participantUser = User::whereKey($slot->user_id)->firstOrFail();
+            $attestation = [
+                'packet_id' => $p->id,
+                'snapshot_hash' => $p->snapshot_hash,
+                'role' => $slot->role,
+                'user_id' => $slot->user_id,
+                'name' => $slot->expected_name,
+                'identity_hash' => $slot->identity_hash,
+                'auth_version' => $slot->auth_version,
+                'decision' => 'Signed',
+                'at' => $at->toIso8601String(),
+                'intent' => self::INTENT,
+                'private_reason' => null,
+                'authentication' => 'in-person staff-supervised tablet handover (staff #'.$staffActor->id.', '.$participantUser->email.')',
+                'signing_mode' => 'tablet',
+                'signature_hash' => hash('sha256', $svg),
+            ];
+            $slot->state = 'Signed';
+            $slot->signing_mode = 'tablet';
+            $slot->signature_svg = $svg;
+            $slot->signature_hash = hash('sha256', $svg);
+            $slot->attestation = $attestation;
+            $slot->attestation_hash = self::digest($attestation);
+            $slot->attested_at = $at;
+            $slot->version++;
+            $slot->save();
+
+            $allSigned = false;
+            if (Signer::where('packet_id', $p->id)->where('state', 'Signed')->count() === 3) {
+                $p->state = 'All signed';
+                $allSigned = true;
+            }
+            $p->version++;
+            $p->save();
+            self::event($staffActor, $p, null, 'participant_signed_tablet', $p->version, $slot->role);
+
+            return ['outcome' => $allSigned ? 'third_signature' : 'signed', 'packet_id' => $p->id, 'actor_id' => $staffActor->id];
+        });
+
         $problem = null;
         $record = null;
         $fresh = Packet::findOrFail($result['packet_id']);
@@ -616,7 +719,7 @@ class ElectronicReviews
         $entry = null;
         $temporary = null;
         try {
-            return DB::transaction(function () use ($packet, $actor, $trigger, &$entry, &$temporary) {
+            $record = DB::transaction(function () use ($packet, $actor, $trigger, &$entry, &$temporary) {
                 $a = Apprentice::whereKey($packet->apprentice_id)->lockForUpdate()->firstOrFail();
                 $r = Review::whereKey($packet->progress_review_draft_id)->lockForUpdate()->firstOrFail();
                 $p = Packet::whereKey($packet->id)->lockForUpdate()->firstOrFail();
@@ -663,6 +766,16 @@ class ElectronicReviews
 
                 return $record;
             });
+
+            if ($trigger !== 'legacy_reconciliation') {
+                try {
+                    ReviewPdfDistribution::dispatchForCompleted($packet->fresh(), $record, $actor);
+                } catch (\Throwable $mailEx) {
+                    report($mailEx);
+                }
+            }
+
+            return $record;
         } catch (\Throwable $e) {
             if ($entry) {
                 PrivateEvidence::delete($entry);

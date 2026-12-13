@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Mail\CompletedProgressReviewMail;
 use App\Models\Apprentice;
 use App\Models\ElectronicReviewSigner as Signer;
 use App\Models\Employer;
@@ -654,11 +655,18 @@ class ElectronicReviewTest extends TestCase
         Http::preventStrayRequests();
         Mail::fake();
         $f = $this->fixture();
-        $this->allSigned($f);
+        $this->release($f);
+        $this->sign($f, $f['learner']);
+        $this->sign($f, $f['employer']);
+        Mail::assertNothingSent();
+
+        // Third valid signature completes the review and dispatches only the 3 individual completed-review PDFs
+        $this->sign($f, $f['mentor']);
         $this->confirm($f);
         foreach (['learning_tasks', 'qualifications', 'gateway_readiness_checks', 'survey_receipts'] as $table) {
             $this->assertDatabaseCount($table, 0);
-        }Mail::assertNothingSent();
+        }
+        Mail::assertSent(CompletedProgressReviewMail::class, 3);
         Http::assertNothingSent();
     }
 

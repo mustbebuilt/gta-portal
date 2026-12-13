@@ -28,7 +28,10 @@
         @endif
         <div class="metric">
             Review due
-            <strong>{{ $overview83['review_due'] ?? 'Check review history' }}</strong>
+            <strong>{{ $overview83['review_due_summary']['short_display'] ?? $overview83['review_due'] ?? 'Check review history' }}</strong>
+            @if(!empty($overview83['review_due_summary']['is_provisional']))
+                <small>Provisional first-review reference (no completed review yet)</small>
+            @endif
             @if(auth()->user()->role !== 'apprentice' && ($next['kind'] ?? null) !== 'review')
                 <a href="{{ \App\Support\PortalActions::destination(auth()->user(), $apprentice, 'reviews') }}">Progress reviews</a>
             @endif
