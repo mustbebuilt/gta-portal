@@ -200,7 +200,10 @@ class DashboardController extends Controller
             }
             $waitingTasks = $tasks;
         }
-        $topics = TrainingTopic::whereIn('apprentice_id', $ids)->get();
+        $topics = TrainingTopic::whereIn('apprentice_id', $ids)->get([
+            'id', 'apprentice_id', 'subject', 'level', 'topic', 'area',
+            'status', 'evidence_stage', 'planned_hours', 'completion_date', 'version',
+        ]);
         $qualifications = Qualification::whereIn('apprentice_id', $ids)->get();
         $actions = SmartAction::with([
             'task' => fn ($q) => $q->select('id', 'apprentice_id', 'reference', 'block', 'title', 'status', 'due_date', 'submitted_at'),

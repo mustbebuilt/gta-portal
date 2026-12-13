@@ -16,11 +16,14 @@ class OtjPosition
         return RegisterTraining::sessionSummary($session, $trainingRecord)['subjects_label'];
     }
 
-    public static function forApprentice(Apprentice $a): array
+    public static function forApprentice(Apprentice $a, ?string $asOfDate = null): array
     {
+        $todayStr = today(config('app.timezone'))->toDateString();
+        $effectiveDate = $asOfDate ?? $todayStr;
+        $memoKey = $asOfDate !== null ? 'otj_sessions_v1:'.$asOfDate : 'otj_sessions_v1';
         $frameIds = ReportRead85::ids();
         if ($frameIds !== null && in_array($a->id, $frameIds, true)) {
-            $batched = ReportRead85::remember('otj_sessions_v1', function () use ($frameIds): array {
+            $batched = ReportRead85::remember($memoKey, function () use ($frameIds, $asOfDate, $todayStr): array {
                 $allowed = array_flip($frameIds);
                 $byApprentice = [];
                 foreach ($frameIds as $id) {
@@ -37,7 +40,14 @@ class OtjPosition
                 foreach ($sessions as $s) {
                     $dateStr = substr((string) $s->session_date, 0, 10);
                     $endTime = strlen((string) $s->end_time) === 5 ? $s->end_time.':00' : (string) $s->end_time;
-                    if ($dateStr.' '.$endTime > $nowLocal) {
+                    if ($asOfDate !== null) {
+                        if ($dateStr > $asOfDate) {
+                            continue;
+                        }
+                        if ($asOfDate >= $todayStr && $dateStr.' '.$endTime > $nowLocal) {
+                            continue;
+                        }
+                    } elseif ($dateStr.' '.$endTime > $nowLocal) {
                         continue;
                     }
                     $raw = is_string($s->members) ? json_decode($s->members, true) : $s->members;
@@ -136,7 +146,15 @@ class OtjPosition
                 ? collect()
                 : RegisterTrainingRecord::whereIn('training_session_id', $sessions->pluck('id')->all())->get()->keyBy('training_session_id');
             foreach ($sessions as $s) {
-                if (! $s->ended()) {
+                $sessionDateStr = $s->session_date->toDateString();
+                if ($asOfDate !== null) {
+                    if ($sessionDateStr > $asOfDate) {
+                        continue;
+                    }
+                    if ($asOfDate >= $todayStr && ! $s->ended()) {
+                        continue;
+                    }
+                } elseif (! $s->ended()) {
                     continue;
                 }
                 $roster = RegisterFollowup::roster($s);
@@ -174,7 +192,15 @@ class OtjPosition
             }
         }
         foreach (ReportRead85::rows(ExtraTraining::class, $a->id, fn () => ExtraTraining::where('apprentice_id', $a->id)->orderBy('training_date')->orderBy('id')->get())->sortBy(fn ($row) => [$row->training_date->toDateString(), $row->id]) as $e) {
-            if (! $e->occurred()) {
+            $extraDateStr = $e->training_date->toDateString();
+            if ($asOfDate !== null) {
+                if ($extraDateStr > $asOfDate) {
+                    continue;
+                }
+                if ($asOfDate >= $todayStr && ! $e->occurred()) {
+                    continue;
+                }
+            } elseif (! $e->occurred()) {
                 continue;
             }
             $included = ! $e->withdrawn_at && $e->approval && $e->minutes > 0;
@@ -182,10 +208,15 @@ class OtjPosition
             if (! $included && ! $e->withdrawn_at) {
                 $pending++;
             }
-            $rows[] = ['kind' => 'extra', 'id' => $e->id, 'date' => $e->training_date->toDateString(), 'title' => $e->topic, 'minutes' => $included ? (int) $e->minutes : 0, 'state' => $state, 'code' => null, 'source_version' => $e->version];
+            $rows[] = ['kind' => 'extra', 'id' => $e->id, 'date' => $extraDateStr, 'title' => $e->topic, 'minutes' => $included ? (int) $e->minutes : 0, 'state' => $state, 'code' => null, 'source_version' => $e->version];
         }
         $historical = HistoricalOtj::ledger($a);
-        $invalid += count(array_filter($historical, fn ($r) => $r['data_check']));
+        if ($asOfDate !== null) {
+            $historical = array_values(array_filter($historical, fn ($r) => ($r['date'] ?? '') <= $asOfDate));
+            $invalid += count(array_filter($historical, fn ($r) => $r['data_check']));
+        } else {
+            $invalid += count(array_filter($historical, fn ($r) => $r['data_check']));
+        }
         $rows = [...$rows, ...$historical];
         usort($rows, fn ($x, $y) => [$x['date'], $x['kind'], $x['id']] <=> [$y['date'], $y['kind'], $y['id']]);
         $cumulative = 0;
@@ -197,14 +228,16 @@ class OtjPosition
         $plan = DeliveryPlan::approved($a);
         $target = $plan ? (float) $plan['details']['target_hours'] : null;
         // No daily interpolation: planned hours become due only after a whole block has ended.
-        $due = $plan ? array_sum(array_column(array_filter($plan['blocks'], fn ($b) => $b['number'] < 12 && $b['end'] < today()->toDateString()), 'hours')) : null;
-        $summary = ['captured_at' => now()->toIso8601String(), 'date' => today()->toDateString(), 'session_minutes' => array_sum(array_column(array_filter($rows, fn ($r) => $r['kind'] === 'session'), 'minutes')), 'historical_minutes' => array_sum(array_column($historical, 'minutes')), 'extra_minutes' => array_sum(array_column(array_filter($rows, fn ($r) => $r['kind'] === 'extra'), 'minutes')), 'recorded_minutes' => $cumulative, 'pending_sources' => $pending, 'invalid_sources' => $invalid, 'target_hours' => $target, 'plan_hash' => $plan['hash'] ?? null, 'plan_source' => $plan['details']['source_ref'] ?? null, 'planned_due_hours' => $due, 'recorded_percent' => $target > 0 ? $cumulative / 60 / $target * 100 : null, 'loaded_record_gap_hours' => $due !== null ? max(0, $due - $cumulative / 60) : null, 'historical_completeness' => 'Not verified; loaded source records only', 'pace_basis' => 'Planned hours in blocks ending before today; no assumed daily distribution or historic target reconstruction'];
+        $due = $plan ? array_sum(array_column(array_filter($plan['blocks'], fn ($b) => $b['number'] < 12 && $b['end'] < $effectiveDate), 'hours')) : null;
+        $summary = ['captured_at' => now()->toIso8601String(), 'date' => $effectiveDate, 'session_minutes' => array_sum(array_column(array_filter($rows, fn ($r) => $r['kind'] === 'session'), 'minutes')), 'historical_minutes' => array_sum(array_column($historical, 'minutes')), 'extra_minutes' => array_sum(array_column(array_filter($rows, fn ($r) => $r['kind'] === 'extra'), 'minutes')), 'recorded_minutes' => $cumulative, 'pending_sources' => $pending, 'invalid_sources' => $invalid, 'target_hours' => $target, 'plan_hash' => $plan['hash'] ?? null, 'plan_source' => $plan['details']['source_ref'] ?? null, 'planned_due_hours' => $due, 'recorded_percent' => $target > 0 ? $cumulative / 60 / $target * 100 : null, 'loaded_record_gap_hours' => $due !== null ? max(0, $due - $cumulative / 60) : null, 'historical_completeness' => 'Not verified; loaded source records only', 'pace_basis' => 'Planned hours in blocks ending before '.$effectiveDate.'; no assumed daily distribution or historic target reconstruction'];
 
-        $expected = self::progressiveHours($plan, today()->toDateString());
+        $expected = self::progressiveHours($plan, $effectiveDate);
         $summary['has_source_records'] = $rows !== [];
         $summary['progressive_expected_hours'] = $expected;
         $summary['progressive_gap_hours'] = $expected === null ? null : round(max(0, $expected - $cumulative / 60), 2);
-        $summary['progressive_basis'] = 'Indicative pace by elapsed calendar days within each dated training block. Includes time up to the start of today.';
+        $summary['progressive_basis'] = $asOfDate !== null
+            ? 'Indicative pace by elapsed calendar days within each dated training block up to '.$effectiveDate.'.'
+            : 'Indicative pace by elapsed calendar days within each dated training block. Includes time up to the start of today.';
 
         return ['summary' => $summary, 'rows' => $rows];
     }

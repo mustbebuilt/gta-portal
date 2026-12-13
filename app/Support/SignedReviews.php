@@ -38,7 +38,16 @@ class SignedReviews
     {
         if (($r->snapshot['origin'] ?? null) === 'electronic') {
             if ($packet === false) {
-                $packet = ElectronicReviewPacket::find($r->snapshot['electronic_packet_id'] ?? null);
+                $frameIds = ReportRead85::ids();
+                if ($frameIds !== null && in_array($r->apprentice_id, $frameIds, true)) {
+                    $batchedPackets = ReportRead85::remember(
+                        'electronic_review_packets_by_id',
+                        fn () => ElectronicReviewPacket::whereIn('apprentice_id', $frameIds)->get()->keyBy('id')
+                    );
+                    $packet = $batchedPackets->get($r->snapshot['electronic_packet_id'] ?? null);
+                } else {
+                    $packet = ElectronicReviewPacket::find($r->snapshot['electronic_packet_id'] ?? null);
+                }
             }
             if (! $packet || $packet->signed_review_record_id !== $r->id || ($r->snapshot['packet_hash'] ?? null) !== $packet->snapshot_hash || ($packet->completion['file_sha256'] ?? null) !== ($r->file['sha256'] ?? null) || ! ElectronicReviews::recordIntact($packet, $r)) {
                 return false;

@@ -12,7 +12,8 @@
 </header>
 <section class="panel" aria-labelledby="visual-report-limit">
     <h2 id="visual-report-limit">{{ $report['count'] }} apprentice records in this selection</h2>
-    <p>Visual reports display up to 200 apprentice records. Choose a group or open an individual apprentice’s report.</p>
+    <p>Visual reports display up to 200 apprentice records per page. Choose a group, open an individual apprentice’s report, or view the paginated multi-page report.</p>
+    <p><a class="button primary" href="{{ route('visual-reports.index', array_filter(['group' => $report['group'], 'from' => $report['from'], 'to' => $report['to'], 'page' => 1])) }}">View paginated report (200 per page · {{ $report['count'] }} total)</a></p>
     @if($report['groups']->isNotEmpty())
         <form method="get" action="{{ route('visual-reports.index') }}">
             <label for="visual-report-group">Group</label>

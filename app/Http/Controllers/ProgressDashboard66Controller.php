@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Support\ApprenticeList;
 use App\Support\ProgressDashboard66 as Dash;
 use App\Support\ProgressReturn68;
+use App\Support\SpreadsheetSafeExport;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
@@ -76,7 +77,7 @@ return response()->view('progress66.state', ['message' => $e->getMessage(), 'dem
                 $type = 'application/json';
             } else {
                 $stream = fopen('php://temp', 'w+');
-                $safeCell = fn ($v) => is_string($v) && preg_match('/^(?:\s*[=+@\-]|[\t\r\n])/u', $v) ? "'".$v : $v;
+                $safeCell = fn ($v) => SpreadsheetSafeExport::cell($v);
                 fputcsv($stream, array_map($safeCell, [$label, $person['reference'], 'Captured '.$report['captured_at']]), ',', '"', '');
                 fputcsv($stream, ['Date', 'Event', 'Category', 'Recorded or planned'], ',', '"', '');
                 foreach ($person['roadmap']['events'] as $event) {
@@ -103,7 +104,7 @@ return response()->view('progress66.state', ['message' => $e->getMessage(), 'dem
             $type = 'application/json';
         } else {
             $stream = fopen('php://temp', 'w+');
-            $cell = fn ($v) => is_string($v) && preg_match('/^(?:\s*[=+@\-]|[\t\r\n])/u', $v) ? "'".$v : $v;
+            $cell = fn ($v) => SpreadsheetSafeExport::cell($v);
             fputcsv($stream, array_map($cell, [$label, 'Captured '.$report['captured_at'], 'Attendance '.$report['period'], 'Current source '.$report['source_as_of']]), ',', '"', '');
             fputcsv($stream, ['Reference', 'Apprentice', 'Programme', 'Approved tasks', 'Allocated tasks', 'Awaiting marking', 'Expected tasks due', 'Attendance %', 'Attended records', 'Expected records', 'Unmarked records', 'Recorded OTJ hours', 'Approved target hours', 'Due-plan hours', 'Review due reference', 'Forecast'], ',', '"', '');
             foreach ($report['details'] as $a) {
