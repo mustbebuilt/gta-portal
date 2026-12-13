@@ -104,7 +104,10 @@ class DashboardController extends Controller
 
     public function journey(Request $r, Apprentice $apprentice): Response
     {
-        abort_unless(Access::training($r->user(), $apprentice), 403);
+        abort_unless(\App\Support\JourneyOverview::allowed($r->user(), $apprentice), 403);
+        if (\Illuminate\Support\Facades\Gate::forUser($r->user())->allows('view', $apprentice)) {
+            \App\Support\RecentPortalRecords::recordApprentice($r, $apprentice);
+        }
 
         return response()->view('dashboard.journey', ['apprentice' => $apprentice]+\App\Support\JourneyOverview::for($r->user(),$apprentice))->header('Cache-Control','no-store, private')->header('Referrer-Policy','no-referrer');
     }

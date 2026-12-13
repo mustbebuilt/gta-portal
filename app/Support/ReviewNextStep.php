@@ -12,9 +12,9 @@ class ReviewNextStep
 {
     public static function for(User $user, Apprentice $a): array
     {
-        abort_unless(LearningAccess::training($user, $a), 403);
-        $checks = 0;
+        abort_unless(LearningAccess::training($user, $a) || JourneyOverview::allowed($user, $a), 403);
         $milestones = [];
+        $checks = 0;
         foreach (ReportRead85::rows(SignedReviewRecord::class, $a->id, fn () => SignedReviewRecord::where('apprentice_id', $a->id)->get())->whereNotNull('checked_at')->whereNull('withdrawn_at')->sortBy(fn ($record) => [$record->meeting_date->toDateString(), $record->id]) as $record) {
             try {
                 $completedAtThirdSignature = ! $record->checked_by

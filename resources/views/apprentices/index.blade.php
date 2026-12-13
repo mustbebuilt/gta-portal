@@ -54,6 +54,9 @@
                 </div>
                 <div class="toolbar">
                     <a class="button primary" href="{{ route('apprentices.show', ['apprentice' => $record] + $origin) }}">Open record<span class="sr-only"> for {{ $record->reference }}</span></a>
+                    @if(\App\Support\JourneyOverview::allowed(auth()->user(), $record))
+                        <a class="button" href="{{ route('journey.show', $record) }}">Journey<span class="sr-only"> for {{ $record->reference }}</span></a>
+                    @endif
                     <a class="button" href="{{ route('progress66.index', ['apprentice' => $record->id] + $origin) }}">View progress<span class="sr-only"> for {{ $record->reference }}</span></a>
                 </div>
             </article>

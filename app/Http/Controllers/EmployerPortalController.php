@@ -254,8 +254,9 @@ class EmployerPortalController extends Controller
             ->orderByRaw('CASE WHEN due_date IS NULL THEN 1 ELSE 0 END')->orderBy('due_date')->orderBy('id')->paginate(15);
 
         $nextSignature = \App\Support\ElectronicReviews::nextSignature($r->user());
+        $employerApprentices = \App\Support\PortalHome120::employerApprenticeSummaries($r->user());
 
-        return $this->privateView('employer-portal.index', compact('actions', 'pendingCount', 'nextSignature'));
+        return $this->privateView('employer-portal.index', compact('actions', 'pendingCount', 'nextSignature', 'employerApprentices'));
     }
 
     public function show(Request $r, EmployerPortalAction $action)

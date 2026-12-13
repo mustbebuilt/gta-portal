@@ -18,6 +18,125 @@ use Illuminate\View\View;
 
 class SmartActionController extends Controller
 {
+    public static function worklistAllowed(\App\Models\User $user): bool
+    {
+        return $user->active && (
+            in_array($user->role, ['admin', 'ceo', 'tutor', 'apprentice', 'mentor'], true)
+            || \App\Support\StaffDuties::has($user, 'mentor')
+            || ($user->role === 'manager' && \App\Support\CentreManagerAccess::workspace($user))
+        );
+    }
+
+    public function worklist(Request $r): View|RedirectResponse
+    {
+        $user = $r->user();
+        abort_unless($user && self::worklistAllowed($user), 403);
+
+        if ($user->role === 'apprentice') {
+            $profile = \App\Support\ApprenticeExperience::profile($user);
+            abort_unless($profile && Access::training($user, $profile), 403);
+
+            return to_route('actions.index', $profile);
+        }
+
+        $search = trim((string) $r->query('search', ''));
+        $filter = (string) $r->query('filter', 'open');
+        $scope = Apprentice::visibleTo($user)
+            ->whereNotIn('id', \App\Models\ProgrammeOutcome::closed()->select('apprentice_id'));
+
+        if ($search !== '') {
+            foreach (preg_split('/\s+/u', $search, -1, PREG_SPLIT_NO_EMPTY) ?: [] as $term) {
+                $scope->where(fn ($q) => $q->where('reference', 'like', '%'.$term.'%')
+                    ->orWhere('first_name', 'like', '%'.$term.'%')
+                    ->orWhere('last_name', 'like', '%'.$term.'%'));
+            }
+        }
+
+        $apprentices = $scope->with(['tutor', 'programmeRecord', 'groupRecord'])
+            ->orderBy('last_name')->orderBy('first_name')->orderBy('id')
+            ->get()
+            ->filter(fn (Apprentice $a): bool => Access::training($user, $a))
+            ->values();
+
+        $actionsByApprentice = $apprentices->isEmpty()
+            ? collect()
+            : SmartAction::with('task')
+                ->whereIn('apprentice_id', $apprentices->pluck('id'))
+                ->orderBy('action_number')
+                ->orderBy('id')
+                ->get()
+                ->groupBy('apprentice_id');
+
+        $rows = [];
+        $totals = ['people_open' => 0, 'overdue' => 0, 'due_upcoming' => 0, 'with_tutor' => 0, 'completed' => 0];
+
+        foreach ($apprentices as $apprentice) {
+            $items = $actionsByApprentice->get($apprentice->id, collect());
+            $openItems = $items->reject(fn (SmartAction $a): bool => in_array($a->currentStatus(), ['Completed', 'Closed'], true))->values();
+            $overdueItems = $openItems->filter(fn (SmartAction $a): bool => $a->overdue())->values();
+            $upcomingItems = $openItems->reject(fn (SmartAction $a): bool => $a->overdue())->values();
+            $withTutorCount = $openItems->filter(fn (SmartAction $a): bool => $a->currentStatus() === 'With tutor')->count();
+            $completedCount = $items->filter(fn (SmartAction $a): bool => $a->currentStatus() === 'Completed')->count();
+
+            if ($openItems->isNotEmpty()) {
+                $totals['people_open']++;
+            }
+            $totals['overdue'] += $overdueItems->count();
+            $totals['due_upcoming'] += $upcomingItems->count();
+            $totals['with_tutor'] += $withTutorCount;
+            $totals['completed'] += $completedCount;
+
+            $include = match ($filter) {
+                'overdue' => $overdueItems->isNotEmpty(),
+                'due' => $upcomingItems->isNotEmpty(),
+                'with_tutor' => $withTutorCount > 0,
+                'completed' => $completedCount > 0,
+                'all' => true,
+                default => $openItems->isNotEmpty(),
+            };
+
+            if (! $include) {
+                continue;
+            }
+
+            $earliestOverdue = $overdueItems
+                ->map(fn (SmartAction $a) => $a->deadline()?->toDateString())
+                ->filter()
+                ->sort()
+                ->first();
+            $nextDue = $upcomingItems
+                ->map(fn (SmartAction $a) => $a->deadline()?->toDateString())
+                ->filter()
+                ->sort()
+                ->first();
+
+            $rows[] = [
+                'apprentice' => $apprentice,
+                'open' => $openItems,
+                'overdue' => $overdueItems,
+                'upcoming' => $upcomingItems,
+                'with_tutor_count' => $withTutorCount,
+                'completed_count' => $completedCount,
+                'earliest_overdue' => $earliestOverdue,
+                'next_due' => $nextDue,
+            ];
+        }
+
+        usort($rows, fn (array $x, array $y): int => [
+            $x['overdue']->isEmpty() ? 1 : 0,
+            $x['earliest_overdue'] ?? '9999-12-31',
+            $x['next_due'] ?? '9999-12-31',
+            $x['apprentice']->last_name,
+        ] <=> [
+            $y['overdue']->isEmpty() ? 1 : 0,
+            $y['earliest_overdue'] ?? '9999-12-31',
+            $y['next_due'] ?? '9999-12-31',
+            $y['apprentice']->last_name,
+        ]);
+
+        return view('actions.worklist', compact('rows', 'totals', 'filter', 'search'));
+    }
+
     private function manage(Request $r, Apprentice $a): bool
     {
         return Access::manager($r->user()) || Access::tutor($r->user(), $a);

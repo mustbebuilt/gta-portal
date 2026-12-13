@@ -7,6 +7,9 @@
         <p>{{ $home['scope'] }}</p>
     </div>
     <div class="toolbar">
+        @if(\App\Support\SupportAccess::hasRetention(auth()->user()))
+            <a class="button" href="{{ route('rol.index', ['return' => request()->fullUrl()]) }}" data-home-rol-link>Risk of Leaving</a>
+        @endif
         @if(\App\Support\MonthlyRetentionInsights::allowed(auth()->user()))
             <a class="button" href="{{ route('retention.monthly-insights') }}">Open Monthly Retention Insights</a>
         @endif
@@ -22,7 +25,18 @@
     <h2 id="home-review-signature">Progress review ready to sign</h2>
     <p>Respond by {{ $nextSignature->expires_on->format('j M Y') }}.</p>
     <a class="button primary" href="{{ route('electronic-reviews.show', $nextSignature) }}">Read and sign the review</a>
+    @if(!empty($home['no_other_requests']))
+        <p class="muted" style="margin-top: .5rem;">No other requests.</p>
+    @endif
 </section>
+@endif
+
+@if(!empty($home['quick_actions']))
+<nav class="panel toolbar" aria-label="One-click daily actions" data-home-quick-actions>
+    @foreach($home['quick_actions'] as $qa)
+        <a class="button primary" href="{{ $qa['href'] }}" data-quick-action="{{ $qa['key'] }}">{{ $qa['label'] }}</a>
+    @endforeach
+</nav>
 @endif
 
 @if($home['areas'])
@@ -107,5 +121,8 @@
             @endif
         </div>
     </div>
+@endif
+@if(auth()->user()->role === 'employer')
+    @include('employer-portal.apprentices-contact', ['employerApprentices' => $home['employer_apprentices'] ?? []])
 @endif
 @endsection

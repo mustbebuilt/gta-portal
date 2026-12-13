@@ -49,7 +49,7 @@ class FriendlyTheme117Test extends TestCase
     {
         $u = User::factory()->create(['role' => 'admin']);
         $menu = FriendlyTheme117::menu($u, Request::create('/'));
-        $this->assertSame(['Home', 'Apprentices', 'Registers', 'Support', 'Employers', 'Reports'], collect($menu['daily'])->map(fn ($l) => FriendlyTheme117::label($l['label']))->all());
+        $this->assertSame(['Home', 'Apprentices', 'Registers', 'Support & Retention', 'Employers', 'Reports'], collect($menu['daily'])->map(fn ($l) => FriendlyTheme117::label($l['label']))->all());
         $this->actingAs($u)->get('/apprentices')->assertOk()->assertSee('for="theme117-search"', false);
     }
 

@@ -30,23 +30,37 @@ class FriendlyTheme117
             $daily = collect($source['primary'])->take(3);
         }
         $current = $pool->firstWhere('current', true) ?? (($source['help']['current'] ?? false) ? $source['help'] : null);
-        $urls = $daily->pluck('href')->all();
+        $seenUrls = array_fill_keys($daily->pluck('href')->all(), true);
+        $dailyUrls = $seenUrls;
         foreach ($sections as &$section) {
-            if (($section['id'] ?? null) === 'timetable-registers') {
-                continue;
+            $deduped = [];
+            foreach ($section['links'] as $link) {
+                $href = $link['href'] ?? null;
+                if ($href === null || isset($seenUrls[$href])) {
+                    continue;
+                }
+                $seenUrls[$href] = true;
+                $deduped[] = $link;
             }
-            $section['links'] = array_values(array_filter($section['links'], fn ($link) => ! in_array($link['href'], $urls, true)));
+            $section['links'] = $deduped;
         }
         unset($section);
 
         return ['daily' => $daily, 'sections' => array_values(array_filter($sections, fn ($s) => $s['links'])),
-            'currentUrl' => $current['href'] ?? null, 'currentTool' => $current && ! in_array($current['href'], $urls, true) ? $current['label'] : null, 'help' => $source['help']];
+            'currentUrl' => $current['href'] ?? null, 'currentTool' => $current && ! isset($dailyUrls[$current['href'] ?? '']) ? self::label($current['label']) : null, 'help' => $source['help']];
     }
 
     public static function label(string $label): string
     {
         return match ($label) {
-            'Needs attention' => 'Home','Apprentice register' => 'Registers','Support and Retention Registers' => 'Support and Retention Registers',default => $label
+            'Needs attention' => 'Home',
+            'Apprentice register' => 'Registers',
+            'Work to mark' => 'Assessments',
+            'Reviews' => 'Progress Reviews',
+            'Support and Retention Registers' => 'Support & Retention',
+            'Gateway preparation' => 'Gateway & EPA',
+            'Employer & Mentor Resources' => 'Resources',
+            default => $label,
         };
     }
 
@@ -54,8 +68,8 @@ class FriendlyTheme117
     {
         return match ($label) {
             'Needs attention','My next step' => 'home','Apprentices' => 'people','Apprentice register' => 'register',
-            'Support and Retention Registers' => 'support','Employers','My employer actions' => 'employer','Reports','My progress','View progress' => 'report',
-            'My calendar','Review appointments' => 'calendar','Reviews','Review signing' => 'review',default => 'work'
+            'Support and Retention Registers','Risk of Leaving' => 'support','Employers','My employer actions' => 'employer','Reports','My progress','View progress' => 'report',
+            'My calendar','Timetable','Review appointments' => 'calendar','Reviews','Progress Reviews','Review signing','Action Plans' => 'review',default => 'work'
         };
     }
 }

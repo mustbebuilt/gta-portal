@@ -9,11 +9,13 @@
     pointer-events: none;
     display: grid;
     place-items: center;
-    background: #006e8d;
-    border: 2px solid #8cdef0;
+    background: #006e68;
+    color: #ffffff;
+    border: 2px solid #88d6b9;
     border-radius: 50%;
-    box-shadow: 0 0 0 4px #5ed2f277, 0 0 16px #25b9e3aa;
+    box-shadow: 0 0 0 4px #88d6b966;
 }
+.journey-vehicle .gta-status-svg { width: 22px; height: 22px; }
 .journey-vehicle img { width: 24px; height: 40px; object-fit: contain; }
 .journey-vehicle--neutral { width: 24px; height: 24px; }
 .journey-current-label {
@@ -25,15 +27,90 @@
     border-radius: 6px;
     font-weight: 650;
 }
+.journey-schematic-card {
+    border-top: 4px solid #006e68;
+}
+.journey-schematic-header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 16px;
+}
+.journey-training-position {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    text-align: right;
+}
+.journey-training-position strong {
+    font-size: 20px;
+}
+.journey-schematic-svg-wrap {
+    margin-top: 10px;
+    overflow-x: auto;
+}
+.journey-schematic-svg {
+    width: 100%;
+    min-width: 560px;
+    height: auto;
+    display: block;
+}
+.journey-summary-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+    gap: 16px;
+    margin-bottom: 16px;
+}
+@keyframes gtaJourneyPulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: .62; transform: scale(1.06); }
+}
+.journey-stage-pulse {
+    transform-box: fill-box;
+    transform-origin: center;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .journey-stage-pulse {
+        animation: gtaJourneyPulse 2.8s ease-in-out infinite;
+    }
+    .journey-vehicle {
+        animation: gtaJourneyPulse 2.8s ease-in-out infinite;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .journey-stage-pulse,
+    .journey-vehicle {
+        animation: none !important;
+        transform: none;
+    }
+    .journey-vehicle {
+        transform: translate(-50%, -50%);
+        box-shadow: 0 0 0 3px #88d6b966;
+    }
+}
 .experience-blocks .experience-complete {
     background: var(--gta-positive-fill);
     color: var(--gta-positive-text);
     border-color: var(--gta-positive-text);
 }
 @media (max-width: 850px) {
-    .journey-vehicle { left: 48px; width: 40px; height: 40px; }
-    .journey-vehicle img { width: 21px; height: 32px; }
+    .journey-vehicle { left: 24px; top: 28px; width: 38px; height: 38px; }
     .journey-vehicle--neutral { width: 22px; height: 22px; }
+    .journey-training-position { align-items: flex-start; text-align: left; }
+    .journey-schematic-svg { min-width: 0; }
+    .journey-road .road-art { display: none; }
+    .journey-timeline-list {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        padding-left: 0;
+        list-style: none;
+    }
+    .journey-timeline-list .journey-stop {
+        position: relative;
+        padding-left: 0;
+    }
 }
 .journey-legend {
     display: flex;
@@ -48,14 +125,12 @@
 }
 .journey-legend > span { display: inline-flex; align-items: center; gap: 6px; }
 .journey-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
-.journey-dot--recorded { background: #187545; }
-.journey-dot--upcoming { background: #94a3b8; }
-.journey-pin--recorded { background: #187545; border-color: #ffffff; }
-.journey-pin--upcoming { background: #94a3b8; border-color: #ffffff; }
-.journey-stop--upcoming .panel { opacity: .9; border-style: dashed; }
-@media (prefers-reduced-motion: reduce) {
-    .journey-vehicle { box-shadow: 0 0 0 3px #5ed2f277; animation: none; }
-}
+.journey-dot--recorded { background: #006e68; }
+.journey-dot--upcoming { background: #678093; }
+.journey-pin--recorded { background: #006e68; border-color: #ffffff; }
+.journey-pin--upcoming { background: #678093; border-color: #ffffff; }
+.journey-stop--upcoming .panel { opacity: .92; border-style: dashed; }
 @media print {
-    .journey-vehicle { display: none; }
+    .journey-vehicle,
+    .journey-stage-pulse { animation: none !important; }
 }

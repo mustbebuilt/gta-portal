@@ -26,6 +26,21 @@
                 <a href="{{ route('otj.show', $apprentice) }}">Open OTJ record</a>
             </div>
         @endif
+        @php($headerSummary = \App\Support\ApprenticeProfileHeader::for(auth()->user(), $apprentice, request()))
+        @if($headerSummary)
+            <div class="metric">
+                Current block
+                <strong>{{ $headerSummary['current_block'] }}</strong>
+                <a href="{{ route('journey.show', $apprentice) }}">Open Journey</a>
+            </div>
+            @if($headerSummary['open_actions_count'] !== null)
+                <div class="metric">
+                    Open SMART actions
+                    <strong>{{ $headerSummary['open_actions_count'] }}</strong>
+                    <a href="{{ route('actions.index', $apprentice) }}">Open SMART actions</a>
+                </div>
+            @endif
+        @endif
         <div class="metric">
             Review due
             <strong>{{ $overview83['review_due_summary']['short_display'] ?? $overview83['review_due'] ?? 'Check review history' }}</strong>
@@ -34,6 +49,9 @@
             @endif
             @if(auth()->user()->role !== 'apprentice' && ($next['kind'] ?? null) !== 'review')
                 <a href="{{ \App\Support\PortalActions::destination(auth()->user(), $apprentice, 'reviews') }}">Progress reviews</a>
+            @endif
+            @if(!empty($headerSummary['completed_pdf_url']))
+                <a href="{{ $headerSummary['completed_pdf_url'] }}">Completed PDF</a>
             @endif
         </div>
     </div>

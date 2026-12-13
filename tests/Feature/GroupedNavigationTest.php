@@ -48,6 +48,12 @@ class GroupedNavigationTest extends TestCase
   if (\App\Support\StaffAttention::allowed($u)) {
    $expected = array_values(array_diff($expected, [route('dashboard.index'), route('saved-work.index')]));
   }
+  if (\App\Http\Controllers\SmartActionController::worklistAllowed($u)) {
+   $expected[] = route('action-plans.index');
+  }
+  if (\App\Support\SupportAccess::hasRetention($u)) {
+   $expected[] = route('rol.index');
+  }
   sort($expected);$this->assertSame($expected,$this->links($new),'Unexpected href inventory changed for '.$u->role);
  }
  public function test_daily_and_secondary_navigation_destinations_for_all_primary_roles():void {

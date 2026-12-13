@@ -70,14 +70,19 @@ body.gta-blueprint.signin-page .signin-submit:hover { background: var(--gta-butt
 .gta-blueprint #main-content :is(.table-scroll, .planning-scroll, .p66-table-scroll) {
     max-width: 100%;
     overflow-x: auto;
+    max-block-size: min(72vh, 720px);
+    overflow-y: auto;
 }
 .gta-blueprint #main-content :is(.table-scroll, .p66-table-scroll) :is(th, td) {
     border-color: var(--line);
     font-size: 13px;
 }
-.gta-blueprint #main-content :is(.table-scroll, .p66-table-scroll) thead th {
+.gta-blueprint #main-content :is(.table-scroll, .p66-table-scroll, .panel table) thead th {
     color: var(--muted);
     background: var(--bg);
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 2;
 }
 .gta-blueprint #main-content :is(input, select, textarea, button, .button, summary) {
     border-radius: 6px;
@@ -143,5 +148,101 @@ body.gta-blueprint.signin-page .signin-submit:hover { background: var(--gta-butt
 }
 @media print {
     body.gta-blueprint #main-content { max-width: none; margin: 0; padding: 0; }
-    body.gta-blueprint #main-content :is(.table-scroll, .p66-table-scroll) { overflow: visible; }
+    body.gta-blueprint #main-content :is(.table-scroll, .p66-table-scroll) { overflow: visible; max-block-size: none; }
+    body.gta-blueprint #main-content :is(.table-scroll, .p66-table-scroll, .panel table) thead th { position: static; }
+}
+
+/* C3.1 / C3.3 / C3.4 Navigation collapse, vector status icons & persistent profile bar */
+.gta-blueprint .status {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    vertical-align: middle;
+}
+.gta-blueprint .gta-status-svg {
+    flex: none;
+    inline-size: 14px;
+    block-size: 14px;
+}
+.gta-blueprint .sidebar-collapse-form {
+    margin: 0 0 10px;
+}
+.gta-blueprint .sidebar-collapse-button {
+    width: 100%;
+    justify-content: flex-start;
+    background: #ffffff12;
+    color: #e2e8f0;
+    border: 1px solid #ffffff26;
+    font-size: 12px;
+    padding: 6px 10px;
+}
+.gta-blueprint .sidebar-collapse-button:hover {
+    background: #ffffff22;
+    color: #fff;
+}
+@media (min-width: 1100px) {
+    .gta-blueprint .shell[data-sidebar-collapsed="true"] {
+        grid-template-columns: 74px minmax(0, 1fr);
+    }
+    .gta-blueprint .shell[data-sidebar-collapsed="true"] .sidebar {
+        width: 74px;
+        padding-inline: 8px;
+        overflow-x: hidden;
+    }
+    .gta-blueprint .shell[data-sidebar-collapsed="true"] .sidebar :is(.nav-link-text, .navigation-more, .navigation-help, .release, [data-sidebar-collapse-label]) {
+        position: absolute;
+        clip-path: inset(50%);
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        white-space: nowrap;
+    }
+    .gta-blueprint .shell[data-sidebar-collapsed="true"] .sidebar .sidebar-collapse-button::before {
+        content: "»";
+        font-size: 16px;
+        line-height: 1;
+    }
+    .gta-blueprint .shell[data-sidebar-collapsed="true"] .sidebar .navigation-shortcuts a {
+        justify-content: center;
+        padding-inline: 8px;
+    }
+}
+.gta-blueprint .topbar-search-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.gta-blueprint .topbar-recent-records {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+}
+.gta-blueprint .topbar-recent-records a {
+    color: inherit;
+    text-decoration: underline;
+    opacity: .92;
+}
+.gta-blueprint .apprentice-profile-header {
+    border-inline-start: 4px solid var(--gta-brand-accent, #006e68);
+}
+.gta-blueprint .apprentice-profile-shortcuts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-block-start: 12px;
+    padding-block-start: 10px;
+    border-block-start: 1px solid var(--line);
+}
+.gta-blueprint .apprentice-profile-shortcuts a[aria-current="page"] {
+    background: var(--gta-brand-accent, #006e68);
+    color: #fff;
+    border-color: transparent;
+    font-weight: 700;
+}
+@media (pointer: coarse) {
+    .gta-blueprint :where(button, .button, select, input:not([type="checkbox"], [type="radio"]), summary) {
+        min-block-size: 44px;
+    }
 }

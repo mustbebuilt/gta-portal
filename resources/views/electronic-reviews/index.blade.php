@@ -40,6 +40,12 @@
                     } }}</strong></p>
                 @endif
             </div>
+            <div class="toolbar">
+                @if($packet->state === 'Checked')
+                    <a class="button" href="{{ route('electronic-reviews.pdf', $packet) }}">Completed PDF</a>
+                @endif
+                <a class="button {{ $mySignature ? 'primary' : '' }}" href="{{ route('electronic-reviews.show', $packet) }}">{{ $mySignature ? 'Read and sign the review' : 'Open review' }}</a>
+            </div>
         </article>
     @empty
         <p>No reviews match this view.</p>

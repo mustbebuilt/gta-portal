@@ -9,7 +9,7 @@ class PortalDesign50Test extends TestCase
 {
  use LazilyRefreshDatabase;
  public function test_login_has_one_brand_theme_control_and_actual_fields():void{
-  $r=$this->get('/login');$r->assertOk()->assertSee('data-design-release="50"',false)->assertSee('data-signin-theme',false)->assertSee('name="email"',false)->assertSee('name="password"',false)->assertSee('name="_token"',false)->assertSee('Forgotten your password?')->assertSee('Privacy notice')->assertSee('signin-theme50.js',false)->assertDontSee('class="eyebrow">GTA Portal',false);$this->assertSame(1,substr_count($r->getContent(),'id="signin-theme-toggle"'));
+  $r=$this->get('/login');$r->assertOk()->assertSee('data-design-release="50"',false)->assertSee('data-signin-theme',false)->assertSee('name="email"',false)->assertSee('name="password"',false)->assertSee('name="_token"',false)->assertSee('Forgotten your password?')->assertSee('GTA Privacy Statement')->assertSee('signin-theme50.js',false)->assertDontSee('class="eyebrow">GTA Portal',false);$this->assertSame(1,substr_count($r->getContent(),'id="signin-theme-toggle"'));
  }
  public function test_vector_brand_has_white_infill_and_dark_letters_in_both_modes():void{
   $s=file_get_contents(public_path('assets/gta-mark.svg'));$this->assertStringContainsString('fill="#ffffff"',$s);$this->assertStringContainsString('<g fill="#111111">',$s);$this->assertStringNotContainsString('<script',$s);

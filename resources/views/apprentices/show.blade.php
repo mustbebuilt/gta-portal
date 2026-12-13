@@ -1,6 +1,7 @@
 @extends('layout')
 @section('title', $apprentice->reference)
 @section('content')
+@include('apprentices.profile-header', ['apprentice' => $apprentice, 'activeTab' => 'profile'])
 <header class="page-heading">
     <div>
         <h1 class="rol-name-line">
@@ -59,8 +60,9 @@
     @endif
     @if(\App\Support\LearningAccess::manager(auth()->user()) && !$archived)
         <a class="button" href="{{ route('apprentices.edit', $apprentice) }}">Edit details</a>
+        <a class="button" href="{{ route('apprentices.change-tutor', $apprentice) }}" data-profile-change-tutor>Change Tutor</a>
         <a class="button" href="{{ route('apprentices.edit', $apprentice) }}#tutor_group_id">Change teaching group</a>
-        <a class="button" href="{{ route('employer68.show', ['apprentice' => $apprentice->id]) }}">{{ $apprentice->employerLabel() ? 'Transfer employer' : 'Link employer' }}</a>
+        <a class="button" href="{{ route('employer68.show', ['apprentice' => $apprentice->id]) }}" data-profile-transfer-employer>{{ $apprentice->employerLabel() ? 'Transfer employer' : 'Link employer' }}</a>
         <a class="button" href="{{ route('apprentice-onboarding.show', $apprentice) }}">Apprentice login and password help</a>
         <a class="button" href="{{ $apprentice->employerRecord?->active
             ? route('apprentices.edit', ['apprentice' => $apprentice, 'link_employer' => $apprentice->employer_id]).'#workplace-access'

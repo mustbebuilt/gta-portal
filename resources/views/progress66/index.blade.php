@@ -11,6 +11,12 @@
  $page=max(1,(int)$report['filters']['page']);$pageCount=max(1,(int)ceil(count($report['details'])/15));$page=min($page,$pageCount);$detailRows=array_slice($report['details'],($page-1)*15,15);
 @endphp
 <div class="progress66">
+@if(!$report['demo'] && !empty($p['id']))
+    @php($selectedApprenticeModel = \App\Models\Apprentice::find($p['id']))
+    @if($selectedApprenticeModel)
+        @include('apprentices.profile-header', ['apprentice' => $selectedApprenticeModel, 'activeTab' => 'progress'])
+    @endif
+@endif
 @if(!empty($report['apprentice_record_url']))
     <p><a class="button" href="{{ $report['apprentice_record_url'] }}">Back to apprentice record</a></p>
 @elseif(!empty($report['apprentice_list_url']))<p><a class="button" href="{{ $report['apprentice_list_url'] }}">Back to apprentices</a></p>@endif

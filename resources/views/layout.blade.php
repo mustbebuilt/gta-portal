@@ -12,12 +12,20 @@
 </head>
 <body data-portal-theme="117" @class(['theme117', 'gta-blueprint', 'gta-guest' => auth()->guest(), 'signin-page' => request()->routeIs('login'), 'portal-page' => !request()->routeIs('login')])>
 <a class="skip-link" href="#main-content">Skip to main content</a>
-<div class="shell">
+@php($sidebarCollapsed = auth()->check() && \App\Support\RecentPortalRecords::sidebarCollapsed(request()))
+<div class="shell" data-sidebar-collapsed="{{ $sidebarCollapsed ? 'true' : 'false' }}">
     @unless(request()->routeIs('login'))
         @include('navigation.topbar')
     @endunless
     @auth
-        <aside class="sidebar">
+        <aside class="sidebar" data-collapsed="{{ $sidebarCollapsed ? 'true' : 'false' }}">
+            <form method="post" action="{{ route('navigation.preferences') }}" class="sidebar-collapse-form" data-sidebar-collapse-form>
+                @csrf
+                <input type="hidden" name="collapsed" value="{{ $sidebarCollapsed ? '0' : '1' }}" data-sidebar-collapsed-input>
+                <button type="submit" class="sidebar-collapse-button" data-sidebar-collapse aria-pressed="{{ $sidebarCollapsed ? 'true' : 'false' }}" aria-controls="portal-navigation">
+                    <span data-sidebar-collapse-label>{{ $sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar' }}</span>
+                </button>
+            </form>
             @include('navigation.menu')
             @if(app()->environment('local', 'testing', 'staging'))
                 <p class="release">{{ app()->environment('staging') ? 'Staging' : 'Local development' }}<br>{{ config('portal_release.build') }}</p>

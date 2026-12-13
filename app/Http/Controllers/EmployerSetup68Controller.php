@@ -50,12 +50,19 @@ class EmployerSetup68Controller extends Controller
                 ->get()
             : collect();
 
+        $impactSummary = null;
+        if ($person) {
+            $previewTarget = $employer ?? $choices->first() ?? new Employer(['name' => 'Selected target employer', 'reference' => 'TARGET']);
+            $impactSummary = EmployerTransferService::preview($person, $previewTarget, today()->toDateString());
+        }
+
         return response()->view('setup68.employer', [
             'choices' => $choices,
             'token' => old('token', (string) Str::uuid()),
             'matches' => $matches,
             'apprentice' => $person,
             'employer' => $employer,
+            'impactSummary' => $impactSummary,
             'scheduledTransfers' => $scheduledTransfers,
             'people' => $people?->orderBy('last_name')->orderBy('first_name')->get(['id', 'first_name', 'last_name', 'reference']),
         ])->header('Cache-Control', 'private, no-store');
@@ -69,12 +76,18 @@ class EmployerSetup68Controller extends Controller
             [$id, $version] = explode(':', $choice['employer_choice']);
             $request->merge(['employer_id' => $id, 'employer_version' => $version]);
         }
-        $input = $request->validate([
+        $rules = [
             'version' => ['required', 'integer', 'min:1'],
             'employer_id' => ['required', 'integer', 'min:1'],
             'employer_version' => ['required', 'integer', 'min:1'],
             'effective_on' => ['required', 'date_format:Y-m-d'],
             'reason' => ['nullable', 'string', 'max:500'],
+        ];
+        if ($request->boolean('require_confirmation')) {
+            $rules['confirm_transfer'] = ['accepted'];
+        }
+        $input = $request->validate($rules, [
+            'confirm_transfer.accepted' => 'Confirm that you have checked the employer transfer impact preview before saving.',
         ]);
 
         $employer = Employer::whereKey($input['employer_id'])->firstOrFail();
