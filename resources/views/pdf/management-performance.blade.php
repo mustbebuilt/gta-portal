@@ -28,7 +28,7 @@
                     @elseif($key === 'attendance')
                         {{ $area['display'] }} (Target {{ $targets['attendance_rate']['target'] }}%) — {{ $area['note'] }}
                     @elseif($key === 'progress')
-                        On track: {{ $area['on_track_percent'] !== null ? number_format($area['on_track_percent'], 1).'%' : 'Unknown' }} (Target {{ $targets['apprentices_on_track']['target'] }}%) · Blue {{ $area['brag_counts']['Blue'] }}, Green {{ $area['brag_counts']['Green'] }}, Amber {{ $area['brag_counts']['Amber'] }}, Red {{ $area['brag_counts']['Red'] }} · OTJ behind: {{ $area['otj_behind_count'] }}
+                        On track: {{ $area['on_track_percent'] !== null ? number_format($area['on_track_percent'], 1).'%' : 'Unknown' }} (Target {{ $targets['apprentices_on_track']['target'] }}%) · Blue {{ $area['brag_counts']['Blue'] }}, Green {{ $area['brag_counts']['Green'] }}, Amber {{ $area['brag_counts']['Amber'] }}, Red {{ $area['brag_counts']['Red'] }}, Grey {{ $area['brag_counts']['Grey'] ?? 0 }} · OTJ behind: {{ $area['otj_behind_count'] }}
                     @elseif($key === 'achievement')
                         Achievers: {{ $area['achievers_count'] }}, Early leavers: {{ $area['early_leavers_count'] }} — {{ $area['note'] }}
                     @elseif($key === 'support_retention')
@@ -48,6 +48,14 @@
         @endforeach
     </tbody>
 </table>
+
+@if(isset($report['wave7_measures']))
+@php($w7 = $report['wave7_measures'])
+<h2>BRAG Movement, Optional Stretch &amp; Subsequent EPA Outcomes</h2>
+<p>Movement: Improved {{ $w7['movement']['improved'] }}, Unchanged {{ $w7['movement']['unchanged'] }}, Declined {{ $w7['movement']['declined'] }}, Preserved Blue milestones {{ $w7['movement']['preserved_blue_milestones'] }}.</p>
+<p>Stretch participation: Offered {{ $w7['stretch']['offered'] }}, Accepted {{ $w7['stretch']['accepted'] }}, Declined {{ $w7['stretch']['declined'] }}, Submitted {{ $w7['stretch']['submitted'] }}, Completed {{ $w7['stretch']['completed'] }}. Green without stretch offer: {{ $w7['stretch']['green_without_offer'] }} of {{ $w7['stretch']['green_total'] }}.</p>
+<p class="muted">{{ $w7['epa_outcomes']['disclaimer'] }}</p>
+@endif
 
 <h2>Apprentice Detail Records</h2>
 <table>

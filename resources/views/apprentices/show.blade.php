@@ -8,6 +8,9 @@
             @if(($canRetention ?? false) && ($rolScore?->assessed) && ($rolScore->score ?? 0) >= 30)
                 <span class="rol-badge" data-rol-badge="{{ $rolScore->score }}" aria-label="Risk of Leaving, {{ $rolScore->score }}%">RoL {{ $rolScore->score }}%</span>
             @endif
+            @if(\App\Support\LearningAccess::training(auth()->user(), $apprentice))
+                @include('shared.brag-badge', ['brag' => \App\Support\BragAssessmentService::forApprentice($apprentice)])
+            @endif
         </h1>
         <p class="eyebrow">{{ $apprentice->reference }}</p>
         <p>{{ $apprentice->programmeLabel() ?? 'Programme not recorded' }} · {{ $apprentice->groupLabel() ?? 'Group not assigned' }}</p>
@@ -47,6 +50,7 @@
     <a @class(['button','primary'=>!$next]) href="{{ $progressUrl }}">View progress</a>
     @if(\App\Support\LearningAccess::training(auth()->user(), $apprentice))
         <a class="button" href="{{ route('journey.show', $apprentice) }}">Apprenticeship journey</a>
+        <a class="button" href="{{ route('recognition-stretch.show', $apprentice) }}">Recognition &amp; stretch</a>
     @endif
     <a class="button" href="{{ route('delivery.show', $apprentice) }}">Delivery plan</a>
     <a class="button" href="{{ route('actions.index', $apprentice) }}">Action plan</a>

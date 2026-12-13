@@ -39,6 +39,48 @@
 @include('reviews.next-step')
 </section></div>
 @include('gateway.summary')
+@php($homeBrag = \App\Support\BragAssessmentService::forApprentice($apprentice))
+@php($homeStretch = \Illuminate\Support\Facades\Schema::hasTable('apprentice_stretch_assignments') ? \App\Models\ApprenticeStretchAssignment::with('challenge')->where('apprentice_id', $apprentice->id)->orderByDesc('id')->get() : collect())
+<section class="panel" id="home-recognition-stretch">
+    <h2>My recognition &amp; optional stretch</h2>
+    <p>@include('shared.brag-badge', ['brag' => $homeBrag]) <a class="button" href="{{ route('recognition-stretch.show', $apprentice) }}">Recognition &amp; stretch details</a></p>
+    <p class="muted">{{ $homeBrag['meta']['summary'] }} Optional stretch challenges are practice only and do not change mandatory task totals or Gateway criteria.</p>
+    @forelse($homeStretch as $assignment)
+        <div class="work-row">
+            <div>
+                <p><strong>{{ $assignment->challenge?->title ?? 'Stretch challenge #'.$assignment->id }}</strong> · {{ $assignment->status }} @if($assignment->agreed_due_date)· Agreed date {{ $assignment->agreed_due_date->format('d/m/Y') }}@endif</p>
+                @if(in_array($assignment->status, ['Offered', 'Accepted', 'Declined'], true))
+                    <div class="toolbar">
+                        <form method="post" action="{{ route('recognition-stretch.respond', $assignment) }}">
+                            @csrf
+                            <input type="hidden" name="return_to" value="home">
+                            <input type="hidden" name="decision" value="accept">
+                            <input type="date" name="agreed_due_date" value="{{ $assignment->agreed_due_date?->toDateString() ?? today()->addDays(14)->toDateString() }}" min="{{ today()->toDateString() }}" required aria-label="Agreed target date">
+                            <button type="submit">Accept</button>
+                        </form>
+                        <form method="post" action="{{ route('recognition-stretch.respond', $assignment) }}">
+                            @csrf
+                            <input type="hidden" name="return_to" value="home">
+                            <input type="hidden" name="decision" value="decline">
+                            <button type="submit">Decline without penalty</button>
+                        </form>
+                    </div>
+                @endif
+                @if(in_array($assignment->status, ['Offered', 'Accepted'], true))
+                    <form method="post" action="{{ route('recognition-stretch.submit', $assignment) }}">
+                        @csrf
+                        <input type="hidden" name="return_to" value="home">
+                        <label for="home-stretch-submit-{{ $assignment->id }}">Practice response</label>
+                        <textarea id="home-stretch-submit-{{ $assignment->id }}" name="submission_text" required></textarea>
+                        <button type="submit" class="primary">Submit practice challenge</button>
+                    </form>
+                @endif
+            </div>
+        </div>
+    @empty
+        <p class="muted">No optional stretch challenges are offered at the moment.</p>
+    @endforelse
+</section>
 @php($questionnaireOpen=\App\Support\PortalQuestionnaires::queue(auth()->user())->whereIn('state',['Assigned','In progress'])->count())
 <section class="panel"><h2>My questionnaires</h2><p>{{ $questionnaireOpen }} open questionnaire(s). You can save a private draft and submit when ready. Voluntary wellbeing forms have no deadline.</p><a class="button" href="{{ route('portal-questionnaires.index') }}">Open my questionnaires</a></section>
 <section class="panel"><h2>My outstanding actions</h2>@forelse($position['actions'] as $action)<p><a href="{{ route('actions.index',$apprentice) }}#action-{{ $action->id }}">{{ $action->title }}</a> · {{ $action->deadline()?->format('d/m/Y')??'Date not set' }} @if($action->overdue()) · Overdue @endif</p>@empty<p>No outstanding apprentice actions are recorded.</p>@endforelse</section>

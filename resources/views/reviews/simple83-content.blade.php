@@ -11,6 +11,11 @@
 <section class="panel" aria-label="Monthly tutor check-ins">
     @include('reviews.monthly-development')
 </section>
+@if(!$forParticipant && \App\Support\LearningAccess::training(auth()->user(), $apprentice))
+<section class="panel" aria-label="BRAG recognition and optional stretch">
+    <p>@include('shared.brag-badge', ['brag' => \App\Support\BragAssessmentService::forApprentice($apprentice)]) <a class="button" href="{{ route('recognition-stretch.show', $apprentice) }}">Recognition &amp; stretch</a></p>
+</section>
+@endif
 @if(!$forParticipant && $preparation && !$preparation['ready'])<details class="panel"><summary>{{count($preparation['pending'])}} saved items to finish</summary><ul>@foreach(collect($preparation['pending'])->groupBy('section') as $section=>$items)<li><a href="#{{$section}}">{{$labels[$section]}}</a>: {{implode('; ',$items->pluck('label')->all())}}</li>@endforeach</ul><p>Typed changes are checked when saved.</p></details>@endif
 <nav class="section-nav" aria-label="Review sections">@foreach($labels as $id=>$label)<a href="#{{$id}}">{{$label}}</a>@endforeach</nav>
 @unless($forParticipant)

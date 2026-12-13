@@ -251,7 +251,7 @@ class ManagementPerformanceReportController extends Controller
 
             $evalText = match ($key) {
                 'attendance' => $area['eval']['label'],
-                'progress' => $area['eval']['label'].' (Blue '.$area['brag_counts']['Blue'].', Green '.$area['brag_counts']['Green'].', Amber '.$area['brag_counts']['Amber'].', Red '.$area['brag_counts']['Red'].')',
+                'progress' => $area['eval']['label'].' (Blue '.$area['brag_counts']['Blue'].', Green '.$area['brag_counts']['Green'].', Amber '.$area['brag_counts']['Amber'].', Red '.$area['brag_counts']['Red'].', Grey '.($area['brag_counts']['Grey'] ?? 0).')',
                 'achievement' => $area['note'],
                 'support_retention' => $area['note'],
                 'quality_delivery' => 'Distinct workload items: '.$area['distinct_workload_items'].' (overdue subset not double-counted)',
@@ -266,6 +266,40 @@ class ManagementPerformanceReportController extends Controller
                 $reason,
                 $actionOwner,
                 $expectedDate,
+            ];
+        }
+
+        if (isset($report['wave7_measures'])) {
+            $w7 = $report['wave7_measures'];
+            $mv = $w7['movement'];
+            $st = $w7['stretch'];
+            $epa = $w7['epa_outcomes'];
+            $rows[] = [
+                'BRAG movement & milestones',
+                'Improved: '.$mv['improved'].', Unchanged: '.$mv['unchanged'].', Declined: '.$mv['declined'].', Preserved Blue milestones: '.$mv['preserved_blue_milestones'],
+                '—',
+                'Tracked across Tutor, programme, group/centre, and employer dimensions',
+                '',
+                '',
+                '',
+            ];
+            $rows[] = [
+                'Stretch & challenge participation',
+                'Offered: '.$st['offered'].', Accepted: '.$st['accepted'].', Declined: '.$st['declined'].', Submitted: '.$st['submitted'].', Completed: '.$st['completed'],
+                '—',
+                'Green apprentices without stretch offer: '.$st['green_without_offer'].' of '.$st['green_total'],
+                '',
+                '',
+                '',
+            ];
+            $rows[] = [
+                'Subsequent EPA outcomes (separate)',
+                'Recorded EPA/achievement outcomes: '.$epa['total_recorded'],
+                '—',
+                $epa['disclaimer'],
+                '',
+                '',
+                '',
             ];
         }
 

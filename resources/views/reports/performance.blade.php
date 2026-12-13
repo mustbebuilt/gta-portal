@@ -94,7 +94,7 @@
             <label for="c1-brag">BRAG</label>
             <select id="c1-brag" name="brag">
                 <option value="">All BRAG</option>
-                @foreach(['Blue', 'Green', 'Amber', 'Red', 'Unknown'] as $brag)
+                @foreach(['Blue', 'Green', 'Amber', 'Red', 'Grey', 'Unknown'] as $brag)
                     <option value="{{ $brag }}" @selected($f['brag'] === $brag)>{{ $brag }}</option>
                 @endforeach
             </select>
@@ -159,7 +159,7 @@
     <article class="panel" id="area-progress">
         <h2>{{ $areas['progress']['title'] }}</h2>
         <p><strong>{{ $areas['progress']['on_track_percent'] !== null ? number_format($areas['progress']['on_track_percent'], 1).'%' : 'Unknown' }}</strong> on track (Blue/Green) · <span class="report-rag report-rag-{{ $areas['progress']['eval']['status'] }}">{{ $areas['progress']['eval']['label'] }} (Target {{ $targets['apprentices_on_track']['target'] }}%)</span></p>
-        <p>BRAG: Blue {{ $areas['progress']['brag_counts']['Blue'] }} · Green {{ $areas['progress']['brag_counts']['Green'] }} · Amber {{ $areas['progress']['brag_counts']['Amber'] }} · Red {{ $areas['progress']['brag_counts']['Red'] }} · Unknown {{ $areas['progress']['brag_counts']['Unknown'] }}</p>
+        <p>BRAG: Blue {{ $areas['progress']['brag_counts']['Blue'] }} · Green {{ $areas['progress']['brag_counts']['Green'] }} · Amber {{ $areas['progress']['brag_counts']['Amber'] }} · Red {{ $areas['progress']['brag_counts']['Red'] }} · Grey {{ $areas['progress']['brag_counts']['Grey'] ?? 0 }} · Unknown {{ $areas['progress']['brag_counts']['Unknown'] }}</p>
         <p>OTJ &ge; {{ $targets['otj_behind_plan_flag']['target'] }}% behind approved plan: <strong>{{ $areas['progress']['otj_behind_count'] }}</strong></p>
     </article>
 
@@ -223,6 +223,105 @@
         </article>
     @endforeach
 </section>
+
+@if(isset($report['wave7_measures']))
+@php($w7 = $report['wave7_measures'])
+<section class="panel" id="wave7-recognition-measures" aria-labelledby="w7-measures-heading">
+    <h2 id="w7-measures-heading">BRAG movement, optional stretch participation &amp; subsequent EPA outcomes</h2>
+    <p>
+        Movement summary: <strong>{{ $w7['movement']['improved'] }}</strong> improved ·
+        <strong>{{ $w7['movement']['unchanged'] }}</strong> unchanged ·
+        <strong>{{ $w7['movement']['declined'] }}</strong> declined ·
+        Preserved Blue Journey milestones: <strong>{{ $w7['movement']['preserved_blue_milestones'] }}</strong>
+    </p>
+    <p>
+        Optional stretch &amp; challenge: Offered <strong>{{ $w7['stretch']['offered'] }}</strong> · Accepted <strong>{{ $w7['stretch']['accepted'] }}</strong> · Declined <strong>{{ $w7['stretch']['declined'] }}</strong> · Submitted <strong>{{ $w7['stretch']['submitted'] }}</strong> · Completed <strong>{{ $w7['stretch']['completed'] }}</strong> ·
+        <strong>Green apprentices without stretch offer: {{ $w7['stretch']['green_without_offer'] }}</strong> (of {{ $w7['stretch']['green_total'] }} Green)
+    </p>
+    <p class="test-notice">{{ $w7['epa_outcomes']['disclaimer'] }}</p>
+
+    @foreach(['by_tutor' => 'By tutor', 'by_programme' => 'By programme', 'by_group' => 'By centre / teaching group', 'by_employer' => 'By employer'] as $dimField => $dimHeading)
+        <h3>{{ $dimHeading }}</h3>
+        <div class="table-scroll" role="region" aria-label="{{ $dimHeading }} BRAG breakdown" tabindex="0">
+            <table>
+                <thead>
+                    <tr>
+                        <th scope="col">{{ $dimHeading }}</th>
+                        <th scope="col">Total</th>
+                        <th scope="col">Blue</th>
+                        <th scope="col">Green</th>
+                        <th scope="col">Amber</th>
+                        <th scope="col">Red</th>
+                        <th scope="col">Grey</th>
+                        <th scope="col">Improved</th>
+                        <th scope="col">Declined</th>
+                        <th scope="col">Preserved Blue milestones</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @forelse($w7['movement'][$dimField] as $dimRow)
+                        <tr>
+                            <th scope="row">{{ $dimRow['label'] }}</th>
+                            <td>{{ $dimRow['total'] }}</td>
+                            <td>{{ $dimRow['brag_counts']['Blue'] ?? 0 }}</td>
+                            <td>{{ $dimRow['brag_counts']['Green'] ?? 0 }}</td>
+                            <td>{{ $dimRow['brag_counts']['Amber'] ?? 0 }}</td>
+                            <td>{{ $dimRow['brag_counts']['Red'] ?? 0 }}</td>
+                            <td>{{ $dimRow['brag_counts']['Grey'] ?? 0 }}</td>
+                            <td>{{ $dimRow['improved'] }}</td>
+                            <td>{{ $dimRow['declined'] }}</td>
+                            <td>{{ $dimRow['preserved_blue'] }}</td>
+                        </tr>
+                    @empty
+                        <tr><td colspan="10">No matching rows.</td></tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
+    @endforeach
+
+    <h3>Subsequent EPA outcomes by BRAG tier &amp; optional stretch participation</h3>
+    <div class="table-scroll" role="region" aria-label="EPA outcomes cross-tabulation" tabindex="0">
+        <table>
+            <thead>
+                <tr>
+                    <th scope="col">Group</th>
+                    <th scope="col">Apprentices</th>
+                    <th scope="col">Recorded EPA / outcome</th>
+                    <th scope="col">Achieved</th>
+                    <th scope="col">Pass</th>
+                    <th scope="col">Merit</th>
+                    <th scope="col">Distinction</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach($w7['epa_outcomes']['by_brag_tier'] as $tierRow)
+                    <tr>
+                        <th scope="row">BRAG: {{ $tierRow['label'] }}</th>
+                        <td>{{ $tierRow['apprentices'] }}</td>
+                        <td>{{ $tierRow['epa_recorded'] }}</td>
+                        <td>{{ $tierRow['achieved'] }}</td>
+                        <td>{{ $tierRow['pass'] }}</td>
+                        <td>{{ $tierRow['merit'] }}</td>
+                        <td>{{ $tierRow['distinction'] }}</td>
+                    </tr>
+                @endforeach
+                @foreach($w7['epa_outcomes']['by_stretch'] as $stRow)
+                    <tr>
+                        <th scope="row">Stretch: {{ $stRow['label'] }}</th>
+                        <td>{{ $stRow['apprentices'] }}</td>
+                        <td>{{ $stRow['epa_recorded'] }}</td>
+                        <td>{{ $stRow['achieved'] }}</td>
+                        <td>{{ $stRow['pass'] }}</td>
+                        <td>{{ $stRow['merit'] }}</td>
+                        <td>{{ $stRow['distinction'] }}</td>
+                    </tr>
+                @endforeach
+            </tbody>
+        </table>
+    </div>
+</section>
+@endif
 
 @if($report['auth']['can_edit_targets'])
 <details class="panel no-print">

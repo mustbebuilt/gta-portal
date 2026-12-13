@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Models\Apprentice;
+use App\Models\ApprenticeBragRecognition;
 use App\Models\Employer;
 use App\Models\EntryContextEvent;
 use App\Models\LearningTask;
@@ -47,6 +48,11 @@ class JourneyEvents
         }
         foreach (Qualification::where('apprentice_id', $a->id)->where('status', 'Achieved')->whereNotNull('achievement_date')->get() as $q) {
             $events[] = ['date' => $q->achievement_date->toDateString(), 'type' => 'Qualification result', 'title' => $q->title.' achieved', 'detail' => 'Verified result: '.($q->result ?? 'Achieved').' (recorded separately from topic completion)', 'url' => route('em.index', $a)];
+        }
+        if (\Illuminate\Support\Facades\Schema::hasTable('apprentice_brag_recognitions')) {
+            foreach (ApprenticeBragRecognition::where('apprentice_id', $a->id)->where('rating', 'Blue')->where('milestone_preserved', true)->whereNotNull('effective_date')->orderBy('effective_date')->orderBy('id')->get() as $rec) {
+                $events[] = ['date' => $rec->effective_date->toDateString(), 'type' => 'Blue recognition', 'title' => 'Blue recognition milestone confirmed', 'detail' => 'Tutor-confirmed exceeding stage milestone ('.$rec->effective_date->format('d M Y').'). Preserved even if future ratings change; does not predict an EPA grade.', 'url' => route('recognition-stretch.show', $a)];
+            }
         }
         foreach (SmartAction::where('apprentice_id', $a->id)->whereNull('learning_task_id')->where('status', 'Completed')->whereNotNull('completion_date')->get() as $action) {
             $events[] = ['date' => $action->completion_date->toDateString(), 'type' => 'Agreed target completed', 'title' => $action->title, 'detail' => $action->measure, 'url' => route('actions.index', $a).'#action-'.$action->id];

@@ -34,7 +34,12 @@
 @endforeach
 <div><label for="review-method">Meeting method</label><select id="review-method" name="fields[method]"><option value="">Choose</option>@foreach(['Face to face','Video meeting','Telephone','Email'] as $v)<option @selected(old('fields.method',$review->fields['method']??'')===$v)>{{ $v }}</option>@endforeach</select></div></div><p>Proposed next review reference, ten weeks after the saved meeting date: <strong>{{ $review->fields['nextReview']??'Not available until a meeting date is saved' }}</strong>. @if($signedConfirmed)This revision has checked signed evidence. The worklist uses the latest unwithdrawn confirmed meeting across the apprentice's records.@else This is not an activated deadline.@endif</p></section>
 <section class="panel" id="review-2"><h2>2. Attendance and engagement</h2><label for="review-attendance">Employer participation</label><select id="review-attendance" name="fields[attendance]"><option value="">Choose</option>@foreach(['Present','Absent — opportunity to contribute recorded'] as $v)<option @selected(old('fields.attendance',$review->fields['attendance']??'')===$v)>{{ $v }}</option>@endforeach</select><label for="review-absence">Participation / absence details</label><textarea id="review-absence" name="fields[absence]">{{ old('fields.absence',$review->fields['absence']??'') }}</textarea></section>
-<section class="panel" id="review-3"><h2>3. Progress against the training plan</h2><p><strong>{{ $snapshot['whole_plan'] }}</strong></p><p class="muted">{{ $snapshot['scope_note']??'' }} · Captured {{ $snapshot['captured_at'] }}</p>
+<section class="panel" id="review-3"><h2>3. Progress against the training plan</h2>
+@if(\App\Support\LearningAccess::training(auth()->user(), $apprentice))
+@php($reviewBrag = \App\Support\BragAssessmentService::forApprentice($apprentice))
+<p>@include('shared.brag-badge', ['brag' => $reviewBrag]) <a class="button" href="{{ route('recognition-stretch.show', $apprentice) }}">Recognition &amp; stretch</a></p>
+@endif
+<p><strong>{{ $snapshot['whole_plan'] }}</strong></p><p class="muted">{{ $snapshot['scope_note']??'' }} · Captured {{ $snapshot['captured_at'] }}</p>
 @if(isset($snapshot['review_summary']))
 @include('reviews.progress-comparison', ['summary'=>$snapshot['review_summary']])
 @if(isset($snapshot['review_summary']['period_otj_minutes']))

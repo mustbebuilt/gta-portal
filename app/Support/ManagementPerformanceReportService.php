@@ -3,7 +3,10 @@
 namespace App\Support;
 
 use App\Models\Apprentice;
+use App\Models\ApprenticeBragRecognition;
+use App\Models\ApprenticeStretchAssignment;
 use App\Models\Employer;
+use App\Models\LearningBlockControl;
 use App\Models\LearningTask;
 use App\Models\ManagementReportCommentary;
 use App\Models\ProgrammeOutcome;
@@ -81,7 +84,7 @@ final class ManagementPerformanceReportService
             'employer' => ['nullable', 'integer', 'min:1'],
             'apprentice' => ['nullable', 'integer', 'min:1'],
             'status' => ['nullable', Rule::in(['Active', 'Break in learning', 'Completed', 'Withdrawn', 'Transferred', 'Unknown'])],
-            'brag' => ['nullable', Rule::in(['Blue', 'Green', 'Amber', 'Red', 'Unknown'])],
+            'brag' => ['nullable', Rule::in(['Blue', 'Green', 'Amber', 'Red', 'Grey', 'Unknown'])],
             'risk' => ['nullable', Rule::in(['High', 'Medium', 'Low', 'Not scored'])],
             'page' => ['nullable', 'integer', 'min:1', 'max:10000'],
         ])->validate();
@@ -189,8 +192,41 @@ final class ManagementPerformanceReportService
                 $ledger = AttendanceLedger::forIds($ids, false);
                 $tasksByApprentice = DB::table('learning_tasks')
                     ->whereIn('apprentice_id', $ids)
-                    ->get(['id', 'apprentice_id', 'status', 'due_date', 'submitted_at', 'template_kind'])
+                    ->get(['id', 'apprentice_id', 'block', 'reference', 'status', 'due_date', 'submitted_at', 'template_kind', 'template_catalogue_id', 'submissions'])
                     ->groupBy('apprentice_id');
+                $blockControlsByApprentice = Schema::hasTable('learning_block_controls')
+                    ? LearningBlockControl::whereIn('apprentice_id', $ids)->get()->keyBy('apprentice_id')
+                    : collect();
+                $enabledControlIds = $blockControlsByApprentice->filter(fn ($c) => (bool) $c->enabled)->keys()->all();
+                $blockReleaseStates = $enabledControlIds !== []
+                    ? BlockRelease::states(LearningTask::whereIn('apprentice_id', $enabledControlIds)->get())
+                    : [];
+                $completedTopicCounts = DB::table('training_topics')
+                    ->whereIn('apprentice_id', $ids)
+                    ->where('status', 'Completed')
+                    ->where('planned_hours', '>', 0)
+                    ->selectRaw('apprentice_id, COUNT(*) as total')
+                    ->groupBy('apprentice_id')
+                    ->pluck('total', 'apprentice_id');
+                $approvedAchievementCounts = DB::table('apprentice_experience_entries')
+                    ->whereIn('apprentice_id', $ids)
+                    ->where('kind', 'achievement')
+                    ->where('state', 'Approved')
+                    ->selectRaw('apprentice_id, COUNT(*) as total')
+                    ->groupBy('apprentice_id')
+                    ->pluck('total', 'apprentice_id');
+                $recognitionsByApprentice = Schema::hasTable('apprentice_brag_recognitions')
+                    ? ApprenticeBragRecognition::whereIn('apprentice_id', $ids)
+                        ->orderByDesc('effective_date')
+                        ->orderByDesc('id')
+                        ->get(['id', 'apprentice_id', 'rating', 'previous_rating', 'source', 'milestone_preserved', 'is_current', 'effective_date'])
+                        ->groupBy('apprentice_id')
+                    : collect();
+                $stretchByApprentice = Schema::hasTable('apprentice_stretch_assignments')
+                    ? ApprenticeStretchAssignment::whereIn('apprentice_id', $ids)
+                        ->get(['id', 'apprentice_id', 'status'])
+                        ->groupBy('apprentice_id')
+                    : collect();
                 $outcomes = ProgrammeOutcome::whereIn('apprentice_id', $ids)->get()->keyBy('apprentice_id');
                 $reviewCycles = SignedReviews::cyclesSummaryByApprentice($ids);
                 $activePlans = SupportPlan::whereIn('apprentice_id', $ids)
@@ -316,12 +352,49 @@ final class ManagementPerformanceReportService
 
                     $tasks = $tasksByApprentice->get($a->id, collect());
                     $knownTasks = $tasks->filter(fn ($t) => ($t->template_kind ?? 'source-pending') !== 'source-pending');
-                    $approvedCount = $knownTasks->where('status', 'Approved')->count();
-                    $awaitingTasks = $knownTasks->where('status', 'Awaiting marking');
+                    $controlEnabled = (bool) ($blockControlsByApprentice->get($a->id)?->enabled ?? false);
+                    $releasedTasks = $controlEnabled
+                        ? $knownTasks->filter(fn ($t) => $blockReleaseStates[$t->id]['open'] ?? true)
+                        : $knownTasks;
+
+                    $approvedCount = $releasedTasks->where('status', 'Approved')->count();
+                    $awaitingTasks = $releasedTasks->where('status', 'Awaiting marking');
                     $awaitingCount = $awaitingTasks->count();
                     $overdueMarkingCount = $awaitingTasks->filter(
                         fn ($t) => $t->submitted_at !== null && \Carbon\Carbon::parse($t->submitted_at)->lt($overdueCutoff)
                     )->count();
+                    $dueReleasedCount = 0;
+                    $overdueReleasedUnsubmittedCount = 0;
+                    $taskAssessedCount = 0;
+                    foreach ($releasedTasks as $t) {
+                        $dueStr = $t->due_date !== null ? substr((string) $t->due_date, 0, 10) : null;
+                        if ($dueStr !== null && $dueStr <= $todayStr) {
+                            $dueReleasedCount++;
+                            if (! in_array($t->status, ['Approved', 'Awaiting marking'], true) && $dueStr < $todayStr) {
+                                $overdueReleasedUnsubmittedCount++;
+                            }
+                        }
+                        if ($t->status === 'Approved') {
+                            $taskAssessedCount++;
+                        } elseif (filled($t->submissions)) {
+                            $subs = is_string($t->submissions) ? json_decode($t->submissions, true) : $t->submissions;
+                            if (is_array($subs) && collect($subs)->contains(fn ($s) => filled($s['decision'] ?? null))) {
+                                $taskAssessedCount++;
+                            }
+                        }
+                    }
+
+                    $appStretch = $stretchByApprentice->get($a->id, collect());
+                    $stretchOfferedCount = $appStretch->count();
+                    $stretchAcceptedCount = $appStretch->whereIn('status', ['Accepted', 'Submitted', 'Completed'])->count();
+                    $stretchDeclinedCount = $appStretch->where('status', 'Declined')->count();
+                    $stretchSubmittedCount = $appStretch->whereIn('status', ['Submitted', 'Completed'])->count();
+                    $stretchCompletedCount = $appStretch->where('status', 'Completed')->count();
+
+                    $assessedCount = $taskAssessedCount
+                        + (int) ($completedTopicCounts[$a->id] ?? 0)
+                        + (int) ($approvedAchievementCounts[$a->id] ?? 0)
+                        + $stretchCompletedCount;
 
                     $cycle = $reviewCycles[$a->id] ?? ['next_due' => null, 'status' => 'History to check'];
                     $reviewDue = $cycle['next_due'] ?? null;
@@ -338,28 +411,44 @@ final class ManagementPerformanceReportService
                         };
                     }
 
-                    $dueTasksCount = $knownTasks->filter(fn ($t) => $t->due_date !== null && substr((string) $t->due_date, 0, 10) <= $todayStr)->count();
+                    $appRecognitions = $recognitionsByApprentice->get($a->id, collect());
+                    $currentRec = $appRecognitions->firstWhere('is_current', true);
+                    $preservedBlueCount = $appRecognitions
+                        ->filter(fn ($r) => $r->milestone_preserved && $r->rating === 'Blue')
+                        ->count();
 
-                    // Deterministic BRAG classification
-                    if ($statusNorm === 'Unknown' || ($attReport['percent'] === null && $knownTasks->isEmpty() && $otjDueHours === null)) {
-                        $brag = 'Unknown';
+                    if ($statusNorm === 'Unknown' || ($attReport['percent'] === null && $releasedTasks->isEmpty() && $otjDueHours === null && $assessedCount === 0)) {
+                        $baseBrag = 'Unknown';
                     } elseif (
                         $overdueMarkingCount > 0
+                        || $overdueReleasedUnsubmittedCount > 0
                         || ($attReport['percent'] !== null && $attReport['percent'] < $attAmberFloor)
                         || $otjBehindFlag
                         || $reviewOverdue
                     ) {
-                        $brag = 'Red';
+                        $baseBrag = 'Red';
                     } elseif (
                         ($attReport['percent'] !== null && $attReport['percent'] < $attTarget)
-                        || ($dueTasksCount > 0 && $approvedCount < $dueTasksCount)
-                        || $awaitingCount > 0
+                        || ($dueReleasedCount > 0 && ($approvedCount + $awaitingCount) < $dueReleasedCount)
                     ) {
-                        $brag = 'Amber';
-                    } elseif ($approvedCount >= $dueTasksCount && ($otjDueHours === null || $otjRecordedHours >= $otjDueHours)) {
-                        $brag = 'Blue';
+                        $baseBrag = 'Amber';
+                    } elseif ($assessedCount === 0) {
+                        $baseBrag = 'Grey';
                     } else {
-                        $brag = 'Green';
+                        // Blue always requires Tutor confirmation; unconfirmed on-track learners stay Green.
+                        $baseBrag = 'Green';
+                    }
+
+                    $brag = ($currentRec && $currentRec->source !== 'revisit_deferred')
+                        ? $currentRec->rating
+                        : $baseBrag;
+
+                    $bragMovement = 'unchanged';
+                    if ($currentRec?->previous_rating !== null) {
+                        $rankMap = ['Unknown' => 0, 'Grey' => 0, 'Red' => 1, 'Amber' => 2, 'Green' => 3, 'Blue' => 4];
+                        $prevRank = $rankMap[$currentRec->previous_rating] ?? 0;
+                        $currRank = $rankMap[$brag] ?? 0;
+                        $bragMovement = $currRank > $prevRank ? 'improved' : ($currRank < $prevRank ? 'declined' : 'unchanged');
                     }
 
                     if ($filters['status'] !== null && $statusNorm !== $filters['status']) {
@@ -372,6 +461,13 @@ final class ManagementPerformanceReportService
                         continue;
                     }
 
+                    $lastEpaAttempt = is_array($ctx['epa_attempts'] ?? null) ? collect($ctx['epa_attempts'])->last() : null;
+                    $resolvedGrade = $ctx['epa_grade']
+                        ?? ($ctx['grade'] ?? ($ctx['epa_closure']['grade'] ?? (is_array($lastEpaAttempt) ? ($lastEpaAttempt['result'] ?? null) : null)));
+                    $resolvedAttempts = is_array($ctx['epa_attempts'] ?? null)
+                        ? count($ctx['epa_attempts'])
+                        : (is_numeric($ctx['epa_attempts'] ?? null) ? (int) $ctx['epa_attempts'] : null);
+
                     $allRows[] = [
                         'id' => $a->id,
                         'reference' => $a->reference,
@@ -383,8 +479,17 @@ final class ManagementPerformanceReportService
                         'employer' => $a->employerLabel() ?? 'Employer not recorded',
                         'status' => $statusNorm,
                         'achievement' => $parsedOutcome['achievement'] ?? ($ctx['achievement'] ?? 'Unknown'),
+                        'epa_grade' => is_string($resolvedGrade) && trim($resolvedGrade) !== '' ? trim($resolvedGrade) : null,
+                        'epa_attempts' => $resolvedAttempts,
                         'outcome_undated' => $isOutcomeUndated,
                         'brag' => $brag,
+                        'brag_movement' => $bragMovement,
+                        'preserved_blue_milestones' => $preservedBlueCount,
+                        'stretch_offered_count' => $stretchOfferedCount,
+                        'stretch_accepted_count' => $stretchAcceptedCount,
+                        'stretch_declined_count' => $stretchDeclinedCount,
+                        'stretch_submitted_count' => $stretchSubmittedCount,
+                        'stretch_completed_count' => $stretchCompletedCount,
                         'risk' => $riskBand,
                         'attendance_attended' => (int) $attReport['attended'],
                         'attendance_expected' => (int) $attReport['expected'],
@@ -418,8 +523,19 @@ final class ManagementPerformanceReportService
             'Transferred' => 0,
             'Unknown' => 0,
         ];
-        $bragCounts = ['Blue' => 0, 'Green' => 0, 'Amber' => 0, 'Red' => 0, 'Unknown' => 0];
+        $bragCounts = ['Blue' => 0, 'Green' => 0, 'Amber' => 0, 'Red' => 0, 'Grey' => 0, 'Unknown' => 0];
         $riskCounts = ['High' => 0, 'Medium' => 0, 'Low' => 0, 'Not scored' => 0];
+        $wave7MovementSummary = ['improved' => 0, 'unchanged' => 0, 'declined' => 0, 'preserved_blue_milestones' => 0];
+        $wave7Dimensions = ['tutor' => [], 'programme' => [], 'group' => [], 'employer' => []];
+        $stretchSummary = ['offered' => 0, 'accepted' => 0, 'declined' => 0, 'submitted' => 0, 'completed' => 0, 'green_without_offer' => 0, 'green_total' => 0];
+        $epaBragBuckets = [];
+        foreach (['Blue (current or preserved milestone)', 'Green', 'Amber / Red', 'Grey / Unknown'] as $tierLabel) {
+            $epaBragBuckets[$tierLabel] = ['label' => $tierLabel, 'apprentices' => 0, 'epa_recorded' => 0, 'pass' => 0, 'merit' => 0, 'distinction' => 0, 'achieved' => 0, 'stretch_completed' => 0];
+        }
+        $epaStretchBuckets = [];
+        foreach (['Completed optional stretch', 'Accepted / Submitted (not yet completed)', 'Declined / Not offered'] as $stLabel) {
+            $epaStretchBuckets[$stLabel] = ['label' => $stLabel, 'apprentices' => 0, 'epa_recorded' => 0, 'pass' => 0, 'merit' => 0, 'distinction' => 0, 'achieved' => 0];
+        }
 
         $attAttended = 0;
         $attExpected = 0;
@@ -439,6 +555,85 @@ final class ManagementPerformanceReportService
             $statusCounts[$r['status']] = ($statusCounts[$r['status']] ?? 0) + 1;
             $bragCounts[$r['brag']] = ($bragCounts[$r['brag']] ?? 0) + 1;
             $riskCounts[$r['risk']] = ($riskCounts[$r['risk']] ?? 0) + 1;
+
+            if ($r['brag_movement'] === 'improved') {
+                $wave7MovementSummary['improved']++;
+            } elseif ($r['brag_movement'] === 'declined') {
+                $wave7MovementSummary['declined']++;
+            } else {
+                $wave7MovementSummary['unchanged']++;
+            }
+            $wave7MovementSummary['preserved_blue_milestones'] += $r['preserved_blue_milestones'];
+
+            foreach (['tutor', 'programme', 'group', 'employer'] as $dimKey) {
+                $dimLabel = (string) ($r[$dimKey] ?? 'Unknown');
+                if (! isset($wave7Dimensions[$dimKey][$dimLabel])) {
+                    $wave7Dimensions[$dimKey][$dimLabel] = [
+                        'label' => $dimLabel,
+                        'total' => 0,
+                        'brag_counts' => ['Blue' => 0, 'Green' => 0, 'Amber' => 0, 'Red' => 0, 'Grey' => 0, 'Unknown' => 0],
+                        'improved' => 0,
+                        'declined' => 0,
+                        'preserved_blue' => 0,
+                    ];
+                }
+                $wave7Dimensions[$dimKey][$dimLabel]['total']++;
+                $wave7Dimensions[$dimKey][$dimLabel]['brag_counts'][$r['brag']] = ($wave7Dimensions[$dimKey][$dimLabel]['brag_counts'][$r['brag']] ?? 0) + 1;
+                if ($r['brag_movement'] === 'improved') {
+                    $wave7Dimensions[$dimKey][$dimLabel]['improved']++;
+                } elseif ($r['brag_movement'] === 'declined') {
+                    $wave7Dimensions[$dimKey][$dimLabel]['declined']++;
+                }
+                $wave7Dimensions[$dimKey][$dimLabel]['preserved_blue'] += $r['preserved_blue_milestones'];
+            }
+
+            $stretchSummary['offered'] += $r['stretch_offered_count'];
+            $stretchSummary['accepted'] += $r['stretch_accepted_count'];
+            $stretchSummary['declined'] += $r['stretch_declined_count'];
+            $stretchSummary['submitted'] += $r['stretch_submitted_count'];
+            $stretchSummary['completed'] += $r['stretch_completed_count'];
+            if ($r['brag'] === 'Green') {
+                $stretchSummary['green_total']++;
+                if ($r['stretch_offered_count'] === 0) {
+                    $stretchSummary['green_without_offer']++;
+                }
+            }
+
+            $tierKey = ($r['brag'] === 'Blue' || $r['preserved_blue_milestones'] > 0)
+                ? 'Blue (current or preserved milestone)'
+                : ($r['brag'] === 'Green'
+                    ? 'Green'
+                    : (in_array($r['brag'], ['Amber', 'Red'], true) ? 'Amber / Red' : 'Grey / Unknown'));
+            $epaBragBuckets[$tierKey]['apprentices']++;
+            if ($r['stretch_completed_count'] > 0) {
+                $epaBragBuckets[$tierKey]['stretch_completed']++;
+            }
+
+            $stKey = $r['stretch_completed_count'] > 0
+                ? 'Completed optional stretch'
+                : ($r['stretch_accepted_count'] > 0 ? 'Accepted / Submitted (not yet completed)' : 'Declined / Not offered');
+            $epaStretchBuckets[$stKey]['apprentices']++;
+
+            $gradeNorm = strtolower((string) ($r['epa_grade'] ?? ''));
+            $isEpaRecorded = $gradeNorm !== '' || $r['epa_attempts'] !== null || $r['achievement'] === 'Achieved' || $r['status'] === 'Completed';
+            if ($isEpaRecorded) {
+                $epaBragBuckets[$tierKey]['epa_recorded']++;
+                $epaStretchBuckets[$stKey]['epa_recorded']++;
+                if (str_contains($gradeNorm, 'distinction')) {
+                    $epaBragBuckets[$tierKey]['distinction']++;
+                    $epaStretchBuckets[$stKey]['distinction']++;
+                } elseif (str_contains($gradeNorm, 'merit')) {
+                    $epaBragBuckets[$tierKey]['merit']++;
+                    $epaStretchBuckets[$stKey]['merit']++;
+                } elseif (str_contains($gradeNorm, 'pass')) {
+                    $epaBragBuckets[$tierKey]['pass']++;
+                    $epaStretchBuckets[$stKey]['pass']++;
+                }
+                if ($r['achievement'] === 'Achieved' || $r['status'] === 'Completed') {
+                    $epaBragBuckets[$tierKey]['achieved']++;
+                    $epaStretchBuckets[$stKey]['achieved']++;
+                }
+            }
 
             $attAttended += $r['attendance_attended'];
             $attExpected += $r['attendance_expected'];
@@ -694,6 +889,22 @@ final class ManagementPerformanceReportService
             'active_filter_labels' => $activeFilterLabels,
             'targets' => $targets,
             'areas' => $areas,
+            'wave7_measures' => [
+                'movement' => [
+                    ...$wave7MovementSummary,
+                    'by_tutor' => collect($wave7Dimensions['tutor'])->sortByDesc('total')->values()->all(),
+                    'by_programme' => collect($wave7Dimensions['programme'])->sortByDesc('total')->values()->all(),
+                    'by_group' => collect($wave7Dimensions['group'])->sortByDesc('total')->values()->all(),
+                    'by_employer' => collect($wave7Dimensions['employer'])->sortByDesc('total')->values()->all(),
+                ],
+                'stretch' => $stretchSummary,
+                'epa_outcomes' => [
+                    'total_recorded' => array_sum(array_column($epaBragBuckets, 'epa_recorded')),
+                    'disclaimer' => 'Observed post-Gateway EPA and achievement counts recorded alongside prior BRAG tier and stretch participation. Blue recognition and stretch challenges do not predict or guarantee EPA grades.',
+                    'by_brag_tier' => array_values($epaBragBuckets),
+                    'by_stretch' => array_values($epaStretchBuckets),
+                ],
+            ],
             'overall_totals' => [
                 'overall_count' => $overallCount,
                 'attended' => $attAttended,

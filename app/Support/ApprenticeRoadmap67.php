@@ -1,8 +1,8 @@
 <?php
 namespace App\Support;
 
-use App\Models\{Apprentice,User,LearningTask,TrainingTopic,Qualification,ProgrammeOutcome,SignedReviewRecord,ApprenticeExperienceEntry};
-use Illuminate\Support\Facades\DB;
+use App\Models\{Apprentice,ApprenticeBragRecognition,User,LearningTask,TrainingTopic,Qualification,ProgrammeOutcome,SignedReviewRecord,ApprenticeExperienceEntry};
+use Illuminate\Support\Facades\{DB,Schema};
 
 /** Safe read-only journey projection. Never serialise narrative fields or raw source objects. */
 class ApprenticeRoadmap67
@@ -25,6 +25,7 @@ class ApprenticeRoadmap67
         'gateway'=>['Programme','Gateway decision recorded'],
         'extra'=>['Training','Additional training completed'],
         'achievement'=>['Achievements','Workplace achievement confirmed'],
+        'blue_recognition'=>['Achievements','Blue recognition confirmed'],
         'completion'=>['Programme','Programme achievement recorded'],
         'practical_end'=>['Programme','Planned practical end'],
         'planned_end'=>['Programme','Planned programme end'],
@@ -118,6 +119,7 @@ class ApprenticeRoadmap67
         $appointment=class_exists(ReviewNextStep::class)?ReviewNextStep::for($u,$a)['appointment']:\App\Models\ReviewAppointment::where('apprentice_id',$a->id)->where('state','Published')->where('ends_at','>',now()->utc())->orderBy('starts_at')->limit(50)->get()->first(fn($meeting)=>ReviewAppointments::published($meeting)&&ReviewAppointments::current($meeting)&&ReviewAppointments::visible($u,$meeting));if($appointment&&$appointment->starts_at->gte(now()))$events[]=['type'=>'review_booking','date'=>$appointment->starts_at->timezone('Europe/London')->toDateString()];
         foreach($otjRows as $o)if(($o['kind']??null)==='extra'&&($o['state']??null)==='Approved extra training'&&($o['minutes']??0)>0)$events[]=['type'=>'extra','date'=>$o['date']];
         foreach(ApprenticeExperienceEntry::where('apprentice_id',$a->id)->where('kind','achievement')->where('state','Approved')->whereNotNull('happened_on')->get(['happened_on']) as $e)$events[]=['type'=>'achievement','date'=>$e->happened_on->toDateString()];
+        if(Schema::hasTable('apprentice_brag_recognitions')){foreach(ApprenticeBragRecognition::where('apprentice_id',$a->id)->where('rating','Blue')->where('milestone_preserved',true)->whereNotNull('effective_date')->get(['effective_date']) as $rec)$events[]=['type'=>'blue_recognition','date'=>$rec->effective_date->toDateString()];}
         $c=ProgrammeOutcome::where('apprentice_id',$a->id)->first()?->context??[];
         $achievement=self::date($c['achievementDate']??null);$achieved=($c['status']??null)==='Completed'&&($c['achievement']??null)==='Achieved'&&filled($c['sourceRef']??null)&&$achievement&&$achievement<=$today;
         if($achieved)$events[]=['type'=>'completion','date'=>$achievement];
