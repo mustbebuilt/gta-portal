@@ -16,7 +16,7 @@ class ElectronicReviewSigner extends Model
 
     protected $attributes = ['state' => 'Pending', 'version' => 1];
 
-    protected $hidden = ['attestation', 'attestation_hash', 'identity_hash'];
+    protected $hidden = ['attestation', 'attestation_hash', 'identity_hash', 'signature_hash'];
 
     protected function casts(): array
     {

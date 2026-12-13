@@ -136,7 +136,10 @@ class StaffAttention
             $reviewUrl = ($draft = $reviewDrafts->get($a->id))
                 ? route('reviews.edit', [$a, $draft]) : route('reviews.create', $a);
             if (! $known) {
-                $add('programme', 'checks', 'Programme status/source needs checking', null, $reviewUrl);
+                $programmeUrl = ProgrammeCloseDown::mayOpen($u, $a)
+                    ? route('apprentices.close-down', $a)
+                    : route('apprentices.show', $a);
+                $add('programme', 'checks', 'Programme status/source needs checking', null, $programmeUrl);
             }
             if ($active) {
                 $due = $reviewDueByApprentice[$a->id] ?? null;

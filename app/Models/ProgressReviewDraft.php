@@ -12,7 +12,7 @@ class ProgressReviewDraft extends Model
 
     protected $attributes = ['version' => 1, 'state' => 'Draft'];
 
-    protected $fillable = ['apprentice_id', 'author_id', 'draft_token', 'fields', 'source_snapshot'];
+    protected $fillable = ['apprentice_id', 'author_id', 'review_appointment_id', 'draft_token', 'fields', 'source_snapshot'];
 
     protected function casts(): array
     {

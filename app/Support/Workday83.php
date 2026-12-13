@@ -216,7 +216,9 @@ final class Workday83
 
         return ['learning'=>PlanCurriculum::completion($tasks, $topics, $plan),
             'attendance'=>$attendance,'attendance_check'=>$attendanceCheck,
-            'review_due'=>SignedReviews::cycle($a)['next_due']??null,'next'=>$work['rows']->first(),
+            'review_due'=>SignedReviews::cycle($a)['next_due']??null,
+            'review_due_summary'=>SignedReviews::dueDateSummary($a),
+            'next'=>$work['rows']->first(),
             'outstanding'=>$work['rows']->count()];
     }
 }

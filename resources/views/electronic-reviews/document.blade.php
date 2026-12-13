@@ -71,7 +71,7 @@
         @forelse($document['actions'] as $action)
             <article class="work-row">
                 <div>
-                    <h4>{{ $action['title'] }}</h4>
+                    <h4>@if(!empty($action['action_number']))Action {{ $action['action_number'] }} · @endif{{ $action['title'] }}</h4>
                     <p>{{ $action['owner'] }} · {{ $action['status'] }} · Due {{ $action['due_date'] ?? 'Not set' }}</p>
                     @if($action['completion_date'] ?? null)<p>Completed {{ $action['completion_date'] }}</p>@endif
                 </div>

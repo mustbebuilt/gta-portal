@@ -83,12 +83,18 @@
     @else
         <h2 id="signoff-status">{{ $own?->state === 'Signed' ? 'Your signature is recorded' : 'Waiting for signatures' }}</h2>
         <p>Still waiting for {{ $awaiting }} · Sign by {{ $packet->expires_on->format('d M Y') }}</p>
+        @if($staff && $packet->state === 'Released')
+            <div class="toolbar">
+                <a class="button primary" href="{{ route('electronic-reviews.tablet', $packet) }}">Sign here on this tablet</a>
+                <a class="button" href="#signoff-summary">Sign remotely</a>
+            </div>
+        @endif
     @endif
     @if($staff && $signingVersion)
         <p class="muted">Signing copy: review version {{ $signingVersion }}. Each save or reopen of the review creates a new version, and earlier versions are kept in the review history. Signatures apply only to this exact version.</p>
     @endif
 
-    <details @if(!$fullReview || $packet->state === 'Declined') open @endif>
+    <details id="signoff-summary" @if(!$fullReview || $packet->state === 'Declined') open @endif>
     <summary>{{ $signed }} of {{ $signers->count() }} signed</summary>
     <ul class="signoff-people">
         @foreach($roles as $role => $label)
@@ -154,6 +160,29 @@
     </section>
 @endif
 
+@if($staff && $packet->state === 'Checked' && $deliveries->isNotEmpty())
+    <section class="panel" id="pdf-deliveries" aria-labelledby="delivery-title">
+        <h2 id="delivery-title">Completed PDF email distribution</h2>
+        <ul>
+            @foreach($deliveries as $delivery)
+                <li>
+                    <strong>{{ ucfirst($delivery->recipient_role) }}</strong>
+                    @if($delivery->recipient_email) · {{ $delivery->recipient_email }}@endif
+                    · Status: <strong>{{ ucfirst($delivery->status) }}</strong>
+                    @if($delivery->sent_at) ({{ $delivery->sent_at->format('d M Y H:i') }})@endif
+                    @if($delivery->hold_reason) · {{ $delivery->hold_reason }}@endif
+                    @if($delivery->last_error) · {{ $delivery->last_error }}@endif
+                </li>
+            @endforeach
+        </ul>
+        @if($deliveries->contains(fn ($d) => in_array($d->status, ['held', 'failed'], true)))
+            <form method="post" action="{{ route('electronic-reviews.deliveries.retry', $packet) }}">
+                @csrf
+                <button>Retry failed copies</button>
+            </form>
+        @endif
+    </section>
+@endif
 @if($canSample)
     <section class="panel" id="quality-sample" aria-labelledby="sample-title">
         <h2 id="sample-title">Quality sample (optional)</h2>

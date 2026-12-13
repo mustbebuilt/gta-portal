@@ -17,11 +17,11 @@ class SmartAction extends Model
 
     protected $attributes = ['status' => 'To do', 'version' => 1];
 
-    protected $fillable = ['apprentice_id', 'learning_task_id', 'created_by', 'title', 'owner', 'due_date', 'method', 'measure', 'evidence_method', 'relevance', 'learning_reference', 'support', 'smart_data'];
+    protected $fillable = ['apprentice_id', 'learning_task_id', 'created_by', 'title', 'owner', 'due_date', 'method', 'measure', 'evidence_method', 'relevance', 'learning_reference', 'support', 'smart_data', 'action_number', 'creation_token'];
 
     protected function casts(): array
     {
-        return ['due_date' => 'date', 'completion_date' => 'date', 'smart_data' => 'array', 'history' => 'array', 'version' => 'integer'];
+        return ['due_date' => 'date', 'completion_date' => 'date', 'smart_data' => 'array', 'history' => 'array', 'version' => 'integer', 'action_number' => 'integer'];
     }
 
     public function apprentice(): BelongsTo

@@ -96,10 +96,20 @@ class SmartActionController extends Controller
         if ($action) {
             abort_unless($action->apprentice_id === $apprentice->id, 404);
         }
-        $data = $r->validate(['source_task_id' => ['nullable','required_with:source_binding','integer'], 'source_binding' => ['nullable','required_with:source_task_id','string','size:64'], 'title' => ['required', 'string', 'max:2000'], 'owner' => ['required', Rule::in(SmartAction::OWNERS)], 'due_date' => ['nullable', 'date_format:Y-m-d'], 'method' => ['required', Rule::in(['quantity', 'outcomes', 'linked-task'])], 'quantity' => ['nullable', 'required_if:method,quantity', 'integer', 'min:1'], 'unit' => ['nullable', 'required_if:method,quantity', Rule::in(['questions', 'exercises', 'worksheets', 'tasks', 'jobcards', 'evidence', 'other'])], 'custom_unit' => ['nullable', 'required_if:unit,other', 'string', 'max:100'], 'criteria' => ['nullable', 'required_if:method,outcomes', 'string', 'max:5000'], 'observable' => ['exclude_unless:method,outcomes', 'accepted'], 'evidence_method' => ['required', Rule::in(['portal', 'worksheet', 'observation', 'discussion', 'other'])], 'relevance' => ['required', Rule::in(['block', 'englishmaths', 'correction', 'review', 'workplace', 'other', SmartAction::OTJ_CATCHUP])], 'learning_reference' => ['required', 'string', 'max:250'], 'support' => ['required', 'string', 'max:2000'], 'achievable' => ['accepted'], 'agreed' => ['accepted'], 'learning_task_id' => ['nullable', 'required_if:method,linked-task', 'integer'], 'version' => $action ? ['required', 'integer'] : ['prohibited']]);
+        $data = $r->validate(['creation_token' => ['nullable', 'string', 'max:64'], 'source_task_id' => ['nullable','required_with:source_binding','integer'], 'source_binding' => ['nullable','required_with:source_task_id','string','size:64'], 'title' => ['required', 'string', 'max:2000'], 'owner' => ['required', Rule::in(SmartAction::OWNERS)], 'due_date' => ['nullable', 'date_format:Y-m-d'], 'method' => ['required', Rule::in(['quantity', 'outcomes', 'linked-task'])], 'quantity' => ['nullable', 'required_if:method,quantity', 'integer', 'min:1'], 'unit' => ['nullable', 'required_if:method,quantity', Rule::in(['questions', 'exercises', 'worksheets', 'tasks', 'jobcards', 'evidence', 'other'])], 'custom_unit' => ['nullable', 'required_if:unit,other', 'string', 'max:100'], 'criteria' => ['nullable', 'required_if:method,outcomes', 'string', 'max:5000'], 'observable' => ['exclude_unless:method,outcomes', 'accepted'], 'evidence_method' => ['required', Rule::in(['portal', 'worksheet', 'observation', 'discussion', 'other'])], 'relevance' => ['required', Rule::in(['block', 'englishmaths', 'correction', 'review', 'workplace', 'other', SmartAction::OTJ_CATCHUP])], 'learning_reference' => ['required', 'string', 'max:250'], 'support' => ['required', 'string', 'max:2000'], 'achievable' => ['accepted'], 'agreed' => ['accepted'], 'learning_task_id' => ['nullable', 'required_if:method,linked-task', 'integer'], 'version' => $action ? ['required', 'integer'] : ['prohibited']]);
         DB::transaction(function () use ($r, $apprentice, $action, $data): void {
             $fresh = Apprentice::whereKey($apprentice->id)->lockForUpdate()->firstOrFail();
             abort_unless($this->manage($r,$fresh),403);
+            $creationToken = ! $action && filled($data['creation_token'] ?? null) ? (string) $data['creation_token'] : null;
+            if ($creationToken !== null) {
+                $existingTokenAction = SmartAction::where('apprentice_id', $fresh->id)
+                    ->where('creation_token', $creationToken)
+                    ->lockForUpdate()
+                    ->first();
+                if ($existingTokenAction) {
+                    return;
+                }
+            }
             $a = $action ? SmartAction::whereKey($action->id)->lockForUpdate()->firstOrFail() : new SmartAction(['apprentice_id' => $apprentice->id, 'created_by' => $r->user()->id]);
             if ($a->exists) {
                 $this->version($r, $a);
@@ -152,7 +162,11 @@ class SmartActionController extends Controller
             $a->history = $history;
             if ($a->exists) {
                 $a->version++;
-            }$a->save();
+            } else {
+                $a->action_number = \App\Support\ActionNumbering::allocate($fresh);
+                $a->creation_token = $creationToken;
+            }
+            $a->save();
             $this->audit($r, $a, 'target_saved');
         });
 

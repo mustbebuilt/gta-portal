@@ -225,6 +225,15 @@ class PrivateEvidence
         return self::filesystem(self::diskName($entry))->download(self::path($entry), $entry['name'], ['X-Content-Type-Options' => 'nosniff', 'Cache-Control' => 'private, no-store']);
     }
 
+    public static function readBytes(array $entry): ?string
+    {
+        if (! self::matchesHash($entry)) {
+            return null;
+        }
+
+        return self::filesystem(self::diskName($entry))->get(self::path($entry));
+    }
+
     public static function delete(array $entry): bool
     {
         return self::filesystem(self::diskName($entry))->delete(self::path($entry));
