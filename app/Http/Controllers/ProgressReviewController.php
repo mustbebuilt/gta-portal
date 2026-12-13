@@ -17,10 +17,12 @@ use App\Support\PortalPdf;
 use App\Support\DeliveryPlan;
 use App\Support\ReviewTriage;
 use Carbon\Carbon;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
@@ -76,6 +78,32 @@ class ProgressReviewController extends Controller
         return view('reviews.index', ['preparation' => $preparation, 'preparationView' => $preparationView, 'apprentices'=>$apprentices,'positions'=>$positions,'triageCounts'=>$triageCounts,'triageView'=>$triageView,'reviewRows'=>$reviewRows,'reviewCounts'=>$followup['counts'],'reviewView'=>$view,'reviewSearch'=>$search,'manager'=>Access::manager($r->user()),'reminderPreview'=>Access::manager($r->user()) ? \App\Support\ReviewReminders::generate() : null,'reminderScheduleEnabled'=>(bool)config('portal_reminders.scheduled',false),'lastReminderRun'=>Access::manager($r->user()) ? DB::table('portal_reminder_runs')->latest('id')->first() : null]);
     }
 
+    public function history(Request $r, Apprentice $apprentice): View
+    {
+        abort_unless($this->allowed($r, $apprentice), 403);
+        $reviews = ProgressReviewDraft::where('apprentice_id', $apprentice->id)
+            ->get()
+            ->sortByDesc(fn (ProgressReviewDraft $d) => [$d->fields['reviewDate'] ?? '', $d->updated_at?->toIso8601String() ?? '', $d->id])
+            ->values();
+        $draftIds = $reviews->pluck('id');
+        $packets = $draftIds->isEmpty()
+            ? collect()
+            : \App\Models\ElectronicReviewPacket::whereIn('progress_review_draft_id', $draftIds)
+                ->orderByDesc('created_at')->orderByDesc('id')->get()
+                ->groupBy('progress_review_draft_id')->map->first();
+        $signedRecords = $draftIds->isEmpty()
+            ? collect()
+            : \App\Models\SignedReviewRecord::whereIn('progress_review_draft_id', $draftIds)
+                ->whereNull('withdrawn_at')
+                ->orderByDesc('id')->get()
+                ->keyBy('progress_review_draft_id');
+        $cycle = \App\Support\SignedReviews::cycle($apprentice);
+        $activeDraft = $reviews->first(fn (ProgressReviewDraft $d) => $d->state === 'Draft');
+        $activeSigning = $reviews->first(fn (ProgressReviewDraft $d) => $d->state === 'Ready for signatures' && ! $signedRecords->has($d->id));
+
+        return view('reviews.history', compact('apprentice', 'reviews', 'packets', 'signedRecords', 'cycle', 'activeDraft', 'activeSigning'));
+    }
+
     public function form(Request $r, Apprentice $apprentice, ?ProgressReviewDraft $review = null): View
     {
         abort_unless($this->allowed($r, $apprentice), 403);
@@ -115,7 +143,13 @@ class ProgressReviewController extends Controller
             ? GatewaySummary::for($r->user(), $apprentice, includeSources: true)
             : null;
 
-        return view($simple83?'reviews.simple83':'reviews.form', ['gatewaySummary' => $gatewaySummary, 'appointment' => $appointment, 'signing' => $signing, 'recordedFacts' => $recordedFacts, 'periodPreview' => $period, 'factsHash' => $frozen ? null : \App\Support\ReviewSnapshot::factsHash($snapshot), 'automatedDefaults'=>$defaults,'preparation'=>($review?->exists&&$review->state==='Draft')?\App\Support\ReviewPreparation::inspect([...($review->fields??[]),'format83'=>'simple83'],$review->source_snapshot??[],DeliveryPlan::approved($apprentice)):null,'signedConfirmed'=>$signedConfirmed,'hasSignedSource'=>$signedRecords->isNotEmpty(),'apprentice' => $apprentice, 'review' => $review ?? new ProgressReviewDraft, 'snapshot' => $snapshot, 'actions' => $actions, 'suggestedTaskTargets' => $suggestedTaskTargets, 'existing' => ProgressReviewDraft::where('apprentice_id', $apprentice->id)->orderByDesc('updated_at')->get()]);
+        $draftToken = ! $review?->exists ? (old('draft_token') ?: (string) Str::uuid()) : null;
+        $sessionConflict = session('review_conflict');
+        $conflict = ($review?->exists && is_array($sessionConflict) && (int) ($sessionConflict['review_id'] ?? 0) === $review->id)
+            ? $sessionConflict
+            : null;
+
+        return view($simple83?'reviews.simple83':'reviews.form', ['draftToken' => $draftToken, 'conflict' => $conflict, 'gatewaySummary' => $gatewaySummary, 'appointment' => $appointment, 'signing' => $signing, 'recordedFacts' => $recordedFacts, 'periodPreview' => $period, 'factsHash' => $frozen ? null : \App\Support\ReviewSnapshot::factsHash($snapshot), 'automatedDefaults'=>$defaults,'preparation'=>($review?->exists&&$review->state==='Draft')?\App\Support\ReviewPreparation::inspect([...($review->fields??[]),'format83'=>'simple83'],$review->source_snapshot??[],DeliveryPlan::approved($apprentice)):null,'signedConfirmed'=>$signedConfirmed,'hasSignedSource'=>$signedRecords->isNotEmpty(),'apprentice' => $apprentice, 'review' => $review ?? new ProgressReviewDraft, 'snapshot' => $snapshot, 'actions' => $actions, 'suggestedTaskTargets' => $suggestedTaskTargets, 'existing' => ProgressReviewDraft::where('apprentice_id', $apprentice->id)->orderByDesc('updated_at')->get()]);
     }
 
     public function pdf(Request $r, Apprentice $apprentice, ProgressReviewDraft $review): Response
@@ -126,7 +160,7 @@ class ProgressReviewController extends Controller
         return PortalPdf::response(($review->fields['format83']??null)==='simple83'?'pdf.review-simple83':'pdf.review', compact('review', 'apprentice'), ($review->state==='Ready for signatures'?'GTA-Review-For-Signing-':'GTA-Review-DRAFT-').$apprentice->reference.'-v'.$review->version);
     }
 
-    public function save(Request $r, Apprentice $apprentice, ?ProgressReviewDraft $review = null): RedirectResponse
+    public function save(Request $r, Apprentice $apprentice, ?ProgressReviewDraft $review = null): RedirectResponse|JsonResponse
     {
         abort_unless($this->allowed($r, $apprentice), 403);
         if ($review) {
@@ -139,7 +173,7 @@ class ProgressReviewController extends Controller
         }
         if ($simple83 && $r->input('after_save')==='prepare') $r->merge(['prepare_confirmed'=>$r->input('fields.checked83',false)]);
         $canOpenTargets = $simple83 && Access::training($r->user(), $apprentice);
-        $rules = ['fields.format83'=>['nullable','in:simple83'],'fields.checked83'=>['sometimes','boolean'],'prepare_plan_hash'=>['exclude_unless:after_save,prepare','required','string','size:64'],'review_facts_hash'=>['exclude_unless:after_save,prepare','nullable','string','size:64'],'after_save'=>['nullable', $canOpenTargets ? 'in:stay,prepare,targets' : 'in:stay,prepare'],'prepare_confirmed'=>['exclude_unless:after_save,prepare','required','accepted'],'use_recorded_facts'=>['sometimes','boolean'],'version' => $review ? ['required', 'integer'] : ['prohibited'], 'fields' => ['required', 'array']];
+        $rules = ['draft_token' => ['nullable', 'string', 'max:64'], 'reconcile_conflict' => ['sometimes', 'boolean'], 'confirm_overwrite_conflict' => ['exclude_unless:reconcile_conflict,1', 'accepted'], 'fields.format83'=>['nullable','in:simple83'],'fields.checked83'=>['sometimes','boolean'],'prepare_plan_hash'=>['exclude_unless:after_save,prepare','required','string','size:64'],'review_facts_hash'=>['exclude_unless:after_save,prepare','nullable','string','size:64'],'after_save'=>['nullable', $canOpenTargets ? 'in:stay,prepare,targets' : 'in:stay,prepare'],'prepare_confirmed'=>['exclude_unless:after_save,prepare','required','accepted'],'use_recorded_facts'=>['sometimes','boolean'],'version' => $review ? ['required', 'integer'] : ['prohibited'], 'fields' => ['required', 'array']];
         foreach (['reviewDate', 'trainingFrom'] as $key) {
             $rules['fields.'.$key] = ['nullable', 'date_format:Y-m-d', 'before_or_equal:today'];
         }
@@ -165,21 +199,48 @@ class ProgressReviewController extends Controller
         }
         if($simple83){$checked=$r->boolean('fields.checked83');foreach(['trainingChecked','targetsAgreed','providerPrepared'] as $key)$fields[$key]=$checked;$fields['checked83']=$checked;}
         $fields['nextReview'] = filled($fields['reviewDate'] ?? null) ? Carbon::parse($fields['reviewDate'])->addDays(70)->toDateString() : null;
-        $saved = DB::transaction(function () use ($r, $apprentice, $review, $fields) {
+        $draftToken = filled($data['draft_token'] ?? null) ? (string) $data['draft_token'] : null;
+        $result = DB::transaction(function () use ($r, $apprentice, $review, $fields, $draftToken) {
             $fresh = Apprentice::whereKey($apprentice->id)->lockForUpdate()->firstOrFail();
             abort_unless($this->allowed($r, $fresh), 403);
             if ($fresh->programme_id) { $fresh->programmeRecord()->lockForUpdate()->first(); }
             \App\Models\IndividualDeliveryPlan::where('apprentice_id', $fresh->id)->lockForUpdate()->first();
+            if (! $review && $draftToken !== null) {
+                $existingTokenRow = ProgressReviewDraft::where('apprentice_id', $fresh->id)
+                    ->where('draft_token', $draftToken)
+                    ->lockForUpdate()->first();
+                if ($existingTokenRow) {
+                    return ['row' => $existingTokenRow, 'conflict' => null];
+                }
+            }
             $row = $review ? ProgressReviewDraft::whereKey($review->id)->lockForUpdate()->firstOrFail() : new ProgressReviewDraft(['apprentice_id' => $apprentice->id, 'author_id' => $r->user()->id]);
             if ($row->exists && $row->state !== 'Draft') {
                 throw ValidationException::withMessages(['version' => 'This revision is frozen for signatures. Reopen it with a reason before making changes.']);
             }
             if ($row->exists && $row->version !== $r->integer('version')) {
-                throw ValidationException::withMessages(['version' => 'This review draft changed. Reopen before saving.']);
-            }$previousPlanHash83=$row->source_snapshot['delivery_plan']['hash']??null;$history = $row->history ?? [];
+                $unsavedFields = $fields;
+                if (($fields['format83'] ?? null) === 'simple83') {
+                    $unsavedFields = array_replace($row->fields ?? [], $fields);
+                }
+
+                return [
+                    'row' => $row,
+                    'conflict' => [
+                        'review_id' => $row->id,
+                        'submitted_version' => $r->integer('version'),
+                        'latest_version' => $row->version,
+                        'latest_saved_at' => $row->updated_at?->toIso8601String(),
+                        'unsaved_fields' => $unsavedFields,
+                        'diffs' => \App\Support\ReviewConflict::diff($row->fields ?? [], $fields),
+                    ],
+                ];
+            }
+            $previousPlanHash83=$row->source_snapshot['delivery_plan']['hash']??null;$history = $row->history ?? [];
             if ($row->exists) {
                 $history[] = ['fields' => $row->fields, 'source_snapshot' => $row->source_snapshot, 'saved_by' => $r->user()->id, 'saved_at' => now()->toIso8601String()];
                 $row->version++;
+            } else {
+                $row->draft_token = $draftToken;
             }
             if (($fields['format83']??null)==='simple83') {
                 // Omitted optional legacy notes stay in the same record; explicit edits win.
@@ -187,6 +248,32 @@ class ProgressReviewController extends Controller
                 if(filled($fields['trainingFrom']??null)&&filled($fields['reviewDate']??null)&&$fields['trainingFrom']>$fields['reviewDate'])throw ValidationException::withMessages(['fields.trainingFrom'=>'The training period cannot start after the actual meeting date.']);
                 $fields['nextReview']=filled($fields['reviewDate']??null)?Carbon::parse($fields['reviewDate'])->addDays(70)->toDateString():null;
                 if (($fields['safetyAnswer']??null)!=='yes') unset($fields['safetyFollowup']);
+            }
+            if (filled($fields['reviewDate'] ?? null)) {
+                $otherDrafts = ProgressReviewDraft::where('apprentice_id', $fresh->id)
+                    ->when($row->exists, fn ($q) => $q->whereKeyNot($row->id))
+                    ->orderByDesc('id')->get();
+                $signedByDraft = $otherDrafts->isEmpty()
+                    ? collect()
+                    : \App\Models\SignedReviewRecord::whereIn('progress_review_draft_id', $otherDrafts->pluck('id'))
+                        ->get(['progress_review_draft_id', 'withdrawn_at'])
+                        ->groupBy('progress_review_draft_id');
+                $existingMeeting = $otherDrafts->first(function (ProgressReviewDraft $other) use ($fields, $signedByDraft): bool {
+                    if (($other->fields['reviewDate'] ?? null) !== $fields['reviewDate']) {
+                        return false;
+                    }
+                    if ($other->state === 'Draft') {
+                        return true;
+                    }
+                    $records = $signedByDraft->get($other->id, collect());
+
+                    return $records->isEmpty() || $records->contains(fn ($rec) => $rec->withdrawn_at === null);
+                });
+                if ($existingMeeting) {
+                    throw ValidationException::withMessages([
+                        'fields.reviewDate' => 'A progress review already exists for '.$fields['reviewDate'].' (Review '.$existingMeeting->id.'). Open Review '.$existingMeeting->id.' from Review history instead of creating a duplicate.',
+                    ]);
+                }
             }
             $row->fields = $fields;
             $row->source_snapshot = \App\Support\ReviewSnapshot::capture($fresh, $fields);
@@ -209,8 +296,22 @@ class ProgressReviewController extends Controller
             DB::table('learning_events')->insert(['user_id' => $r->user()->id, 'apprentice_id' => $apprentice->id, 'kind' => 'review_draft', 'record_id' => $row->id, 'event' => 'draft_saved', 'created_at' => now()]);
 
             if ($r->input('after_save')==='prepare') DB::table('learning_events')->insert(['user_id'=>$r->user()->id,'apprentice_id'=>$fresh->id,'kind'=>'review_draft','record_id'=>$row->id,'event'=>'ready_for_signatures','created_at'=>now()]);
-            return $row;
+            return ['row' => $row, 'conflict' => null];
         });
+
+        if ($result['conflict'] !== null) {
+            if ($r->expectsJson()) {
+                return response()->json([
+                    'message' => 'This review draft changed. Compare the latest saved version before saving.',
+                    'conflict' => $result['conflict'],
+                ], 409);
+            }
+
+            return to_route('reviews.edit', [$apprentice, $result['row'], ...\App\Support\Workday83::returnParameters($r)])
+                ->withErrors(['version' => 'This review draft changed since you opened it (your copy is version '.$result['conflict']['submitted_version'].'; the latest saved draft is version '.$result['conflict']['latest_version'].'). Compare edits or reopen the latest draft before saving.'])
+                ->with('review_conflict', $result['conflict']);
+        }
+        $saved = $result['row'];
 
         if (($data['after_save'] ?? null) === 'targets') {
             return to_route('actions.index', ['apprentice' => $apprentice, 'review' => $saved->id, ...\App\Support\Workday83::returnParameters($r)])

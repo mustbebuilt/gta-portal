@@ -56,7 +56,7 @@
 
     @elseif($reviewRow['latest'])
         <a class="button primary" href="{{ route('reviews.edit', [$a, $reviewRow['latest']->id]) }}">{{ $reviewRow['latest']->state === 'Ready for signatures' ? 'Open review sign-off' : 'Continue latest draft' }}<span class="sr-only">: {{ $a->reference }}</span></a>
-        <a href="{{ route('reviews.create', $a) }}">Review history</a>
+        <a href="{{ route('reviews.history', $a) }}">Review history</a>
     @else
         <a class="button primary" href="{{ route('reviews.create', $a) }}">Start review</a>
     @endif

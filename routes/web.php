@@ -602,6 +602,7 @@ Route::middleware(['auth', ActiveAccount::class, RequireSecondFactor::class, Req
     Route::get('/apprentices/{apprentice}/formal-ksb-assessments', [FormalKsbAssessmentController::class, 'index'])->name('reviews.ksb.index');
     Route::post('/apprentices/{apprentice}/formal-ksb-assessments', [FormalKsbAssessmentController::class, 'store'])->name('reviews.ksb.store');
     Route::get('/apprentices/{apprentice}/reviews/new', [ProgressReviewController::class, 'form'])->name('reviews.create');
+    Route::get('/apprentices/{apprentice}/reviews/history', [ProgressReviewController::class, 'history'])->name('reviews.history');
     Route::get('/apprentices/{apprentice}/reviews/{review}', [ProgressReviewController::class, 'form'])->name('reviews.edit');
     Route::post('/apprentices/{apprentice}/reviews/{review}/ready', [ProgressReviewController::class, 'ready'])->name('reviews.ready');
     Route::post('/apprentices/{apprentice}/reviews/{review}/reopen', [ProgressReviewController::class, 'reopen'])->name('reviews.reopen');

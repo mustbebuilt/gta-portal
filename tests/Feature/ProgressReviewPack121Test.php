@@ -107,7 +107,7 @@ class ProgressReviewPack121Test extends TestCase
             'version' => 2, 'decision' => 'Referred', 'feedback' => 'Record both measurements.',
         ])->assertSessionHasNoErrors();
 
-        $fields = ['format83' => 'simple83', 'reviewDate' => today()->toDateString(),
+        $fields = ['format83' => 'simple83', 'reviewDate' => today()->subDay()->toDateString(),
             'trainingFrom' => today()->subWeeks(10)->toDateString()];
         $this->post(route('reviews.store', $apprentice), ['fields' => $fields])->assertSessionHasNoErrors();
         $review = ProgressReviewDraft::sole();
@@ -127,7 +127,9 @@ class ProgressReviewPack121Test extends TestCase
         $this->post($store, $target)->assertRedirect($reviewUrl.'#review-3')->assertSessionHasNoErrors();
         $this->post($store, $target)->assertSessionHasErrors('learning_task_id');
         $this->get($reviewUrl)->assertOk()->assertSee($target['title'])->assertDontSee($create);
-        $this->post(route('reviews.store', $apprentice), ['fields' => $fields])->assertSessionHasNoErrors();
+        $nextFields = $fields;
+        $nextFields['reviewDate'] = today()->toDateString();
+        $this->post(route('reviews.store', $apprentice), ['fields' => $nextFields])->assertSessionHasNoErrors();
         $nextReview = ProgressReviewDraft::whereKeyNot($review->id)->sole();
         $originalAction = SmartAction::sole();
         $this->assertSame([$originalAction->id], array_column($nextReview->source_snapshot['action_plan'], 'id'));

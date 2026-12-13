@@ -172,7 +172,12 @@ class SignedReviewRecordTest extends TestCase
     {
         [$a,$admin,$ceo,$tutor,$learner,$adviser,$plan,$mentor,$r]=$this->readyFixture();
         $one=$this->uploadCopy($a,$r,$tutor);$this->actingAs($admin)->post('/signed-review-records/'.$one->id.'/confirm',$this->checks($one))->assertSessionHasNoErrors();
-        $again=$this->readyReview($a,$tutor,$mentor,10);$two=$this->uploadCopy($a,$again,$tutor);
+        // Create a second frozen draft for the same meeting date at model level to exercise SignedReviews::confirm duplicate-date rejection independently of F14's UI guard.
+        $again = ProgressReviewDraft::create(['apprentice_id' => $a->id, 'author_id' => $tutor->id, 'fields' => $r->fields, 'source_snapshot' => $r->source_snapshot]);
+        $again->state = 'Ready for signatures';
+        $again->version = 2;
+        $again->save();
+        $two = $this->uploadCopy($a, $again, $tutor);
         $this->actingAs($admin)->post('/signed-review-records/'.$two->id.'/confirm',$this->checks($two))->assertSessionHasErrors('version');
         $this->assertSame(1,SignedReviews::cycle($a)['confirmed_count']);$this->assertSame(today()->addDays(60)->toDateString(),SignedReviews::cycle($a)['next_due']);
     }

@@ -21,6 +21,7 @@ $ctx = $snapshot['employer_context'] ?? \App\Support\ReviewProgress121::employer
     'tutorName' => $f['tutor'] ?? $ctx['tutor'],
 ])
 @include('learning.errors')
+@include('reviews.conflict-panel')
 <section class="panel r121-next" aria-label="Next review action">
     <div class="r121-next-head">
         <h2>{{ $signing ? 'Participant signatures' : ($editable ? 'Record the review and agree any next actions' : 'Review ready for signatures') }}</h2>
