@@ -77,7 +77,7 @@ class PortalActions
     }
     public static function destination(User $u,Apprentice $a,string $key):string
     {
-        abort_unless(self::allowed($u,$key)&&self::people($u,$key)->whereKey($a->id)->exists(),403);
+        abort_unless(self::allowed($u,$key)&&self::visibleTo($u,$key,$a),403);
         return match($key){
             'support'=>route('support.index',$a).'#support-plan-list',
             'markers'=>route('support.index',$a).'#support-markers',
@@ -91,9 +91,21 @@ class PortalActions
             'checks'=>route('record-checks.show',$a)
         };
     }
+    /** Within a bounded read-only report frame, check visibility from one query instead of one per apprentice. */
+    private static function visibleTo(User $u,string $key,Apprentice $a):bool
+    {
+        if(ReportRead85::ids()===null){return self::people($u,$key)->whereKey($a->id)->exists();}
+        $ids=ReportRead85::remember('portal-actions:visible:'.$u->id.':'.$key,fn()=>array_flip(self::people($u,$key)->whereIn('id',ReportRead85::ids())->pluck('id')->all()));
+        return isset($ids[$a->id]);
+    }
     private static function reviewUrl(Apprentice $a):string
     {
         // Existing draft state only: no fields, private answers or automatic review creation.
+        if(ReportRead85::ids()!==null&&in_array($a->id,ReportRead85::ids(),true)){
+            $drafts=ReportRead85::remember('portal-actions:latest-drafts',fn()=>ProgressReviewDraft::whereIn('apprentice_id',ReportRead85::ids())->where('state','Draft')->orderByDesc('updated_at')->orderByDesc('id')->get(['id','apprentice_id'])->groupBy('apprentice_id')->map(fn($rows)=>$rows->first()));
+            $saved=$drafts->get($a->id);
+            return $saved?route('reviews.edit',[$a,$saved]):route('reviews.create',$a);
+        }
         $saved=ProgressReviewDraft::where('apprentice_id',$a->id)->where('state','Draft')->orderByDesc('updated_at')->orderByDesc('id')->first(['id']);
         return $saved?route('reviews.edit',[$a,$saved]):route('reviews.create',$a);
     }

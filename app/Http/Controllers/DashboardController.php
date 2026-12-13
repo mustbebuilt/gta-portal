@@ -36,6 +36,12 @@ class DashboardController extends Controller
         abort_unless(is_string($filter) && isset(Workday83::STATUSES[$filter]), 422, 'Choose a recognised work status.');
         abort_unless(is_string($type) && isset($types[$type]), 422, 'Choose a recognised work type.');
         abort_unless((is_string($page) || is_int($page)) && ctype_digit((string)$page) && (int)$page>=1 && (int)$page<=1000000,422,'Choose a valid work-list page.');
+        // One bounded read-only frame: per-apprentice review, programme and link reads load once for the whole scope.
+        return \App\Support\ReportRead85::run($data['apprentices'], fn () => $this->indexView($r, $data, $filter, $type, $page, $types));
+    }
+
+    private function indexView(Request $r, array $data, string $filter, string $type, $page, array $types): View
+    {
         $reviewSummary=$r->user()->role==='apprentice'?null:\App\Support\ReviewFollowup::for($r->user(),$data['apprentices']);
         $registerSummary=null;
         if($r->user()->role!=='apprentice'){

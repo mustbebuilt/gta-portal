@@ -22,7 +22,9 @@ class ReviewReminders
     {
         if($lock){SignedReviewRecord::where('apprentice_id',$a->id)->orderBy('id')->lockForUpdate()->get();}
         $cycle=SignedReviews::cycle($a);
-        $outcome=ProgrammeOutcome::where('apprentice_id',$a->id)->when($lock,fn($q)=>$q->lockForUpdate())->first();
+        $outcome=$lock
+            ? ProgrammeOutcome::where('apprentice_id',$a->id)->lockForUpdate()->first()
+            : ReportRead85::rows(ProgrammeOutcome::class,$a->id,fn()=>ProgrammeOutcome::where('apprentice_id',$a->id)->orderBy('id')->limit(1)->get())->first();
         $status=$outcome?->context['status']??'Unknown';
         $statusCheck=!in_array($status,['Active','Break in learning','Completed','Withdrawn','Transferred'],true) || !filled($outcome?->context['sourceRef']??null);
         $paused=!$statusCheck && $status!=='Active';

@@ -50,7 +50,8 @@ class RegisterFollowup
     {
         $ids=$sessions->flatMap(fn($s)=>self::roster($s)['ids'])->unique()->values();$known=Apprentice::whereIn('id',$ids)->pluck('id')->all();$rows=[];
         foreach($sessions as $s){$r=self::readiness($s,$known);$rows[]=['session'=>$s,...$r];}
-        $rank=['needs-register'=>0,'checks'=>1,'not-ended'=>2,'recorded'=>3,'cancelled'=>4];usort($rows,fn($a,$b)=>[$rank[$a['bucket']],$a['session']->session_date->toDateString(),$a['session']->start_time,$a['session']->id]<=>[$rank[$b['bucket']],$b['session']->session_date->toDateString(),$b['session']->start_time,$b['session']->id]);$rows=collect($rows);$counts=['all'=>$rows->count()];foreach(self::VIEWS as $key){if($key!=='all'){$counts[$key]=$rows->where('bucket',$key)->count();}}
+        // Build each sort key once (not inside the comparator, which formats dates on every comparison).
+        $rank=['needs-register'=>0,'checks'=>1,'not-ended'=>2,'recorded'=>3,'cancelled'=>4];foreach($rows as $i=>$row){$rows[$i]['_sort']=[$rank[$row['bucket']],$row['session']->session_date->toDateString(),$row['session']->start_time,$row['session']->id];}usort($rows,fn($a,$b)=>$a['_sort']<=>$b['_sort']);foreach($rows as $i=>$row){unset($rows[$i]['_sort']);}$rows=collect($rows);$counts=['all'=>$rows->count()];foreach(self::VIEWS as $key){if($key!=='all'){$counts[$key]=$rows->where('bucket',$key)->count();}}
         return ['rows'=>$rows,'counts'=>$counts];
     }
 }
