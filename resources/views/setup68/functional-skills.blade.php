@@ -48,7 +48,7 @@ $fs = $fsInput ?? old('data', (!empty($p['fs_applied82']) ? null : ($p['function
     $existingTopic = collect(\App\Support\FunctionalSkillsSetup82::topicNames($topic))->map(fn ($name) => ($assignedTopics ?? null)?->get(implode('|', [$subject, explode(': ', $group)[1], $name])))->first(fn ($match) => $match !== null);
 @endphp
 @if($existingTopic)
-    <p>{{ $topic['topic'] }} · {{ number_format((float) $existingTopic->planned_hours, 2) }} planned hours ({{ $existingTopic->status }})</p>
+    <p>{{ $topic['topic'] }} · {{ number_format((float) $existingTopic->planned_hours, 2) }} planned hours ({{ $existingTopic->status }}) — planned hours already assigned</p>
 @else
     <label for="fs-topic-{{$id}}">{{ $topic['topic'] }}</label>
     <input id="fs-topic-{{$id}}" type="number" step="0.01" min="0" max="9999" name="data[{{$subject}}][topics][{{$id}}]" value="{{$fs[$subject]['topics'][$id]??''}}">

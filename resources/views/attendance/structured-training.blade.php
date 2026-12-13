@@ -144,6 +144,20 @@
             </fieldset>
         @endforeach
     </div>
+    <details @if(old('training.embedded_maths_example', $structuredTraining['embedded_maths_example'] ?? '') || old('training.embedded_english_example', $structuredTraining['embedded_english_example'] ?? '')) open @endif>
+        <summary>Embedded vocational Maths &amp; English examples (optional)</summary>
+        <p class="muted">Record practical Maths or English examples embedded inside vocational teaching. These apply only to participating attendees and never alter planned hours, Functional Skills topic status, or eligible occupational OTJ minutes.</p>
+        <div class="form-grid">
+            <div>
+                <label for="embedded-maths-example">Embedded vocational Maths example</label>
+                <textarea id="embedded-maths-example" name="training[embedded_maths_example]" rows="2" maxlength="1000">{{ old('training.embedded_maths_example', $structuredTraining['embedded_maths_example'] ?? '') }}</textarea>
+            </div>
+            <div>
+                <label for="embedded-english-example">Embedded vocational English example</label>
+                <textarea id="embedded-english-example" name="training[embedded_english_example]" rows="2" maxlength="1000">{{ old('training.embedded_english_example', $structuredTraining['embedded_english_example'] ?? '') }}</textarea>
+            </div>
+        </div>
+    </details>
     <details @if($errors->has('delivered_learning') || ($session->delivered_learning && !$deliveryDraft)) open @endif>
         <summary>OTJ delivery note</summary>
         <label for="delivered-learning">Eligible occupational learning actually delivered</label>

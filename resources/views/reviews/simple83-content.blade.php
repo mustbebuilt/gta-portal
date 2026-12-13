@@ -67,14 +67,14 @@
                 <li class="r121-suggested-item">
                     <div>
                         <strong>Block {{ $st['block'] }} · {{ $st['title'] }}</strong>
-                        <span class="muted"> · Due {{ $st['due_date'] }} ({{ $st['status'] }})</span>
+                        <span class="muted">@if(!empty($st['block_label'])) · {{ $st['block_label'] }}@endif · Due {{ $st['due_date'] }} ({{ $st['status'] }})</span>
                         @if($st['overdue'])<span class="r121-pill r121-pill--missed">Overdue</span>@endif
                     </div>
                     @if(\App\Support\LearningAccess::manager(auth()->user()) || \App\Support\LearningAccess::tutor(auth()->user(), $apprentice))
                         @if($st['status'] === 'Referred')
                             <a class="button" href="{{ route('actions.create', ['apprentice' => $apprentice, 'source_task_id' => $st['id'], 'review' => $review->exists ? $review->id : null, ...$workContext]) }}">Add target</a>
                         @else
-                            <a class="button" href="{{ route('actions.create', ['apprentice' => $apprentice, 'review' => $review->exists ? $review->id : null, ...$workContext]) }}">Create SMART target</a>
+                            <a class="button" href="{{ route('actions.create', ['apprentice' => $apprentice, 'source_task_id' => $st['id'], 'review' => $review->exists ? $review->id : null, ...$workContext]) }}">Create SMART target</a>
                         @endif
                     @endif
                 </li>

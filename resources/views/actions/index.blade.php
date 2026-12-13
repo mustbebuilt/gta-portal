@@ -10,7 +10,7 @@
     <p><a class="button" href="{{ route('reviews.edit', [$apprentice, $review, ...$workContext]) }}#review-3">Return to review targets</a></p>
 @endif
 <nav class="toolbar" aria-label="Action status">
-    @foreach(['To do', 'With tutor', 'Completed'] as $state)
+    @foreach(['To do', 'With tutor', 'Completed', 'Closed'] as $state)
         <a class="button" href="{{ route('actions.index', [$apprentice, 'state' => $state, 'review' => $review?->id, ...request()->only(['owner', 'due']), ...$workContext]) }}" @if(request('state') === $state) aria-current="page" @endif>{{ $state }} · {{ $counts[$state] ?? 0 }}</a>
     @endforeach
 </nav>
@@ -33,7 +33,13 @@
         @foreach($completed as $a)@include('actions.row')@endforeach
     </details>
 @endif
-@if($open->isEmpty() && $completed->isEmpty())
+@if(($closed ?? collect())->isNotEmpty())
+    <details class="panel" data-reveal-on-link @if(request('state') === 'Closed') open @endif>
+        <summary>Closed without achievement · {{ $closed->count() }}</summary>
+        @foreach($closed as $a)@include('actions.row')@endforeach
+    </details>
+@endif
+@if($open->isEmpty() && $completed->isEmpty() && ($closed ?? collect())->isEmpty())
     <section class="panel"><h2>No matching actions</h2><p>Clear the filters to see other actions.</p></section>
 @endif
 @if($manage)<p><a href="{{ route('actions.proposals', $apprentice) }}">Review source action proposals</a></p>@endif
