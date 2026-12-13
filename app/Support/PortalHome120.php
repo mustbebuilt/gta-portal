@@ -61,6 +61,9 @@ class PortalHome120
                 'label' => FriendlyTheme117::label($primaryFallback['label']),
                 'href' => $primaryFallback['href'],
             ],
+            'quick_actions' => $data['quick_actions'] ?? [],
+            'no_other_requests' => $data['no_other_requests'] ?? false,
+            'employer_apprentices' => $data['employer_apprentices'] ?? [],
         ];
     }
 
@@ -187,20 +190,57 @@ class PortalHome120
         $markingCard = $nextToMark ? [
             'title' => 'Mark '.$nextToMark->title,
             'detail' => trim(($nextToMark->apprentice?->first_name ?? '').' '.($nextToMark->apprentice?->last_name ?? '')).' · '.$nextToMark->reference,
-            'cta' => 'Open submission',
-            'href' => route('tasks.show', $nextToMark),
+            'cta' => 'Start marking',
+            'href' => route('tasks.show', ['task' => $nextToMark, 'from_marking' => 1]),
         ] : null;
+
+        $todayStr = today(config('app.timezone'))->toDateString();
+        $groupIds = \App\Models\TutorGroup::where('tutor_id', $user->id)->pluck('id');
+        $todayRegister = \App\Models\TrainingSession::whereDate('session_date', $todayStr)
+            ->where('state', '!=', 'Cancelled')
+            ->where(function ($q) use ($groupIds, $user): void {
+                $q->whereIn('tutor_group_id', $groupIds)
+                    ->orWhere('cover_tutor_id', $user->id);
+            })
+            ->orderBy('start_time')
+            ->orderBy('id')
+            ->first();
+
+        $activeReviewDraft = $apprenticeIds->isEmpty() ? null : \App\Models\ProgressReviewDraft::whereIn('apprentice_id', $apprenticeIds)
+            ->whereIn('state', ['Draft', 'Ready for signatures'])
+            ->orderByDesc('updated_at')
+            ->orderByDesc('id')
+            ->first();
+
+        $quickActions = [];
+        if ($todayRegister) {
+            $quickActions[] = ['key' => 'today_register', 'label' => 'Open today’s register', 'href' => route('attendance.show', $todayRegister)];
+        } elseif ($nextRegister) {
+            $quickActions[] = ['key' => 'today_register', 'label' => 'Open next register', 'href' => route('attendance.show', $nextRegister['session'])];
+        }
+        if ($nextToMark) {
+            $quickActions[] = ['key' => 'start_marking', 'label' => 'Start marking', 'href' => route('tasks.show', ['task' => $nextToMark, 'from_marking' => 1])];
+        }
+        if ($activeReviewDraft) {
+            $quickActions[] = ['key' => 'continue_review', 'label' => 'Continue review', 'href' => route('reviews.edit', [$activeReviewDraft->apprentice_id, $activeReviewDraft->id])];
+        }
 
         return [
             'scope' => 'Your groups and assigned apprentices ('.$apprenticeIds->count().' in caseload).',
             'do_now' => $nextRegister ? self::registerCard($nextRegister, 'Submit open register') : $markingCard,
-            'due_soon' => $nextRegister ? $markingCard : ($apprenticeIds->isNotEmpty() ? [
+            'due_soon' => $nextRegister ? $markingCard : ($activeReviewDraft ? [
+                'title' => 'Continue progress review draft',
+                'detail' => 'Review '.$activeReviewDraft->id.' · Version '.$activeReviewDraft->version,
+                'cta' => 'Continue review',
+                'href' => route('reviews.edit', [$activeReviewDraft->apprentice_id, $activeReviewDraft->id]),
+            ] : ($apprenticeIds->isNotEmpty() ? [
                 'title' => 'Check upcoming progress reviews',
                 'detail' => 'Review due dates and drafts for your assigned apprentices',
                 'cta' => 'Open reviews',
                 'href' => route('reviews.index', ['view' => 'upcoming']),
-            ] : null),
+            ] : null)),
             'continue_draft' => self::latestDraft($user),
+            'quick_actions' => $quickActions,
             'chart' => [
                 'title' => 'Marking queue',
                 'scope' => 'Your assigned apprentices ('.$apprenticeIds->count().')',
@@ -263,12 +303,33 @@ class PortalHome120
 
     private static function employer(User $user): array
     {
-        $open = EmployerPortalAction::where('employer_user_id', $user->id)->where('state', 'Open')->count();
-        $responded = EmployerPortalAction::where('employer_user_id', $user->id)->where('state', 'Responded')->count();
-        $closed = EmployerPortalAction::where('employer_user_id', $user->id)->where('state', 'Closed')->count();
-        $firstOpen = $open > 0
-            ? EmployerPortalAction::where('employer_user_id', $user->id)->where('state', 'Open')->orderBy('due_date')->orderBy('id')->first()
-            : null;
+        EmployerTransferService::applyDue();
+        $validGrants = [];
+        foreach (\App\Models\EmployerApprenticeGrant::where('user_id', $user->id)->where('active', true)->get() as $grant) {
+            $apprentice = Apprentice::find($grant->apprentice_id);
+            if ($apprentice && EmployerActions::valid($grant, $apprentice)) {
+                $validGrants[$grant->id] = [$grant, $apprentice];
+            }
+        }
+
+        $grantIds = array_keys($validGrants);
+        $actions = $grantIds === []
+            ? collect()
+            : EmployerPortalAction::whereIn('employer_apprentice_grant_id', $grantIds)
+                ->where('state', '!=', 'Withdrawn')
+                ->orderBy('due_date')
+                ->orderBy('id')
+                ->get()
+                ->filter(fn (EmployerPortalAction $a): bool => isset($validGrants[$a->employer_apprentice_grant_id])
+                    && EmployerActions::grantBinding($a, $validGrants[$a->employer_apprentice_grant_id][0]))
+                ->values();
+
+        $pending = $actions->where('state', 'Pending')->values();
+        $open = $pending->count();
+        $responded = $actions->where('state', 'Responded')->count();
+        $closed = $actions->where('state', 'Checked')->count();
+        $firstOpen = $pending->first();
+        $nextSignature = ElectronicReviews::nextSignature($user);
 
         return [
             'scope' => 'Apprentices your organisation is authorised to access, with signing shown where permitted.',
@@ -278,13 +339,15 @@ class PortalHome120
                 'cta' => 'Open request',
                 'href' => route('employer-actions.show', $firstOpen),
             ] : null,
-            'due_soon' => [
+            'due_soon' => (! $nextSignature && $grantIds !== []) ? [
                 'title' => 'Check review signing',
                 'detail' => 'View progress reviews awaiting employer confirmation',
                 'cta' => 'Open review signing',
                 'href' => route('electronic-reviews.index'),
-            ],
+            ] : null,
             'continue_draft' => null,
+            'no_other_requests' => $open === 0 && $nextSignature !== null,
+            'employer_apprentices' => self::employerApprenticeSummaries($user),
             'chart' => [
                 'title' => 'Employer requests',
                 'scope' => 'Requests assigned to your account',
@@ -296,6 +359,74 @@ class PortalHome120
                 ],
             ],
         ];
+    }
+
+    /**
+     * Scoped apprentice summary (progress, delivery stage, key dates, and assigned GTA contact) for active employer grants.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public static function employerApprenticeSummaries(User $user): array
+    {
+        if ($user->role !== 'employer' || ! $user->active) {
+            return [];
+        }
+
+        EmployerTransferService::applyDue();
+        $summaries = [];
+        $seenApprentices = [];
+
+        foreach (\App\Models\EmployerApprenticeGrant::where('user_id', $user->id)->where('active', true)->orderBy('id')->get() as $grant) {
+            $apprentice = Apprentice::with(['tutor:id,name', 'mentor:id,name', 'programmeRecord:id,name,standard_code,version,active'])
+                ->find($grant->apprentice_id);
+            if (! $apprentice || ! EmployerActions::valid($grant, $apprentice)) {
+                continue;
+            }
+            if ($apprentice->employer_id && (int) $grant->employer_id !== (int) $apprentice->employer_id) {
+                continue;
+            }
+            if (isset($seenApprentices[$apprentice->id])) {
+                continue;
+            }
+            $seenApprentices[$apprentice->id] = true;
+
+            $blocks = ApprenticeExperience::blocks($apprentice);
+            $currentBlock = collect($blocks)->first(fn (array $b): bool => (int) ($b['block'] ?? 0) <= 10 && ! ($b['complete'] ?? false));
+            $currentBlockLabel = $currentBlock
+                ? BlockTitleResolver::format($apprentice, (int) $currentBlock['block'])
+                : ($blocks !== [] ? 'Gateway preparation' : 'Awaiting delivery plan');
+
+            $tasks = LearningTask::where('apprentice_id', $apprentice->id)->get(['id', 'status', 'template']);
+            $countedTasks = $tasks->reject(fn (LearningTask $t): bool => ($t->template['kind'] ?? 'source-pending') === 'source-pending');
+
+            $todayStr = today(config('app.timezone'))->toDateString();
+            $attRows = array_values(array_filter(
+                (AttendanceLedger::forIds([$apprentice->id], false)[$apprentice->id]['rows'] ?? []),
+                fn (array $r): bool => ($r['date'] ?? '') <= $todayStr
+            ));
+            $attPct = AttendanceMath::report($attRows)['percent'];
+            $dueSummary = SignedReviews::dueDateSummary($apprentice);
+
+            $summaries[] = [
+                'id' => $apprentice->id,
+                'name' => trim($apprentice->first_name.' '.$apprentice->last_name),
+                'reference' => $apprentice->reference,
+                'programme' => $apprentice->programmeLabel() ?? 'Programme not recorded',
+                'current_block' => $currentBlockLabel,
+                'tasks_approved' => $countedTasks->where('status', 'Approved')->count(),
+                'tasks_total' => $countedTasks->count(),
+                'attendance_pct' => $attPct,
+                'start_date' => $apprentice->start_date?->format('j M Y') ?? 'Not recorded',
+                'next_review' => $dueSummary['short_display'] ?? 'Check review history',
+                'planned_end' => $apprentice->planned_end_date?->format('j M Y') ?? 'Not recorded',
+                'tutor_name' => $apprentice->tutor?->name ?? 'GTA team',
+                'mentor_name' => $apprentice->mentor?->name,
+                'journey_url' => route('journey.show', $apprentice),
+                'progress_url' => route('progress66.index', ['apprentice' => $apprentice->id]),
+            ];
+        }
+
+        return $summaries;
     }
 
     private static function mentor(User $user): array

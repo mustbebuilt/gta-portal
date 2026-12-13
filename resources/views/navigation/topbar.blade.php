@@ -8,12 +8,24 @@
     </a>
     @auth
         @can('viewAny', \App\Models\Apprentice::class)
-            <form class="theme117-search" action="{{ route('apprentices.index') }}" method="get">
-                <label class="sr-only" for="theme117-search">Find an apprentice</label>
-                <input type="search" id="theme117-search" name="search" placeholder="Find an apprentice"
-                    value="{{ request()->routeIs('apprentices.index') ? request('search') : '' }}">
-                <button type="submit">Search</button>
-            </form>
+            @php($recentApprentices = \App\Support\RecentPortalRecords::apprentices(auth()->user(), request()))
+            <div class="topbar-search-wrap">
+                <form class="theme117-search" action="{{ route('apprentices.index') }}" method="get" data-quick-search-url="{{ route('navigation.quick-search') }}">
+                    <input type="hidden" name="direct" value="1">
+                    <label class="sr-only" for="theme117-search">Find an apprentice</label>
+                    <input type="search" id="theme117-search" name="search" placeholder="Find an apprentice"
+                        value="{{ request()->routeIs('apprentices.index') ? request('search') : '' }}" autocomplete="off">
+                    <button type="submit">Search</button>
+                </form>
+                @if($recentApprentices->isNotEmpty())
+                    <nav class="topbar-recent-records" aria-label="Recent apprentices" data-recent-records>
+                        <span class="muted">Recent:</span>
+                        @foreach($recentApprentices as $recentApprentice)
+                            <a href="{{ route('apprentices.show', $recentApprentice) }}">{{ $recentApprentice->first_name }} {{ $recentApprentice->last_name }} ({{ $recentApprentice->reference }})</a>
+                        @endforeach
+                    </nav>
+                @endif
+            </div>
         @endcan
     @endauth
     @auth

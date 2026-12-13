@@ -63,6 +63,9 @@
     @if(\App\Support\ReviewAppointments::staff(auth()->user(), $a))
         <a href="{{ route('review-appointments.form', $a) }}">Book review appointment</a>
     @endif
+    @if($completedPdfUrl = \App\Support\ApprenticeProfileHeader::latestCompletedReviewPdfUrl(auth()->user(), $a))
+        <a class="button" href="{{ $completedPdfUrl }}">Completed PDF</a>
+    @endif
 </div>
 </article>
 @empty<p>No apprentices match this review view. Clear the filters to see other records in your permitted scope.</p>@endforelse

@@ -17,9 +17,22 @@
         </form>
     @else
         @if($apprentice && $choices->isNotEmpty())
+            @if(!empty($impactSummary))
+                <section class="panel" aria-labelledby="transfer-impact-heading" data-transfer-impact-preview>
+                    <h2 id="transfer-impact-heading">Transfer impact preview</h2>
+                    <ul>
+                        <li>Current employer: <strong>{{ $impactSummary['current_employer'] }}</strong></li>
+                        <li>Active workplace portal grants affected: <strong>{{ $impactSummary['active_grants_count'] }}</strong></li>
+                        <li>Active review signing authorities affected: <strong>{{ $impactSummary['active_signing_authorities_count'] }}</strong></li>
+                        <li>Open progress reviews in progress: <strong>{{ $impactSummary['open_reviews_count'] }}</strong></li>
+                        <li>Approved delivery plan held: <strong>{{ $impactSummary['has_approved_plan'] ? 'Yes (release details flagged for review)' : 'No' }}</strong></li>
+                    </ul>
+                </section>
+            @endif
             <form class="panel" method="post" action="{{ route('employer68.change', $apprentice) }}">
                 @csrf
                 <input type="hidden" name="version" value="{{ $apprentice->version }}">
+                <input type="hidden" name="require_confirmation" value="1">
                 <p>Current employer: {{ $apprentice->employerLabel() ?? 'None linked' }}</p>
                 <div class="form-grid">
                     <label>Choose employer <select name="employer_choice" required>
@@ -38,6 +51,12 @@
                 @if($apprentice->employer_id)
                     <p class="muted">Transfer impact: saving for today (or an earlier date) revokes former workplace access and review signing authorities immediately. Entering a future date schedules the handover for that date while keeping current access active until then.</p>
                 @endif
+                <p>
+                    <label>
+                        <input type="checkbox" name="confirm_transfer" value="1" @checked(old('confirm_transfer')) required>
+                        Confirm employer transfer / link and workplace access update
+                    </label>
+                </p>
                 <button class="primary">Save employer link</button>
             </form>
             @if(!empty($scheduledTransfers) && $scheduledTransfers->isNotEmpty())

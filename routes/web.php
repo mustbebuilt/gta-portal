@@ -497,6 +497,9 @@ Route::middleware(['auth', ActiveAccount::class, RequireSecondFactor::class, Req
     Route::put('/apprentices/{apprentice}/qualifications/{qualification}', [EnglishMathsController::class, 'saveQualification'])->name('qualifications.update');
     Route::post('/qualifications/{qualification}/files', [EnglishMathsController::class, 'uploadQualification'])->name('qualifications.upload');
     Route::get('/qualifications/{qualification}/files/{file}', [EnglishMathsController::class, 'downloadQualification'])->name('qualifications.download');
+    Route::post('/navigation/preferences', [\App\Http\Controllers\NavigationPreferenceController::class, 'update'])->name('navigation.preferences');
+    Route::get('/navigation/quick-search', [\App\Http\Controllers\NavigationPreferenceController::class, 'quickSearch'])->name('navigation.quick-search');
+    Route::get('/action-plans', [SmartActionController::class, 'worklist'])->name('action-plans.index');
     Route::get('/apprentices/{apprentice}/actions', [SmartActionController::class, 'index'])->name('actions.index');
     Route::get('/apprentices/{apprentice}/actions/proposals', [SmartActionController::class, 'proposals'])->name('actions.proposals');
     Route::post('/apprentices/{apprentice}/actions/dismiss-suggestion', [SmartActionController::class, 'dismissSuggestion'])->name('actions.dismiss');
@@ -742,6 +745,8 @@ Route::middleware(['auth', ActiveAccount::class, RequireSecondFactor::class, Req
     require __DIR__.'/progress66.php';
     require __DIR__.'/setup68.php';
     Route::post('/logout', [SessionController::class, 'destroy'])->name('logout');
+    Route::get('/apprentices/{apprentice}/change-tutor', [ApprenticeController::class, 'changeTutorForm'])->whereNumber('apprentice')->name('apprentices.change-tutor');
+    Route::post('/apprentices/{apprentice}/change-tutor', [ApprenticeController::class, 'changeTutorSave'])->whereNumber('apprentice')->name('apprentices.change-tutor.save');
     Route::post('/apprentices/{apprentice}/assign-group', [ApprenticeController::class, 'assignGroup'])->whereNumber('apprentice')->name('apprentices.assign-group');
     Route::resource('apprentices', ApprenticeController::class)->except('destroy');
     Route::prefix('directories')->name('directories.')->whereIn('kind', ['employers', 'programmes', 'groups', 'staff'])->group(function () {

@@ -29,10 +29,11 @@
             @include('employer-portal.request-row', ['request' => $request, 'reply' => false])
         @endforeach
     </details>
-@elseif($actions->isEmpty())
+@elseif($actions->isEmpty() && !$nextSignature)
     <p>No current requests. If you expected one, ask GTA to check your named access.</p>
 @endif
 {{ $actions->links() }}
+@include('employer-portal.apprentices-contact', ['employerApprentices' => $employerApprentices ?? []])
 <div class="toolbar">
     <a class="button" href="{{ route('electronic-reviews.index', ['filter'=>'mine']) }}">Reviews waiting for my sign-off</a>
     <a href="{{ route('workplace-support.index') }}">Workplace support summaries shared with me</a>

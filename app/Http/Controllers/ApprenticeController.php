@@ -29,13 +29,23 @@ use Illuminate\View\View;
 
 class ApprenticeController extends Controller
 {
-    public function index(Request $request): View
+    public function index(Request $request): View|RedirectResponse
     {
         Gate::authorize('viewAny', Apprentice::class);
         $filters = ApprenticeList::filters($request->query());
         $search = $filters['search'] ?? '';
         $scope = Apprentice::visibleTo($request->user())
             ->whereNotIn('id', \App\Models\ProgrammeOutcome::closed()->select('apprentice_id'));
+
+        if ($request->boolean('direct') && trim($search) !== '') {
+            $trimmed = trim($search);
+            $exactRef = (clone $scope)
+                ->whereRaw('LOWER(reference) = ?', [mb_strtolower($trimmed)])
+                ->first();
+            if ($exactRef && Gate::forUser($request->user())->allows('view', $exactRef)) {
+                return to_route('apprentices.show', $exactRef);
+            }
+        }
 
         $options = [
             'group' => TutorGroup::whereIn('id', (clone $scope)->select('tutor_group_id'))->orderBy('name')->pluck('name', 'id'),
@@ -60,6 +70,12 @@ class ApprenticeController extends Controller
         }
 
         $query->orderBy('last_name')->orderBy('first_name')->orderBy('id');
+        if ($request->boolean('direct') && trim($search) !== '' && (clone $query)->count() === 1) {
+            $singleMatch = (clone $query)->first();
+            if ($singleMatch && Gate::forUser($request->user())->allows('view', $singleMatch)) {
+                return to_route('apprentices.show', $singleMatch);
+            }
+        }
         $records = (clone $query)->paginate(15);
         if ($records->currentPage() > $records->lastPage()) {
             $records = $query->paginate(15, ['*'], 'page', $records->lastPage());
@@ -105,6 +121,7 @@ class ApprenticeController extends Controller
         Gate::authorize('view', $apprentice);
         \App\Support\EmployerTransferService::applyDue($apprentice->id);
         $apprentice->refresh();
+        \App\Support\RecentPortalRecords::recordApprentice($request, $apprentice);
         $listOrigin = ApprenticeList::origin($request);
         $workContext = \App\Support\Workday83::returnParameters($request);
         $approvedPlan = \App\Support\DeliveryPlan::approved($apprentice);
@@ -213,6 +230,64 @@ class ApprenticeController extends Controller
 
         return to_route('apprentices.show', $apprentice)
             ->with('status', 'Assigned to '.$group->name.($synced > 0 ? ' and added to '.$synced.' upcoming register(s).' : '.'));
+    }
+
+    public function changeTutorForm(Request $request, Apprentice $apprentice): View
+    {
+        Gate::authorize('update', $apprentice);
+        abort_if(\App\Models\ProgrammeOutcome::closed()->where('apprentice_id', $apprentice->id)->exists(), 404);
+        $apprentice->loadMissing(['tutor', 'groupRecord.tutor', 'programmeRecord']);
+
+        $impact = [
+            'current_tutor' => $apprentice->tutor?->name ?? 'Not assigned',
+            'group_label' => $apprentice->groupLabel() ?? 'Not assigned',
+            'group_tutor' => $apprentice->groupRecord?->tutor?->name ?? 'Not assigned',
+            'programme_label' => $apprentice->programmeLabel() ?? 'Programme not recorded',
+            'awaiting_marking_count' => LearningTask::where('apprentice_id', $apprentice->id)->where('status', 'Awaiting marking')->count(),
+            'open_reviews_count' => \App\Models\ProgressReviewDraft::where('apprentice_id', $apprentice->id)->whereNotIn('state', ['Completed', 'Cancelled', 'Superseded'])->count(),
+            'upcoming_appointments_count' => \App\Models\ReviewAppointment::where('apprentice_id', $apprentice->id)->where('state', 'Published')->where('starts_at', '>=', now())->count(),
+            'open_tutor_actions_count' => \App\Models\SmartAction::where('apprentice_id', $apprentice->id)->where('owner', 'Tutor')->get()->reject(fn ($a) => in_array($a->currentStatus(), ['Completed', 'Closed'], true))->count(),
+        ];
+
+        $tutors = $this->tutors($apprentice)->reject(fn (User $t): bool => (int) $t->id === (int) $apprentice->tutor_id)->values();
+
+        return view('apprentices.change-tutor', compact('apprentice', 'impact', 'tutors'));
+    }
+
+    public function changeTutorSave(Request $request, Apprentice $apprentice): RedirectResponse
+    {
+        Gate::authorize('update', $apprentice);
+        abort_if(\App\Models\ProgrammeOutcome::closed()->where('apprentice_id', $apprentice->id)->exists(), 404);
+
+        $data = $request->validate([
+            'version' => ['required', 'integer', 'min:1'],
+            'tutor_id' => ['required', 'integer', 'exists:users,id'],
+            'reason' => ['nullable', 'string', 'max:500'],
+            'confirm_tutor_change' => ['accepted'],
+        ], [
+            'confirm_tutor_change.accepted' => 'Confirm that you have checked the Tutor reassignment impact preview before saving.',
+        ]);
+
+        $newTutor = User::where('active', true)->where('role', 'tutor')->findOrFail((int) $data['tutor_id']);
+        if ((int) $newTutor->id === (int) $apprentice->tutor_id) {
+            throw ValidationException::withMessages(['tutor_id' => 'Choose a different Tutor from the current main Tutor.']);
+        }
+
+        DB::transaction(function () use ($request, $apprentice, $newTutor, $data): void {
+            $locked = Apprentice::whereKey($apprentice->id)->lockForUpdate()->firstOrFail();
+            if ((int) $locked->version !== (int) $data['version']) {
+                throw ValidationException::withMessages(['version' => 'This record changed while you were editing. Reopen it before making further changes.']);
+            }
+            $beforeLinks = $locked->only(AssignmentHistory::KEYS);
+            $locked->tutor_id = $newTutor->id;
+            $locked->version++;
+            $locked->save();
+            AssignmentHistory::record($locked, $request->user()->id, $beforeLinks);
+            $this->audit($request, $locked, 'tutor_changed');
+        }, 3);
+
+        return to_route('apprentices.show', $apprentice->fresh())
+            ->with('status', 'Main Tutor changed to '.$newTutor->name.'. Open marking and active reviews transferred; historical decisions retain their original author.');
     }
 
     private function tutors(?Apprentice $apprentice = null): Collection

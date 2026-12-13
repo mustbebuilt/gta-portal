@@ -47,12 +47,10 @@ class PortalNavigation
                 $request->routeIs('marking.*') || ($request->routeIs('topics.show') && $request->boolean('from_marking')));
         }
         if(in_array($u->role,['admin','ceo','tutor'],true)){$links[]=$item('Gateway preparation','gateway.index',[],['gateway.*']);}
+        if(\App\Http\Controllers\SmartActionController::worklistAllowed($u)){$links[]=$item('Action Plans','action-plans.index',[],['action-plans.*']);}
         if($u->role==='apprentice'){$links[]=$item('My calendar','calendar.index',[],['calendar.*']);}
         $group('training','Training tools',$links);
         $links=[];
-        if(Gate::forUser($u)->allows('manage-directories')) {
-            $links[]=$item('Tutor groups','directories.index',['groups'],[], $request->routeIs('directories.*') && $request->route('kind')==='groups');
-        }
         if(CentrePlanning::staff($u)){$links[]=$item('Timetable','centre-planning.index',[],['centre-planning.*','annual.*','occurrence-register.*','work-moves.*','optimiser.*','timetable-duties.*','timetable-governance.*']);}
         if(in_array($u->role,['admin','ceo','tutor'],true)) {
             // The main Registers entry already opens attendance.index; keep only register changes here.
@@ -70,24 +68,11 @@ class PortalNavigation
         $group('reviews-careers','Reviews & Careers',$links);
         $links=[];
         if(SupportAccess::anyRegister($u)) {
-            $canSupport = SupportAccess::hasSupport($u);
-            $canRetention = SupportAccess::hasRetention($u);
-            $supportArea = \App\Support\SupportRegisterArea::normalize($request->query('register')) ?? SupportAccess::defaultRegister($u);
             $inRegister = $request->routeIs('support.*','support-register71.*','routine-support.*','support-review-reminders.*')
                 && !$request->routeIs('support.permissions','support.report');
-            $children = [];
-            if ($canSupport) {
-                $children[] = $item('Support Register', 'support.worklist', ['register' => \App\Support\SupportRegisterArea::SUPPORT], [], $inRegister && $supportArea !== \App\Support\SupportRegisterArea::RETENTION);
-            }
-            if ($canRetention) {
-                $children[] = $item('Retention Register', 'support.worklist', ['register' => \App\Support\SupportRegisterArea::RETENTION], [], $inRegister && $supportArea === \App\Support\SupportRegisterArea::RETENTION);
-            }
-            $defaultArea = $canSupport ? \App\Support\SupportRegisterArea::SUPPORT : \App\Support\SupportRegisterArea::RETENTION;
-            $primary[] = [
-                ...$item('Support and Retention Registers','support.worklist',['register' => $defaultArea],[], $inRegister),
-                'children' => $children,
-            ];
+            $primary[] = $item('Support and Retention Registers','support.worklist',[],[], $inRegister);
         }
+        if(SupportAccess::hasRetention($u)) {$links[]=$item('Risk of Leaving','rol.index',[],['rol.*']);}
         if(QuestionnaireLinks::canView($u)) {$links[]=$item('Questionnaires','questionnaires.index',[],['questionnaires.index','portal-questionnaires.*']);}
         if($u->role==='apprentice'||ApprenticeExperience::queueAllowed($u)) {$links[]=$item($u->role==='apprentice'?'My help & achievements':'Help & achievement responses','experience.index',[],['experience.index','experience.create','experience.respond']);}
         if(in_array($u->role,['apprentice','employer'],true)||SupportAccess::team($u)) {$links[]=$item('Workplace support sharing','workplace-support.index',[],['workplace-support.*']);}

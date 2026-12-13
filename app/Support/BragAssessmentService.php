@@ -26,7 +26,7 @@ final class BragAssessmentService
             'title' => 'Blue — Exceeding expectations',
             'icon' => '★',
             'badge_text' => '★ Blue · Exceeding expectations',
-            'css' => 'achieved',
+            'css' => 'blue',
             'summary' => 'Tutor-confirmed performance above current stage. Recognition does not predict an EPA grade.',
         ],
         'Green' => [

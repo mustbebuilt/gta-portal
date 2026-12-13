@@ -1,6 +1,7 @@
 @extends('layout')
 @section('title', 'Progress review history')
 @section('content')
+@include('apprentices.profile-header', ['apprentice' => $apprentice, 'activeTab' => 'reviews'])
 <header class="page-heading">
     <div>
         <p class="eyebrow">{{ $apprentice->first_name }} {{ $apprentice->last_name }} · {{ $apprentice->reference }}</p>
@@ -73,8 +74,8 @@
                                 @if($packet)
                                     <a class="button" href="{{ route('electronic-reviews.show', $packet) }}">Signing record</a>
                                 @endif
-                                @if($record && $record->checked_at && $packet)
-                                    <a class="button" href="{{ route('electronic-reviews.pdf', $packet) }}">Signed PDF</a>
+                                @if($record && $record->checked_at && !$record->withdrawn_at)
+                                    <a class="button" href="{{ $packet ? route('electronic-reviews.pdf', $packet) : route('reviews.signed.download', $record) }}">Completed PDF</a>
                                 @endif
                             </td>
                         </tr>

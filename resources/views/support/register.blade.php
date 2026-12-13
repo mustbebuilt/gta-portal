@@ -13,9 +13,8 @@
     <div class="toolbar">
         @if($canSupport ?? true)<a class="button" href="{{ route('support.worklist', ['register' => 'support', 'view' => $view]) }}" @if(($registerArea ?? null) === 'support') aria-current="page" @endif>Support Register</a>@endif
         @if($canRetention ?? true)<a class="button" href="{{ route('support.worklist', ['register' => 'retention', 'view' => $view]) }}" @if(($registerArea ?? null) === 'retention') aria-current="page" @endif>Retention Register</a>@endif
-        @if($canRetention ?? true)<a href="{{ route('rol.index') }}">Risk of Leaving (RoL)</a>@endif
+        @if($canRetention ?? true)<a class="button" href="{{ route('rol.index', ['return' => request()->fullUrl()]) }}">Risk of Leaving</a>@endif
         @if($canRetention ?? true)<a href="{{ route('weekly-retention.index') }}">Weekly early warnings</a>@endif
-        @if($canRetention ?? true)<a href="{{ route('rol.index') }}">Risk of Leaving rules &amp; comparison</a>@endif
         <a href="{{ route('support.meeting.minutes') }}">Weekly meeting minutes</a>
         @if($canSupport ?? true)<a href="{{ route('support.report', \Illuminate\Support\Arr::only($meetingFilters, ['group', 'tutor', 'by'])) }}">Support and Retention report</a>@endif
     </div>

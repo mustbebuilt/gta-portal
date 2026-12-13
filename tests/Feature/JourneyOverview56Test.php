@@ -244,7 +244,7 @@ return [$u, $a, $t, $admin, $p];
     {
         [$u,$a] = $this->f();
         LearningTask::factory()->create(['apprentice_id' => $a->id, 'status' => 'Awaiting marking']);
-        $this->actingAs($u)->get(route('journey.show', $a))->assertOk()->assertSee('1 task(s) await marking')->assertSee('No current upcoming training session')->assertSee('reference needs checking')->assertDontSee('100%');
+        $this->actingAs($u)->get(route('journey.show', $a))->assertOk()->assertSee('1 task(s) await marking')->assertSee('No upcoming training session')->assertSee('reference needs checking')->assertDontSee('100%');
     }
 
     public function test_no_external_messages_or_provider_requests_on_read(): void
