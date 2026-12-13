@@ -48,15 +48,19 @@
     @if(\App\Support\LearningAccess::training(auth()->user(), $apprentice))
         <a class="button" href="{{ route('journey.show', $apprentice) }}">Apprenticeship journey</a>
     @endif
+    <a class="button" href="{{ route('delivery.show', $apprentice) }}">Delivery plan</a>
     <a class="button" href="{{ route('actions.index', $apprentice) }}">Action plan</a>
     @if(\App\Support\LearningAccess::manager(auth()->user()) && !$archived)
-        <a class="button" href="{{ route('apprentice-onboarding.show', $apprentice) }}">Apprentice login and password help</a>
+        <a class="button" href="{{ route('apprentices.edit', $apprentice) }}">Edit details</a>
         <a class="button" href="{{ route('apprentices.edit', $apprentice) }}#tutor_group_id">Change teaching group</a>
+        <a class="button" href="{{ route('employer68.show', ['apprentice' => $apprentice->id]) }}">{{ $apprentice->employerLabel() ? 'Transfer employer' : 'Link employer' }}</a>
+        <a class="button" href="{{ route('apprentice-onboarding.show', $apprentice) }}">Apprentice login and password help</a>
         <a class="button" href="{{ $apprentice->employerRecord?->active
             ? route('apprentices.edit', ['apprentice' => $apprentice, 'link_employer' => $apprentice->employer_id]).'#workplace-access'
             : route('employer68.show', ['apprentice' => $apprentice->id]) }}">
             {{ $apprentice->employerRecord?->active ? 'Set up workplace access' : 'Link employer' }}
         </a>
+        <a class="button" href="{{ route('retention.timeline', $apprentice) }}">History</a>
     @endif
 </nav>
 <details class="panel action-disclosure64"><summary>More record options</summary>

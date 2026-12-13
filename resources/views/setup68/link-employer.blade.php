@@ -16,13 +16,24 @@
         <div><dt>GTA Learning &amp; Progress Mentor</dt><dd>{{ $apprentice->mentor?->name ?? 'Not assigned' }}</dd></div>
     </dl>
     @if($apprentice->employer_id !== $employer->id)
+        @if(!empty($transferPreview))
+            <section class="notice" data-transfer-impact-preview>
+                <strong>Transfer impact preview:</strong>
+                Changing from <strong>{{ $transferPreview['current_employer'] }}</strong> to <strong>{{ $transferPreview['target_employer'] }}</strong> will revoke
+                {{ $transferPreview['active_grants_count'] }} active employer portal {{ $transferPreview['active_grants_count'] === 1 ? 'grant' : 'grants' }}
+                and {{ $transferPreview['active_signing_authorities_count'] }} review signing {{ $transferPreview['active_signing_authorities_count'] === 1 ? 'authority' : 'authorities' }} on the effective date.
+                @if($transferPreview['has_approved_plan'])
+                    The current delivery plan will be flagged for employer reconciliation without losing historical records.
+                @endif
+            </section>
+        @endif
         <label for="employer-effective">Effective date</label>
-        <input id="employer-effective" name="effective_on" type="date" required max="{{ today()->toDateString() }}" value="{{ old('effective_on', today()->toDateString()) }}">
+        <input id="employer-effective" name="effective_on" type="date" required value="{{ old('effective_on', today()->toDateString()) }}">
         <details><summary>Add a reason</summary>
             <label for="employer-reason">Reason (optional)</label>
             <input id="employer-reason" name="reason" maxlength="500" value="{{ old('reason') }}">
         </details>
-        <p>Saving revokes previous workplace access for this apprentice. You can verify access for the new employer or workplace mentor after saving.</p>
+        <p>Saving for today revokes previous workplace access immediately; a future effective date schedules the cutoff for that date.</p>
     @endif
     <div class="form-actions">
         @if($apprentice->employer_id !== $employer->id)<button class="primary">Save employer link</button>@endif
@@ -33,6 +44,9 @@
 @if($apprentice->employer_id === $employer->id)
     <section class="panel" aria-labelledby="workplace-access">
         <h2 id="workplace-access">Workplace access</h2>
+        @if(!empty($directoryState))
+            <p class="muted" data-directory-account-state="{{ $directoryState['state'] }}">Directory account status: <strong>{{ $directoryState['label'] }}</strong></p>
+        @endif
         @if($access && $access['verified'])
             <p>Access verified for {{ $access['user']->name }} · {{ $access['user']->email }}</p>
             <p><a class="button" href="{{ route('review-authority.index', $apprentice) }}">Manage review signing authority</a></p>

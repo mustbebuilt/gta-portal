@@ -302,13 +302,12 @@ final class ReviewProgress121
             $details = is_array($record?->details) ? $record->details : [];
             $sow = is_array($details['scheme_of_work'] ?? null) ? $details['scheme_of_work'] : null;
 
-            $topicLabel = $sow
-                ? trim('Block '.$sow['block'].' · Week '.$sow['week'].(isset($sow['session']) ? ' · Session '.$sow['session'] : '').' · '.$sow['subject'])
-                : ($session->delivered_learning ?: 'Topic not recorded');
-            $outcomeKey = $sow['outcome'] ?? null;
-            $outcomeLabel = $outcomeKey ? (SchemeOfWork120::OUTCOMES[$outcomeKey] ?? $outcomeKey) : null;
+            $summary = RegisterTraining::sessionSummary($session, $record, $a->id);
+            $topicLabel = $summary['topic_label'];
+            $outcomeLabel = $summary['delivery_status'];
+            $sessionContext = $summary['session_context'];
 
-            $hasContent = $sow !== null || filled($session->delivered_learning);
+            $hasContent = $summary['subjects_label'] !== null || $sow !== null || filled($session->delivered_learning);
             $catchUp = $attendanceState === 'missed' && $hasContent;
             if ($catchUp) {
                 $catchUpCount++;
@@ -340,6 +339,7 @@ final class ReviewProgress121
                 'session_id' => $session->id,
                 'date' => $session->session_date->toDateString(),
                 'name' => $session->name,
+                'session_context' => $sessionContext,
                 'attendance_state' => $attendanceState,
                 'attendance_label' => $attendanceLabel,
                 'sow_block' => $sow['block'] ?? null,
@@ -347,7 +347,7 @@ final class ReviewProgress121
                 'sow_subject' => $sow['subject'] ?? null,
                 'topic_label' => $topicLabel,
                 'outcome_label' => $outcomeLabel,
-                'reason' => $sow['reason'] ?? null,
+                'reason' => $summary['reason'] ?? ($sow['reason'] ?? null),
                 'catch_up_needed' => $catchUp,
             ];
         }

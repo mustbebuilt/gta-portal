@@ -134,9 +134,14 @@ class RegisterFollowup
         if (LearningAccess::manager($user)) {
             return true;
         }
+        if (! $user->active || $user->role !== 'tutor' || ! self::roster($session)['shape']) {
+            return false;
+        }
+        if ((int) $session->cover_tutor_id === (int) $user->id) {
+            return true;
+        }
 
-        return $user->active && $user->role === 'tutor' && $session->group->tutor_id === $user->id
-            && self::roster($session)['shape']
+        return $session->group->tutor_id === $user->id
             && Apprentice::whereIn('id', $session->members)
                 ->where(fn ($q) => $q->whereNull('tutor_id')->orWhere('tutor_id', '!=', $user->id))->doesntExist();
     }
@@ -150,11 +155,22 @@ class RegisterFollowup
             ->when(! $manager, fn ($q) => $q->where('tutor_id', $u->id))
             ->orderBy('name')->get();
         $groupsById = $groups->keyBy('id');
-        $query = TrainingSession::whereIn('tutor_group_id', $groups->pluck('id'));
+        $query = TrainingSession::query();
+        if ($manager) {
+            $query->whereIn('tutor_group_id', $groups->pluck('id'));
+        } else {
+            $query->where(fn ($q) => $q->whereIn('tutor_group_id', $groups->pluck('id'))->orWhere('cover_tutor_id', $u->id));
+        }
         if ($hydrateMarks) {
             $query->with(['marks' => fn ($q) => $q->select('id', 'training_session_id', 'apprentice_id', 'code')]);
         }
-        $sessions = $query->get(['id', 'tutor_group_id', 'name', 'session_date', 'start_time', 'end_time', 'state', 'members', 'version', 'regular_week']);
+        $sessions = $query->get(['id', 'tutor_group_id', 'cover_tutor_id', 'name', 'session_date', 'start_time', 'end_time', 'state', 'members', 'version', 'regular_week']);
+        $extraGroupIds = $sessions->pluck('tutor_group_id')->unique()->reject(fn ($id) => $groupsById->has($id))->values();
+        if ($extraGroupIds->isNotEmpty()) {
+            foreach (TutorGroup::with('tutor:id,name')->whereIn('id', $extraGroupIds)->get() as $extraGroup) {
+                $groupsById->put($extraGroup->id, $extraGroup);
+            }
+        }
         foreach ($sessions as $session) {
             if ($group = $groupsById->get($session->tutor_group_id)) {
                 $session->setRelation('group', $group);

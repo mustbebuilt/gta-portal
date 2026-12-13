@@ -8,7 +8,18 @@ final class ReviewFacts83
     public static function fill(array $fields, array $snapshot): array
     {
         if (!filled($fields['learning']??null) && !empty($snapshot['delivered'])) {
-            $fields['learning']=mb_substr(implode("\n",array_map(fn($row)=>$row['date'].' · '.$row['name'].' · '.($row['subjects']??'Subjects not recorded'),array_slice($snapshot['delivered'],0,20))),0,20000);
+            $fields['learning']=mb_substr(implode("\n",array_map(function ($row) {
+                $parts = [$row['date']];
+                if (filled($row['name'] ?? null)) {
+                    $parts[] = $row['name'];
+                }
+                $parts[] = $row['subjects'] ?? 'Subjects not recorded';
+                if (filled($row['delivery_status'] ?? null)) {
+                    $parts[] = $row['delivery_status'];
+                }
+
+                return implode(' · ', $parts);
+            }, array_slice($snapshot['delivered'],0,20))),0,20000);
         }
         if (!filled($fields['progressDiscussion']??null)) {
             $lines=[];

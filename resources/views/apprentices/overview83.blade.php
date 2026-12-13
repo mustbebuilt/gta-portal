@@ -41,6 +41,9 @@
     @php($setupDraft = \App\Models\ApprenticeSetupDraft68::where('apprentice_id', $apprentice->id)->whereIn('state', ['Draft', 'Ready'])->latest()->first())
     <section class="panel">
         <h2>Training plan setup incomplete</h2>
+        @if(!empty($planStatus['reconciliation_warning']))
+            <p class="errors" role="alert">{{ $planStatus['reconciliation_warning'] }}</p>
+        @endif
         @if($setupDraft)
             <a class="button" href="{{ route('setup68.show', $setupDraft) }}">Continue setup</a>
         @else

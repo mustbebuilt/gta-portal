@@ -3,6 +3,8 @@
 namespace App\Support;
 
 use App\Models\Apprentice;
+use App\Models\ApprenticeSetupDraft68;
+use App\Models\DeliveryPlanQualitySample;
 use App\Models\IndividualDeliveryPlan;
 use App\Models\LearningTask;
 use App\Models\ProgrammeSetupTemplate68;
@@ -276,7 +278,7 @@ class DeliveryPlan
             }
         }
 
-        // 4. Independent approver & role check
+        // 4. Role check (B1.4-B1.5 replaces routine second-person approval with optional quality sampling)
         if (! LearningAccess::manager($user)) {
             return [
                 ...$base,
@@ -285,22 +287,26 @@ class DeliveryPlan
             ];
         }
 
-        $authors = array_map('intval', (array) ($draft['authors'] ?? []));
-        if (in_array((int) $user->id, $authors, true)) {
-            $selfEntry = collect($preparers)->firstWhere('id', (int) $user->id);
-            $when = $selfEntry['date_label'] ?? null;
-            $message = $when
-                ? 'You prepared or edited this draft version on '.$when.', so another eligible Administrator or CEO must confirm it.'
-                : 'You prepared or edited this draft version, so another eligible Administrator or CEO must confirm it.';
-
-            return [
-                ...$base,
-                'reason_code' => 'preparer',
-                'blocker' => $message,
-            ];
-        }
-
         return [...$base, 'can_approve' => true];
+    }
+
+    public static function buildApprovedSnapshot(\App\Models\User $user, IndividualDeliveryPlan $row, array $draft, array $status, int $draftVersion): array
+    {
+        $snapshotDraft = $draft;
+        if (! filled($snapshotDraft['details']['release_ref'] ?? null) && ! empty($status['release']['value'])) {
+            $snapshotDraft['details']['release_ref'] = $status['release']['value'];
+        }
+        $snapshot = [
+            ...$snapshotDraft,
+            'draft_hash' => self::draftHash($draft),
+            'draft_version' => $draftVersion,
+            'approved_by' => $user->id,
+            'approved_at' => now()->toIso8601String(),
+            'approval_scope' => 'Provider operational delivery plan; participant signatures, funding compliance and KSB achievement separate',
+        ];
+        $snapshot['hash'] = hash('sha256', json_encode($snapshot, JSON_THROW_ON_ERROR));
+
+        return $snapshot;
     }
 
     public static function catalogueHash(string $key): string
@@ -454,5 +460,137 @@ class DeliveryPlan
         }
 
         return LearningTask::where('apprentice_id', $a->id)->orderBy('block')->orderBy('reference')->get()->map(fn ($t) => ['id' => $t->id, 'reference' => $t->reference, 'title' => $t->title, 'due' => self::deadline($t, $plan)])->filter(fn ($t) => $t['due'] !== null)->values()->all();
+    }
+
+    public static function statusSummary(Apprentice $a): array
+    {
+        $row = IndividualDeliveryPlan::where('apprentice_id', $a->id)->first();
+        $currentApproved = self::approved($a);
+        $setupComplete = ApprenticeSetupDraft68::where('apprentice_id', $a->id)
+            ->where('state', 'Complete')
+            ->orderByDesc('id')
+            ->first();
+
+        $confirmations = [];
+        $approvals = [];
+
+        foreach ((array) ($row?->history ?? []) as $item) {
+            if (! is_array($item) || ! filled($item['at'] ?? null)) {
+                continue;
+            }
+            $at = (string) $item['at'];
+            $date = substr($at, 0, 10);
+            if (! JourneyEvents::recordedDate($date)) {
+                continue;
+            }
+            if (($item['event'] ?? null) === 'setup68_plan_confirmed') {
+                $confirmations[] = ['at' => $at, 'date' => $date];
+            } elseif (($item['event'] ?? null) === 'delivery_plan_approved') {
+                $approvals[] = ['at' => $at, 'date' => $date];
+            }
+        }
+
+        if ($confirmations === [] && $setupComplete) {
+            $setupConfirmed = collect($setupComplete->history ?? [])->firstWhere('event', 'setup_confirmed');
+            $setupAt = filled($setupConfirmed['at'] ?? null)
+                ? (string) $setupConfirmed['at']
+                : $setupComplete->updated_at?->toIso8601String();
+            if ($setupAt && JourneyEvents::recordedDate(substr($setupAt, 0, 10))) {
+                $confirmations[] = ['at' => $setupAt, 'date' => substr($setupAt, 0, 10)];
+            }
+        }
+
+        $approvedAt = filled($row?->approved['approved_at'] ?? null) ? (string) $row->approved['approved_at'] : null;
+        if ($approvedAt && JourneyEvents::recordedDate(substr($approvedAt, 0, 10))) {
+            $lastApprovalAt = end($approvals)['at'] ?? null;
+            if ($lastApprovalAt !== $approvedAt) {
+                $approvals[] = ['at' => $approvedAt, 'date' => substr($approvedAt, 0, 10)];
+            }
+        }
+
+        usort($confirmations, fn ($x, $y) => strcmp($x['at'], $y['at']));
+        usort($approvals, fn ($x, $y) => strcmp($x['at'], $y['at']));
+
+        $orig = $confirmations[0] ?? $approvals[0] ?? null;
+        $latestApproval = $approvals !== [] ? end($approvals) : ($currentApproved && filled($currentApproved['approved_at'] ?? null)
+            ? ['at' => (string) $currentApproved['approved_at'], 'date' => substr((string) $currentApproved['approved_at'], 0, 10)]
+            : null);
+
+        $distinctDates = $orig && $latestApproval && ($orig['date'] !== $latestApproval['date'] || count($confirmations) > 0 && count($approvals) > 0 && $orig['at'] !== $latestApproval['at']);
+        $events = [];
+
+        if ($orig && $latestApproval && $distinctDates) {
+            $origLabel = CarbonImmutable::parse($orig['at'])->timezone(config('app.timezone'))->format('j M Y');
+            $appLabel = CarbonImmutable::parse($latestApproval['at'])->timezone(config('app.timezone'))->format('j M Y');
+            $events[] = [
+                'date' => $orig['date'],
+                'type' => 'Training plan',
+                'title' => 'Original plan confirmation',
+                'detail' => 'Initial confirmation recorded on '.$origLabel.'. Starting point, prior learning, training hours and Maths and English targets recorded.',
+                'url' => route('delivery.show', $a),
+                'sort_order' => 10,
+                'recorded_at' => $orig['at'],
+                'sequence' => 1,
+            ];
+            $events[] = [
+                'date' => $latestApproval['date'],
+                'type' => 'Training plan',
+                'title' => 'Provider plan approval',
+                'detail' => 'Current provider delivery plan approval confirmed on '.$appLabel.'.',
+                'url' => route('delivery.show', $a),
+                'sort_order' => 11,
+                'recorded_at' => $latestApproval['at'],
+                'sequence' => 2,
+            ];
+        } elseif ($only = ($latestApproval ?? $orig)) {
+            $events[] = [
+                'date' => $only['date'],
+                'type' => 'Training plan',
+                'title' => 'Individual plan agreed',
+                'detail' => 'Starting point, prior learning, training hours and Maths and English targets recorded.',
+                'url' => route('delivery.show', $a),
+                'sort_order' => 10,
+                'recorded_at' => $only['at'],
+                'sequence' => 1,
+            ];
+        }
+
+        $hadHistoric = $events !== [] || ($row && is_array($row->approved)) || $setupComplete !== null;
+        $warning = null;
+        if ($hadHistoric && $currentApproved === null) {
+            if ($row && ! $row->active && is_array($row->approved)) {
+                $warning = 'Requires reconciliation: the previous plan approval was withdrawn. Earlier confirmations remain in history.';
+            } elseif ($row && is_array($row->approved) && ! self::identityMatches($a, $row->approved['identity'] ?? null)) {
+                $changed = self::identityMismatchFields($a, $row->approved['identity'] ?? null);
+                $what = match (count($changed)) {
+                    0 => 'apprentice details have',
+                    1 => 'the '.$changed[0].' has',
+                    default => 'the '.implode(', ', array_slice($changed, 0, -1)).' and '.end($changed).' have',
+                };
+                $warning = 'Requires reconciliation: '.$what.' changed since the last confirmed plan. Earlier confirmations remain in history.';
+            } elseif ($row && is_array($row->approved)) {
+                $warning = 'Requires reconciliation: prior learning (RPL) changed since the last confirmed plan. Earlier confirmations remain in history.';
+            } else {
+                $warning = 'Requires reconciliation: apprentice setup is complete, but no current approved plan matches the active record.';
+            }
+        }
+
+        $samples = DeliveryPlanQualitySample::with('sampler:id,name')
+            ->where('apprentice_id', $a->id)
+            ->orderByDesc('sampled_at')
+            ->orderByDesc('id')
+            ->get();
+
+        return [
+            'current_approved' => $currentApproved,
+            'events' => $events,
+            'has_distinct_events' => (bool) $distinctDates,
+            'original_confirmation_at' => $orig['at'] ?? null,
+            'original_confirmation_label' => $orig ? CarbonImmutable::parse($orig['at'])->timezone(config('app.timezone'))->format('j M Y') : null,
+            'provider_approval_at' => $latestApproval['at'] ?? null,
+            'provider_approval_label' => $latestApproval ? CarbonImmutable::parse($latestApproval['at'])->timezone(config('app.timezone'))->format('j M Y') : null,
+            'reconciliation_warning' => $warning,
+            'samples' => $samples,
+        ];
     }
 }

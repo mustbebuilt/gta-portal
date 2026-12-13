@@ -29,17 +29,25 @@
                             <option value="{{ $value }}" @selected(old('employer_choice') === $value)>{{ $choice->name }} · {{ $choice->reference }}</option>
                         @endforeach
                     </select></label>
-                    <label>Change date <input name="effective_on" type="date" max="{{ today()->toDateString() }}" value="{{ old('effective_on', today()->toDateString()) }}" required></label>
+                    <label>Change date <input name="effective_on" type="date" value="{{ old('effective_on', today()->toDateString()) }}" required></label>
                 </div>
                 <details @if(old('reason') || $errors->has('reason')) open @endif>
                     <summary>Add a reason</summary>
                     <label>Reason (optional) <input name="reason" value="{{ old('reason') }}" maxlength="500"></label>
                 </details>
                 @if($apprentice->employer_id)
-                    <p>Saving ends the previous employer’s access. You can choose who should have access next.</p>
+                    <p class="muted">Transfer impact: saving for today (or an earlier date) revokes former workplace access and review signing authorities immediately. Entering a future date schedules the handover for that date while keeping current access active until then.</p>
                 @endif
                 <button class="primary">Save employer link</button>
             </form>
+            @if(!empty($scheduledTransfers) && $scheduledTransfers->isNotEmpty())
+                <section class="panel" aria-label="Scheduled employer transfers">
+                    <h2>Scheduled employer transfers</h2>
+                    @foreach($scheduledTransfers as $scheduled)
+                        <p>Transfer to <strong>{{ $scheduled->toEmployer?->name ?? 'Employer #'.$scheduled->to_employer_id }}</strong> scheduled for {{ $scheduled->effective_on->format('d/m/Y') }} ({{ $scheduled->reason }})</p>
+                    @endforeach
+                </section>
+            @endif
         @endif
         @if(!$apprentice || request()->filled('search'))
         <section class="panel">

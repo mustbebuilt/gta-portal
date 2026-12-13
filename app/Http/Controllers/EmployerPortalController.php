@@ -229,6 +229,7 @@ class EmployerPortalController extends Controller
     public function index(Request $r)
     {
         $this->employer($r);
+        \App\Support\EmployerTransferService::applyDue();
         $ids = [];
         foreach (EmployerApprenticeGrant::where('user_id', $r->user()->id)->where('active', true)->get() as $g) {
             $a = Apprentice::find($g->apprentice_id);
@@ -252,6 +253,7 @@ class EmployerPortalController extends Controller
     public function show(Request $r, EmployerPortalAction $action)
     {
         $this->employer($r);
+        \App\Support\EmployerTransferService::applyDue($action->apprentice_id);
         $g = EmployerApprenticeGrant::findOrFail($action->employer_apprentice_grant_id);
         $a = Apprentice::findOrFail($action->apprentice_id);
         abort_unless($g->user_id === $r->user()->id && EmployerActions::valid($g, $a) && EmployerActions::grantBinding($action, $g), 403);
@@ -262,6 +264,7 @@ class EmployerPortalController extends Controller
     public function respond(Request $r, EmployerPortalAction $action)
     {
         $this->employer($r);
+        \App\Support\EmployerTransferService::applyDue($action->apprentice_id);
         $data = $r->validate(['version' => ['required', 'integer'], 'response' => ['required', Rule::in(EmployerActions::RESPONSES)], 'note' => ['required', 'string', 'max:5000'], 'confirmed' => ['accepted']]);
         EmployerActions::respond($r->user(), (int) $r->session()->get('auth_version'), $action, $data);
 

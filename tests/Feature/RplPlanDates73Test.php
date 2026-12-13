@@ -126,18 +126,8 @@ class RplPlanDates73Test extends TestCase
         $this->assertSame('2029-05-31', $apprentice->planned_end_date->toDateString());
 
         $plan = IndividualDeliveryPlan::where('apprentice_id', $apprentice->id)->firstOrFail();
-        // D1=B: setup creates a complete draft awaiting independent confirmation
-        $this->assertNull($plan->approved);
-        $this->assertSame('2029-04-15', $plan->draft['details']['practical_end_date']);
-        $this->assertSame('2029-05-31', $plan->draft['details']['apprenticeship_end_date']);
-        $this->assertTrue($plan->draft['details']['date_override']);
-        $this->assertSame('Agreed individual cohort delivery schedule', $plan->draft['details']['date_override_reason']);
-        $this->assertSame('2029-05-31', $plan->draft['blocks'][11]['end']);
-        $this->assertCount(12, $plan->draft['blocks']);
-
-        $approver = User::factory()->create(['role' => 'ceo', 'active' => true]);
-        $this->actingAs($approver)->post(route('delivery.approve', $apprentice), ['version' => $plan->version])->assertRedirect()->assertSessionHasNoErrors();
-        $plan->refresh();
+        // B1.4-B1.5: single confirmation in setup confirms the delivery plan immediately
+        $this->assertNotNull($plan->approved);
         $this->assertSame('2029-04-15', $plan->approved['details']['practical_end_date']);
         $this->assertSame('2029-05-31', $plan->approved['details']['apprenticeship_end_date']);
         $this->assertTrue($plan->approved['details']['date_override']);

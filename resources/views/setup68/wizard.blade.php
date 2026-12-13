@@ -16,7 +16,7 @@
     @if($planConfirmed)
         <p>The confirmed delivery plan and OTJ dashboard share the same target: <strong>{{ number_format($p['approved_hours'], 2) }} hours</strong>.</p>
     @else
-        <p>A complete draft delivery plan has been prepared (<strong>{{ number_format($p['approved_hours'], 2) }} planned occupational hours</strong>). A different Administrator or CEO must now review and confirm it on the delivery plan screen before it counts as approved.</p>
+        <p>A complete draft delivery plan has been prepared (<strong>{{ number_format($p['approved_hours'], 2) }} planned occupational hours</strong>). Resolve any missing item on the delivery plan screen before confirming.</p>
     @endif
     <p>Use the apprentice login page for first-time access or password help.</p>
     <div class="actions">

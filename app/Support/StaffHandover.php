@@ -1,6 +1,6 @@
 <?php
 namespace App\Support;
-use App\Models\{User,Apprentice,StaffDuty,StaffHandoverBatch as Batch};
+use App\Models\{User,Apprentice,LearningTask,ProgressReviewDraft,StaffDuty,StaffHandoverBatch as Batch,TutorGroup};
 use Illuminate\Support\Facades\{DB,Crypt};
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -17,13 +17,22 @@ class StaffHandover {
   $users=User::whereIn('id',array_filter([$from,$target]))->orderBy('id')->when($lock,fn($q)=>$q->lockForUpdate())->get()->keyBy('id');$to=$users->get($target);$old=$from?$users->get($from):null;
   if(!$to||!self::eligible($to,$slot)||($from&&!$old)||$from===$target){self::fail('Choose a different active staff member eligible for this exact assignment.');}
   $field=$slot.'_id';$people=Apprentice::whereIn('id',$ids)->orderBy('id')->when($lock,fn($q)=>$q->lockForUpdate())->get();if($people->count()!==count($ids)){self::fail();}$rows=[];
-  foreach($people as$a){if($a->$field!==$from){self::fail('One selected apprentice no longer has the chosen source assignment.');}$rows[]=['id'=>$a->id,'reference'=>$a->reference,'name'=>trim($a->first_name.' '.$a->last_name),'version'=>$a->version,'profile_hash'=>ReviewedImports::hash($a->getAttributes()),'before_links'=>$a->only(AssignmentHistory::KEYS)];}
+  $openMarking=LearningTask::whereIn('apprentice_id',$ids)->where('status','Awaiting marking')->selectRaw('apprentice_id, COUNT(*) as total')->groupBy('apprentice_id')->pluck('total','apprentice_id');
+  $openReviews=ProgressReviewDraft::whereIn('apprentice_id',$ids)->whereNotIn('state',['Completed','Cancelled','Superseded'])->selectRaw('apprentice_id, COUNT(*) as total')->groupBy('apprentice_id')->pluck('total','apprentice_id');
+  $groups=TutorGroup::whereIn('id',$people->pluck('tutor_group_id')->filter())->get()->keyBy('id');
+  $openMarkingTotal=0;$openReviewsTotal=0;$conflictsCount=0;
+  foreach($people as$a){if($a->$field!==$from){self::fail('One selected apprentice no longer has the chosen source assignment.');}
+   $mCount=(int)($openMarking[$a->id]??0);$rCount=(int)($openReviews[$a->id]??0);$rowConflicts=[];
+   if($slot==='tutor'&&$a->tutor_group_id&&($grp=$groups->get($a->tutor_group_id))&&(int)$grp->tutor_id!==$target){$rowConflicts[]='Group tutor differs ('.$grp->name.')';}
+   if(!$a->employer_id){$rowConflicts[]='No employer linked';}
+   $openMarkingTotal+=$mCount;$openReviewsTotal+=$rCount;$conflictsCount+=count($rowConflicts);
+   $rows[]=['id'=>$a->id,'reference'=>$a->reference,'name'=>trim($a->first_name.' '.$a->last_name),'version'=>$a->version,'profile_hash'=>ReviewedImports::hash($a->getAttributes()),'before_links'=>$a->only(AssignmentHistory::KEYS),'open_marking_count'=>$mCount,'open_reviews_count'=>$rCount,'conflicts'=>$rowConflicts];}
   $support=SupportAccess::settings($to);
-  return ['slot'=>$slot,'from'=>$old?self::staffSeal($old):null,'target'=>self::staffSeal($to),'rows'=>$rows,'support_impact'=>in_array($support['duty'],['member','lead'],true)&&$support['scope']==='assigned','warning'=>'Only this assignment changes. Other duties, group access, private support permissions and fixed review participants follow their existing rules; signed records and old evidence are retained.'];
+  return ['slot'=>$slot,'from'=>$old?self::staffSeal($old):null,'target'=>self::staffSeal($to),'rows'=>$rows,'workload_preview'=>['open_marking_total'=>$openMarkingTotal,'open_reviews_total'=>$openReviewsTotal,'conflicts_count'=>$conflictsCount],'support_impact'=>in_array($support['duty'],['member','lead'],true)&&$support['scope']==='assigned','warning'=>'Only this assignment changes. Other duties, group access, private support permissions and fixed review participants follow their existing rules; signed records and old evidence are retained.'];
  }
  public static function intact(Batch $b):bool {try{$s=$b->source;return $s&&ReviewedImports::hash($s)===$b->source_hash&&$s['slot']===$b->slot&&$s['target']['id']===$b->target_user_id&&($s['from']['id']??null)===$b->from_user_id&&$s['creator']['id']===$b->created_by&&($s['expires_at']??null)===$b->expires_at->toIso8601String();}catch(\Throwable){return false;}}
  public static function fresh(Batch $b,bool $lock=false):bool {
-  try{if(!self::intact($b)||$b->state!=='Pending'||now()->greaterThanOrEqualTo($b->expires_at)){return false;}$s=$b->source;$m=User::find($b->created_by);if(!$m||!LearningAccess::manager($m)||$m->auth_version!==$s['creator']['auth_version']){return false;}$now=self::capture($b->slot,$b->from_user_id,$b->target_user_id,array_column($s['rows'],'id'),$lock);unset($s['creator'],$s['reason'],$s['expires_at']);return ReviewedImports::hash($now)===ReviewedImports::hash($s);}catch(\Throwable){return false;}
+  try{if(!self::intact($b)||$b->state!=='Pending'||now()->greaterThanOrEqualTo($b->expires_at)){return false;}$s=$b->source;$m=User::find($b->created_by);if(!$m||!LearningAccess::manager($m)||$m->auth_version!==$s['creator']['auth_version']){return false;}$now=self::capture($b->slot,$b->from_user_id,$b->target_user_id,array_column($s['rows'],'id'),$lock);unset($s['creator'],$s['reason'],$s['expires_at'],$s['workload_preview'],$now['workload_preview']);$strip=fn(array $rows)=>array_map(function(array $r){unset($r['open_marking_count'],$r['open_reviews_count'],$r['conflicts']);return $r;},$rows);$now['rows']=$strip($now['rows']);$s['rows']=$strip($s['rows']);return ReviewedImports::hash($now)===ReviewedImports::hash($s);}catch(\Throwable){return false;}
  }
  public static function prepare(User $actor,int $auth,string $slot,?int $from,int $target,array $ids,string $reason):Batch {
   return DB::transaction(function()use($actor,$auth,$slot,$from,$target,$ids,$reason):Batch {

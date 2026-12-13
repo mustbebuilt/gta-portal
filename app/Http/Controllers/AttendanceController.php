@@ -208,12 +208,7 @@ class AttendanceController extends Controller
         if (! Access::manager($r->user()) && $members->contains(fn ($a) => $a->tutor_id !== $r->user()->id)) {
             throw ValidationException::withMessages(['tutor_group_id' => 'Some group members have a different main tutor. An administrator must check the apprentice list.']);
         }
-        $breaks = array_values(array_filter($data['breaks'] ?? [], fn ($b) => filled($b['start'] ?? null) || filled($b['end'] ?? null)));
-        foreach ($breaks as $b) {
-            if ($b['start'] < $data['start_time'] || $b['end'] > $data['end_time'] || $b['end'] <= $b['start']) {
-                throw ValidationException::withMessages(['breaks' => 'Excluded periods must be within the session and end after they start.']);
-            }
-        }
+        $breaks = Math::validateBreaks($data['start_time'], $data['end_time'], $data['breaks'] ?? []);
         $s = DB::transaction(function () use ($r, $data, $breaks, $group) {
             $currentActor = User::whereKey($r->user()->id)->lockForUpdate()->firstOrFail();
             \App\Support\TeachingAllocationChecks::lock();
@@ -298,6 +293,7 @@ class AttendanceController extends Controller
                 $session, $training['scheme_of_work'] ?? [...($sowDefault ?? []), 'catalogue' => $sowCatalogue['key']], $members, $r->user()
             ),
             'edPrompts' => \App\Support\SchemeOfWork120::edDiscussionPrompts(),
+            'tutors' => User::where('active', true)->where('role', 'tutor')->orderBy('name')->get(['id', 'name']),
         ]);
     }
 
@@ -312,10 +308,11 @@ class AttendanceController extends Controller
     {
         abort_unless($this->sessionAllowed($r, $session), 403);
         $nextScope83 = Workday83::registerScope($r->input('next_scope', []));
-        $data = $r->validate(['version' => ['required', 'integer'], 'correction_reason' => ['nullable', 'string', 'max:2000'], 'delivered_learning' => ['nullable', 'string', 'max:10000'], 'marks' => ['required', 'array'], 'marks.*.code' => ['nullable', Rule::in(array_keys(Math::CODES))], 'marks.*.arrival' => ['nullable', 'date_format:H:i'], 'marks.*.departure' => ['nullable', 'date_format:H:i'], 'marks.*.otj_confirmed' => ['nullable', 'boolean'], 'marks.*.minutes' => ['nullable', 'integer', 'min:0'], 'marks.*.comment' => ['nullable', 'string', 'max:2000'], 'marks.*.adjustment' => ['nullable', 'string', 'max:2000'], 'monthly_dev' => ['nullable', 'array'], 'otj_basis' => ['nullable', 'in:individual,planned,mixed,none'], 'group_otj_minutes' => ['nullable', 'integer', 'min:1']]);
+        $data = $r->validate(['save_mode' => ['nullable', 'in:submit,draft'], 'version' => ['required', 'integer'], 'correction_reason' => ['nullable', 'string', 'max:2000'], 'delivered_learning' => ['nullable', 'string', 'max:10000'], 'breaks' => ['sometimes', 'array', 'max:10'], 'breaks.*.start' => ['nullable', 'required_with:breaks.*.end', 'date_format:H:i'], 'breaks.*.end' => ['nullable', 'required_with:breaks.*.start', 'date_format:H:i'], 'marks' => ['required', 'array'], 'marks.*.code' => ['nullable', Rule::in(array_keys(Math::CODES))], 'marks.*.arrival' => ['nullable', 'date_format:H:i'], 'marks.*.departure' => ['nullable', 'date_format:H:i'], 'marks.*.otj_confirmed' => ['nullable', 'boolean'], 'marks.*.minutes' => ['nullable', 'integer', 'min:0'], 'marks.*.comment' => ['nullable', 'string', 'max:2000'], 'marks.*.adjustment' => ['nullable', 'string', 'max:2000'], 'monthly_dev' => ['nullable', 'array'], 'otj_basis' => ['nullable', 'in:individual,planned,mixed,none'], 'group_otj_minutes' => ['nullable', 'integer', 'min:1']]);
+        $isDraft = ($data['save_mode'] ?? 'submit') === 'draft';
         $r->validate(array_fill_keys(['training_subjects', 'training_coverage', 'training_confirmed', 'training_custom', 'training_custom_coverage', 'training_note', 'training_exceptions'], ['prohibited']));
         $training = $r->validate([
-            'training' => ['sometimes', 'array:vocational,functional_skills,maths,english,themes,exceptions,subjects,topic_exceptions,topic_exceptions_present,sow_week,sow_outcome,sow_reason'],
+            'training' => ['sometimes', 'array:vocational,functional_skills,maths,english,themes,exceptions,subjects,topic_exceptions,topic_exceptions_present,sow_week,sow_outcome,sow_reason,flexible_day,individual_activities'],
             'training.subjects' => ['nullable', 'array', 'list', 'max:300'],
             'training.subjects.*' => ['required', 'string', 'max:120'],
             'training.topic_exceptions_present' => ['nullable', 'boolean'],
@@ -333,6 +330,13 @@ class AttendanceController extends Controller
             'training.sow_week' => ['nullable', 'string', 'max:80'],
             'training.sow_outcome' => ['nullable', Rule::in(array_keys(\App\Support\SchemeOfWork120::OUTCOMES))],
             'training.sow_reason' => ['nullable', 'string', 'max:500'],
+            'training.flexible_day' => ['nullable', 'boolean'],
+            'training.individual_activities' => ['nullable', 'array'],
+            'training.individual_activities.*' => ['array:subject,block,ksbs,notes'],
+            'training.individual_activities.*.subject' => ['nullable', 'string', 'max:250'],
+            'training.individual_activities.*.block' => ['nullable', 'integer', 'between:1,12'],
+            'training.individual_activities.*.ksbs' => ['nullable', 'string', 'max:250'],
+            'training.individual_activities.*.notes' => ['nullable', 'string', 'max:1000'],
         ])['training'] ?? null;
         $selection = $r->validate([
             'development' => ['nullable', 'array'],
@@ -356,12 +360,17 @@ class AttendanceController extends Controller
             }
             $monthly[$id] = $r->validate($rules)['development'][$id];
         }
-        DB::transaction(function () use ($r, $session, $data, $monthly, $training): void {
+        $savedChanges = false;
+        DB::transaction(function () use ($r, $session, $data, $monthly, $training, $isDraft, &$savedChanges): void {
             $s = TrainingSession::whereKey($session->id)->lockForUpdate()->firstOrFail();
             $this->version($r, $s);
             if ($s->state === 'Cancelled' || ! $s->ended()) {
                 throw ValidationException::withMessages(['marks' => 'Save the actual register after this session has ended. Cancelled sessions cannot be marked.']);
             }
+            $breaks = $r->has('breaks')
+                ? Math::validateBreaks($s->start_time, $s->end_time, $data['breaks'] ?? [])
+                : ($s->breaks ?? []);
+            $breaksChanged = $r->has('breaks') && $breaks !== ($s->breaks ?? []);
             $ids = $s->members;
             sort($ids);
             $apprentices = Apprentice::whereIn('id', $ids)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
@@ -415,8 +424,8 @@ class AttendanceController extends Controller
             $details = $training === null ? $trainingRecord?->details : RegisterTraining::details($training, $ids, empty($training['subjects']) ? []
                 : \App\Support\RegisterTopicChoices::options($sowCatalogue['weeks']) + SessionPlanning::deliveryOptions($s, $apprentices, $trainingRecord?->details ?? []));
             $trainingChanged = $details !== null && ($trainingRecord
-                ? $trainingRecord->details !== $details : ((bool) $details['items'] || ! empty($details['scheme_of_work'])));
-            if ($trainingChanged && $s->regular_week === null) {
+                ? $trainingRecord->details !== $details : ((bool) $details['items'] || ! empty($details['scheme_of_work']) || ! empty($details['individual_activities'])));
+            if (! $isDraft && $trainingChanged && $s->regular_week === null) {
                 $r->validate(['weekly_confirmed' => ['accepted']]);
             }
             $before = $s->marks()->get()->toArray();
@@ -428,10 +437,10 @@ class AttendanceController extends Controller
                 'none' => 0,
                 default => null,
             };
-            if ($basis !== 'individual') {
+            $sessionParts = Math::parts($s->start_time, $s->end_time, $s->start_time, $s->end_time, $breaks);
+            $sessionMinutes = array_sum(array_map(fn ($part) => $part[1] - $part[0], $sessionParts));
+            if (! $isDraft && $basis !== 'individual') {
                 $r->validate(['weekly_confirmed' => ['accepted']]);
-                $sessionParts = Math::parts($s->start_time, $s->end_time, $s->start_time, $s->end_time, $s->breaks);
-                $sessionMinutes = array_sum(array_map(fn ($part) => $part[1] - $part[0], $sessionParts));
                 if ($basis === 'planned' && ($groupMinutes === null || $groupMinutes > $sessionMinutes || ($sow['outcome'] ?? null) !== 'full'
                     || in_array('functional_skills', array_column($details['items'] ?? [], 'area'), true))) {
                     throw ValidationException::withMessages(['otj_basis' => 'Use actual eligible group minutes if the full scheme of work session was not delivered within the available time, or English or maths was recorded separately.']);
@@ -449,25 +458,31 @@ class AttendanceController extends Controller
                 $v = $data['marks'][$id] ?? [];
                 $code = $v['code'] ?? null;
                 $attended = in_array($code, ['O', 'T'], true);
-                $confirmed = $basis === 'individual' ? (bool) ($v['otj_confirmed'] ?? false) : ($attended && $groupMinutes > 0);
+                $confirmed = ! $isDraft && ($basis === 'individual' ? (bool) ($v['otj_confirmed'] ?? false) : ($attended && $groupMinutes > 0));
                 $parts = [];
                 $minutes = null;
-                if ($basis === 'individual' && $confirmed && $details && array_diff(array_column($details['items'], 'area'), ['vocational'])
+                $otjDecision = null;
+                if (! $isDraft && $basis === 'individual' && $confirmed && $details && array_diff(array_column($details['items'], 'area'), ['vocational'])
                     && ! isset($v['minutes'])) {
                     throw ValidationException::withMessages(['marks.'.$id.'.minutes' => 'Enter eligible OTJ minutes separately for mixed training.']);
                 }
                 if ($attended) {
-                    if ($basis !== 'individual' && $code === 'O' && ! filled($v['arrival'] ?? null) && ! filled($v['departure'] ?? null)) {
+                    if (($basis !== 'individual' || $isDraft) && $code === 'O' && ! filled($v['arrival'] ?? null) && ! filled($v['departure'] ?? null)) {
                         $v['arrival'] = substr($s->start_time, 0, 5);
                         $v['departure'] = substr($s->end_time, 0, 5);
                     }
                     if (! filled($v['arrival'] ?? null) || ! filled($v['departure'] ?? null) || $v['departure'] <= $v['arrival']) {
                         throw ValidationException::withMessages(['marks' => 'Record actual arrival and departure for attended training.']);
-                    }$parts = Math::parts($v['arrival'], $v['departure'], $s->start_time, $s->end_time, $s->breaks);
+                    }
+                    $parts = Math::parts($v['arrival'], $v['departure'], $s->start_time, $s->end_time, $breaks);
                     if (! $parts) {
                         throw ValidationException::withMessages(['marks' => 'Attendance must overlap the session and leave eligible time after exclusions.']);
                     }
-                    if ($confirmed) {
+                    if ($isDraft) {
+                        $confirmed = false;
+                        $minutes = null;
+                        $otjDecision = null;
+                    } elseif ($confirmed) {
                         if (! filled($data['delivered_learning'] ?? null)) {
                             throw ValidationException::withMessages(['delivered_learning' => 'Record the eligible learning delivered before confirming OTJ.']);
                         }
@@ -482,9 +497,11 @@ class AttendanceController extends Controller
                         $minutes = filled($v['minutes'] ?? null) ? (int) $v['minutes'] : $proposal;
                         if ($minutes > $proposal) {
                             throw ValidationException::withMessages(['marks' => 'Confirmed minutes cannot exceed actual eligible attendance.']);
-                        }if ($minutes < $proposal && ! filled($v['adjustment'] ?? null)) {
+                        }
+                        if ($minutes < $proposal && ! filled($v['adjustment'] ?? null)) {
                             throw ValidationException::withMessages(['marks' => 'Explain the reduction from proposed eligible minutes.']);
                         }
+                        $otjDecision = $minutes === 0 ? 'explicit_none' : 'eligible';
                         if ($minutes > 0) {
                             $extras = ExtraTraining::where('apprentice_id', $id)->whereDate('training_date', $s->session_date)->whereNull('withdrawn_at')->whereNotNull('approval')->get();
                             foreach ($extras as $extra) {
@@ -499,17 +516,19 @@ class AttendanceController extends Controller
                                 throw ValidationException::withMessages(['marks' => 'This time overlaps another confirmed OTJ entry for the apprentice.']);
                             }
                         }
-                    } elseif ($groupMinutes === 0) {
+                    } elseif ($basis === 'none') {
                         $minutes = 0;
+                        $otjDecision = 'explicit_none';
                     }
                 } else {
                     if ($confirmed || (int) ($v['minutes'] ?? 0) > 0) {
                         throw ValidationException::withMessages(['marks' => 'This attendance code cannot generate OTJ hours.']);
-                    }$minutes = $code ? 0 : null;
+                    }
+                    $minutes = $code ? 0 : null;
                 }
-                $writes[$id] = ['code' => $code, 'arrival' => in_array($code, ['O', 'T'], true) ? $v['arrival'] : null, 'departure' => in_array($code, ['O', 'T'], true) ? $v['departure'] : null, 'parts' => $parts, 'otj_minutes' => $minutes, 'otj_confirmed' => $confirmed, 'recorded_by' => $r->user()->id, 'comment' => $v['comment'] ?? null, 'adjustment' => $v['adjustment'] ?? null];
+                $writes[$id] = ['code' => $code, 'arrival' => in_array($code, ['O', 'T'], true) ? $v['arrival'] : null, 'departure' => in_array($code, ['O', 'T'], true) ? $v['departure'] : null, 'parts' => $parts, 'otj_minutes' => $minutes, 'otj_confirmed' => $confirmed, 'otj_decision' => $otjDecision, 'recorded_by' => $r->user()->id, 'comment' => $v['comment'] ?? null, 'adjustment' => $v['adjustment'] ?? null];
             }
-            if ($s->regular_week !== null) {
+            if (! $isDraft && $s->regular_week !== null) {
                 foreach ($writes as $id => $mark) {
                     if (! $mark['code']) {
                         throw ValidationException::withMessages(['marks.'.$id.'.code' => 'Mark every apprentice before submitting the weekly register.']);
@@ -517,21 +536,26 @@ class AttendanceController extends Controller
                 }
                 $r->validate(['weekly_confirmed' => ['accepted']]);
             }
-            $unchanged = ! $trainingChanged && $before && RegisterPayload::same($before, $writes, $s->delivered_learning, $data['delivered_learning'] ?? null);
+            $unchanged = ! $isDraft && ! $breaksChanged && ! $trainingChanged && $before && RegisterPayload::same($before, $writes, $s->delivered_learning, $data['delivered_learning'] ?? null);
             if (! $unchanged) {
-                if ($before && ! filled($data['correction_reason'] ?? null)) {
+                if (! $isDraft && $before && ! filled($data['correction_reason'] ?? null)) {
                     throw ValidationException::withMessages(['correction_reason' => 'Explain the correction to this saved register.']);
                 }
                 foreach ($writes as $id => $values) {
                     AttendanceMark::updateOrCreate(['training_session_id' => $s->id, 'apprentice_id' => $id], $values);
                 }
+                if ($breaksChanged) {
+                    $s->breaks = $breaks;
+                }
                 $h = $s->history ?? [];
-                $h[] = ['event' => 'register_saved', 'by' => $r->user()->id, 'at' => now()->toIso8601String(), 'correction_reason' => $data['correction_reason'] ?? null, 'before_marks' => $before, 'before_delivered' => $s->delivered_learning, 'otj_basis' => $basis, 'group_otj_minutes' => $groupMinutes];
+                $eventName = $isDraft ? 'register_draft_saved' : 'register_saved';
+                $h[] = ['event' => $eventName, 'by' => $r->user()->id, 'at' => now()->toIso8601String(), 'correction_reason' => $data['correction_reason'] ?? null, 'before_marks' => $before, 'before_delivered' => $s->delivered_learning, 'otj_basis' => $basis, 'group_otj_minutes' => $groupMinutes];
                 $s->history = $h;
                 $s->delivered_learning = $data['delivered_learning'] ?? null;
                 $s->version++;
                 $s->save();
-                $this->audit($r, $s, 'register_saved');
+                $this->audit($r, $s, $eventName);
+                $savedChanges = true;
             }
             if ($details !== null) {
                 RegisterTraining::save($trainingRecord, $s, $details, $r->user()->id, $data['correction_reason'] ?? null);
@@ -561,6 +585,14 @@ class AttendanceController extends Controller
                 }
             }
         });
+
+        if ($savedChanges && ! $isDraft) {
+            \App\Support\AttendanceFollowup::syncAfterRegisterSave($session->fresh(), $r->user());
+        }
+
+        if ($isDraft) {
+            return back()->with('status', 'Register draft saved. No OTJ hours are confirmed until the register is submitted.');
+        }
 
         if ($r->input('after_save') === 'next') {
             $next = Workday83::nextRegister($r->user(), $session->id, $nextScope83);
@@ -609,6 +641,42 @@ class AttendanceController extends Controller
         return back()->with('status', $cancelled
             ? 'Session cancelled. Attendance and OTJ totals exclude this session.'
             : 'This session was already cancelled.');
+    }
+
+    public function assignCoverTutor(Request $r, TrainingSession $session): RedirectResponse
+    {
+        abort_unless(Access::manager($r->user()), 403);
+        $data = $r->validate([
+            'version' => ['required', 'integer'],
+            'cover_tutor_id' => ['nullable', 'integer', Rule::exists('users', 'id')->where(fn ($q) => $q->where('active', true)->where('role', 'tutor'))],
+            'cover_reason' => ['nullable', 'required_with:cover_tutor_id', 'string', 'max:500'],
+        ]);
+
+        DB::transaction(function () use ($r, $session, $data): void {
+            $s = TrainingSession::whereKey($session->id)->lockForUpdate()->firstOrFail();
+            $this->version($r, $s);
+            $coverId = filled($data['cover_tutor_id'] ?? null) ? (int) $data['cover_tutor_id'] : null;
+            $s->cover_tutor_id = $coverId;
+            $s->cover_authorized_by = $coverId ? $r->user()->id : null;
+            $s->cover_authorized_at = $coverId ? now() : null;
+            $s->cover_reason = $coverId ? trim((string) ($data['cover_reason'] ?? '')) : null;
+            $h = $s->history ?? [];
+            $h[] = [
+                'event' => $coverId ? 'cover_tutor_assigned' : 'cover_tutor_cleared',
+                'by' => $r->user()->id,
+                'at' => now()->toIso8601String(),
+                'cover_tutor_id' => $coverId,
+                'reason' => $s->cover_reason,
+            ];
+            $s->history = $h;
+            $s->version++;
+            $s->save();
+            $this->audit($r, $s, $coverId ? 'cover_tutor_assigned' : 'cover_tutor_cleared');
+        });
+
+        return back()->with('status', filled($data['cover_tutor_id'] ?? null)
+            ? 'Session-scoped cover tutor authorised for this register only.'
+            : 'Cover tutor authorisation cleared for this session.');
     }
 
     public function apprentice(Request $r, Apprentice $apprentice): View

@@ -24,12 +24,21 @@ class ReviewSnapshot
         if (filled($fields['reviewDate'] ?? null)) {
             $end = Carbon::parse($fields['reviewDate'])->addDays(70)->toDateString();
             $sessions = TrainingSession::with(['marks' => fn ($q) => $q->where('apprentice_id', $a->id)])->whereJsonContains('members', $a->id)->where('state', '!=', 'Cancelled')->orderBy('session_date')->get();
+            $records = $sessions->isEmpty()
+                ? collect()
+                : \App\Models\RegisterTrainingRecord::whereIn('training_session_id', $sessions->modelKeys())->get()->keyBy('training_session_id');
             foreach ($sessions as $s) {
                 $date = $s->session_date->toDateString();
-                $row = ['date' => $date, 'name' => $s->name, 'subjects' => $s->delivered_learning];
                 if (filled($fields['trainingFrom'] ?? null) && $date >= $fields['trainingFrom'] && $date <= $fields['reviewDate'] && $s->ended() && in_array($s->marks->first()?->code, ['O', 'T'], true)) {
-                    $delivered[] = $row;
-                }if ($date > $fields['reviewDate'] && $date <= $end) {
+                    $summary = RegisterTraining::sessionSummary($s, $records->get($s->id), $a->id);
+                    $delivered[] = [
+                        'date' => $date,
+                        'name' => $summary['session_context'] ?? '',
+                        'subjects' => $summary['subjects_label'] ?? $s->delivered_learning,
+                        'delivery_status' => $summary['delivery_status'],
+                    ];
+                }
+                if ($date > $fields['reviewDate'] && $date <= $end) {
                     $planned[] = ['date' => $date, 'name' => $s->name, 'subjects' => $s->planned_learning];
                 }
             }

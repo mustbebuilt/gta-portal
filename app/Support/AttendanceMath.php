@@ -55,6 +55,90 @@ return $parts;
 return false;
     }
 
+    /**
+     * Validate break intervals against session bounds (start < end, no midnight wrap, no overlapping breaks).
+     *
+     * @return array<int, array{start: string, end: string}>
+     */
+    public static function validateBreaks(string $sessionStart, string $sessionEnd, array $breaks): array
+    {
+        $start = substr($sessionStart, 0, 5);
+        $end = substr($sessionEnd, 0, 5);
+        if ($end <= $start) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['end_time' => 'Session end time must be after start time on the same day.']);
+        }
+
+        $clean = array_values(array_filter(
+            $breaks,
+            fn ($b) => is_array($b) && (filled($b['start'] ?? null) || filled($b['end'] ?? null))
+        ));
+
+        $intervals = [];
+        foreach ($clean as $b) {
+            $bStart = substr((string) ($b['start'] ?? ''), 0, 5);
+            $bEnd = substr((string) ($b['end'] ?? ''), 0, 5);
+            if ($bStart === '' || $bEnd === '' || $bStart < $start || $bEnd > $end || $bEnd <= $bStart) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['breaks' => 'Excluded break periods must be within the session and end after they start.']);
+            }
+            $newInterval = [[self::time($bStart), self::time($bEnd)]];
+            if (self::overlap($intervals, $newInterval)) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['breaks' => 'Excluded break periods must not overlap each other.']);
+            }
+            $intervals[] = $newInterval[0];
+        }
+
+        return array_map(fn ($b) => ['start' => substr((string) $b['start'], 0, 5), 'end' => substr((string) $b['end'], 0, 5)], $clean);
+    }
+
+    public static function attendanceBand(?float $percent): string
+    {
+        if ($percent === null) {
+            return 'unknown';
+        }
+        if ($percent >= 90.0) {
+            return 'normal';
+        }
+
+        return $percent >= 80.0 ? 'amber' : 'red';
+    }
+
+    public static function consecutiveMissedDays(array $rows): array
+    {
+        $training = array_values(array_filter($rows, static function (array $row): bool {
+            if (! empty($row['cancelled'])) {
+                return false;
+            }
+            $code = $row['code'] ?? null;
+
+            return in_array($code, ['O', 'T', 'A', 'W', 'S', 'H'], true);
+        }));
+
+        usort($training, fn ($a, $b) => [$a['date'], $a['id']] <=> [$b['date'], $b['id']]);
+        if (count($training) < 2) {
+            return [];
+        }
+        $lastTwo = array_slice($training, -2);
+        foreach ($lastTwo as $row) {
+            if (! in_array($row['code'] ?? null, ['A', 'W', 'S'], true)) {
+                return [];
+            }
+        }
+
+        return array_map(fn ($row) => ['id' => $row['id'], 'date' => $row['date'], 'code' => $row['code']], $lastTwo);
+    }
+
+    public static function repeatedKeptAtWork(array $rows): int
+    {
+        $count = 0;
+        foreach ($rows as $row) {
+            if (empty($row['cancelled']) && ($row['code'] ?? null) === 'W') {
+                $count++;
+            }
+        }
+
+        return $count;
+    }
+
     public static function recentWarningSessions(array $rows, string $from, string $before): array
     {
         $sessions = array_filter($rows, fn ($row) => !$row['cancelled'] && $row['code'] !== 'C'

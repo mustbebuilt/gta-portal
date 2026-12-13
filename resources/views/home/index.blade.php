@@ -84,13 +84,23 @@
                     <p class="muted">{{ $home['chart']['scope'] }}</p>
                     <div class="home120-chart-bars" aria-label="{{ $home['chart']['title'] }}">
                         @foreach($home['chart']['bars'] as $bar)
-                            <a class="home120-chart-bar" href="{{ $bar['href'] }}" aria-label="{{ $bar['label'] }}, {{ $bar['count'] }} {{ $home['chart']['unit'] }}. View matching records">
-                                <span>{{ $bar['label'] }}</span>
-                                <strong class="home120-chart-value">{{ $bar['count'] }}</strong>
-                                <span class="home120-chart-track" aria-hidden="true">
-                                    <span class="home120-chart-fill home120-chart-fill--{{ $bar['tone'] }}" style="width: {{ round(100 * $bar['count'] / $chartMax, 1) }}%"></span>
-                                </span>
-                            </a>
+                            @if(!empty($bar['href']))
+                                <a class="home120-chart-bar" href="{{ $bar['href'] }}" aria-label="{{ $bar['label'] }}, {{ $bar['count'] }} {{ $home['chart']['unit'] }}. View matching records">
+                                    <span>{{ $bar['label'] }}</span>
+                                    <strong class="home120-chart-value">{{ $bar['count'] }}</strong>
+                                    <span class="home120-chart-track" aria-hidden="true">
+                                        <span class="home120-chart-fill home120-chart-fill--{{ $bar['tone'] }}" style="width: {{ round(100 * $bar['count'] / $chartMax, 1) }}%"></span>
+                                    </span>
+                                </a>
+                            @else
+                                <div class="home120-chart-bar home120-chart-bar--static" aria-label="{{ $bar['label'] }}, {{ $bar['count'] }} {{ $home['chart']['unit'] }}">
+                                    <span>{{ $bar['label'] }}</span>
+                                    <strong class="home120-chart-value">{{ $bar['count'] }}</strong>
+                                    <span class="home120-chart-track" aria-hidden="true">
+                                        <span class="home120-chart-fill home120-chart-fill--{{ $bar['tone'] }}" style="width: {{ round(100 * $bar['count'] / $chartMax, 1) }}%"></span>
+                                    </span>
+                                </div>
+                            @endif
                         @endforeach
                     </div>
                 </article>
