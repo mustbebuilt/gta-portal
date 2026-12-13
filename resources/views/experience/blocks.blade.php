@@ -30,7 +30,7 @@
                     @php($bTitle = \App\Support\BlockTitleResolver::format($apprentice, (int) $block['block']))
                     <li>
                         <strong>{{ $bTitle }}</strong>
-                        <p>@include('shared.status-pill', ['state' => 'locked', 'label' => 'Locked · Future block'])</p>
+                        <p>@include('shared.status-pill', ['state' => 'locked', 'label' => 'Locked · '.($block['status'] ?? 'Future block')])</p>
                     </li>
                 @endforeach
             </ol>

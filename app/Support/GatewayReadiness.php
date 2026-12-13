@@ -7,12 +7,16 @@ use App\Models\AttendanceMark;
 use App\Models\EmployerApprenticeGrant;
 use App\Models\EmployerPortalAction;
 use App\Models\ExtraTraining;
+use App\Models\FormalKsbAssessment;
 use App\Models\GatewayReadinessCheck;
 use App\Models\GatewayReadinessPlan;
 use App\Models\HistoricalOtjRecord;
 use App\Models\LearningTask;
 use App\Models\ProgrammeOutcome;
 use App\Models\Qualification;
+use App\Models\SignedReviewRecord;
+use App\Models\SmartAction;
+use App\Models\TaskEvidence;
 use App\Models\TrainingSession;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
@@ -21,6 +25,81 @@ use Illuminate\Validation\ValidationException;
 class GatewayReadiness
 {
     public const CATEGORIES = ['tasks' => 'Training tasks', 'qualifications' => 'Qualifications', 'evidence' => 'Evidence requirements', 'approvals' => 'Approvals / agreement', 'ksbs' => 'KSB coverage', 'otj' => 'OTJ requirements'];
+
+    public const ALLOWED_KINDS = [
+        'manual',
+        'taskset',
+        'qualification',
+        'otj',
+        'ksbs',
+        'qualifications_all',
+        'skills',
+        'workplace_evidence',
+        'mandatory_actions',
+        'readiness_approvals',
+    ];
+
+    public static function kindMatchesCategory(string $kind, string $category): bool
+    {
+        return match ($kind) {
+            'manual' => array_key_exists($category, self::CATEGORIES),
+            'taskset' => $category === 'tasks',
+            'qualification', 'qualifications_all', 'skills' => $category === 'qualifications',
+            'otj' => $category === 'otj',
+            'ksbs' => $category === 'ksbs',
+            'workplace_evidence', 'mandatory_actions' => $category === 'evidence',
+            'readiness_approvals' => $category === 'approvals',
+            default => false,
+        };
+    }
+
+    public static function derivedTemplate(Apprentice $a): array
+    {
+        $prog = $a->programmeRecord()->first();
+        $codeVersion = $prog ? ($prog->standard_code.':'.$prog->version) : 'UNKNOWN';
+        [$standardTitle, $qualLabel, $evidenceLabel] = match ($codeVersion) {
+            'ST0499:1.3' => [
+                'Autocare Technician (ST0499 v1.3)',
+                'Mandatory vocational qualifications achieved (Level 3 F-Gas and Level 2 Safe Isolation)',
+                'Mandatory workplace evidence and portfolio intact in private storage',
+            ],
+            'ST0068:1.5' => [
+                'Heavy Vehicle Service and Maintenance Technician (ST0068 v1.5)',
+                'Applicable vocational qualifications and standard requirements verified',
+                'Mandatory workplace evidence and formal readiness meeting record intact',
+            ],
+            'ST0403:1.3' => [
+                'Motor Vehicle Service and Maintenance / Accident Repair Panel (ST0403 v1.3)',
+                'Applicable vocational qualifications and standard requirements verified',
+                'Mandatory body repair workplace evidence and portfolio intact in private storage',
+            ],
+            'ST0448:1.2' => [
+                'Vehicle Damage Paint Technician (ST0448 v1.2)',
+                'Applicable vocational qualifications and standard requirements verified',
+                'Mandatory refinishing workplace evidence and portfolio intact in private storage',
+            ],
+            default => [
+                ($prog?->name ?? 'Assigned standard').' ('.str_replace(':', ' v', $codeVersion).')',
+                'Mandatory programme qualifications verified',
+                'Mandatory workplace evidence intact in private storage',
+            ],
+        };
+
+        return [
+            'cohort' => $standardTitle.' cohort',
+            'source_reference' => 'Derived from programme version '.$standardTitle.' assessment plan and GTA Gateway requirements.',
+            'criteria' => [
+                ['category' => 'otj', 'kind' => 'otj', 'label' => 'Confirmed off-the-job training hours meet planned target'],
+                ['category' => 'tasks', 'kind' => 'taskset', 'label' => 'All 50 mapped programme training tasks approved'],
+                ['category' => 'ksbs', 'kind' => 'ksbs', 'label' => 'Formal KSB assessments passed for '.$standardTitle],
+                ['category' => 'qualifications', 'kind' => 'qualifications_all', 'label' => $qualLabel],
+                ['category' => 'qualifications', 'kind' => 'skills', 'label' => 'Functional Skills English and Maths achieved or verified exemption confirmed'],
+                ['category' => 'evidence', 'kind' => 'workplace_evidence', 'label' => $evidenceLabel],
+                ['category' => 'evidence', 'kind' => 'mandatory_actions', 'label' => 'All mandatory SMART actions completed'],
+                ['category' => 'approvals', 'kind' => 'readiness_approvals', 'label' => 'Employer and apprentice Gateway readiness confirmed'],
+            ],
+        ];
+    }
 
     public static function staff(User $u, Apprentice $a): bool
     {
@@ -76,7 +155,7 @@ class GatewayReadiness
                     continue;
                 }$kind = $item['kind'];
                 $category = $item['category'];
-                if (! array_key_exists($category, self::CATEGORIES) || ! in_array($kind, ['manual', 'taskset', 'qualification'], true) || ($kind === 'taskset' && $category !== 'tasks') || ($kind === 'qualification' && $category !== 'qualifications')) {
+                if (! array_key_exists($category, self::CATEGORIES) || ! in_array($kind, self::ALLOWED_KINDS, true) || ! self::kindMatchesCategory($kind, $category)) {
                     self::fail('Match each criterion category to its source type.');
                 }
                 $id = $kind === 'qualification' ? (int) ($item['qualification_id'] ?? 0) : null;
@@ -154,9 +233,11 @@ class GatewayReadiness
     public static function binding(Apprentice $a, GatewayReadinessPlan $p): string
     {
         $records = [];
-        foreach ([LearningTask::class, Qualification::class, ExtraTraining::class, HistoricalOtjRecord::class, AttendanceMark::class, EmployerApprenticeGrant::class, EmployerPortalAction::class] as $class) {
+        foreach ([LearningTask::class, Qualification::class, ExtraTraining::class, HistoricalOtjRecord::class, AttendanceMark::class, EmployerApprenticeGrant::class, EmployerPortalAction::class, FormalKsbAssessment::class, SmartAction::class, SignedReviewRecord::class] as $class) {
             $records[$class] = $class::where('apprentice_id', $a->id)->orderBy('id')->when(DB::transactionLevel() > 0, fn ($q) => $q->lockForUpdate())->get()->map(fn ($x) => ['id' => $x->id, 'hash' => ReviewedImports::hash($x->getAttributes())])->all();
         }
+        $taskIds = LearningTask::where('apprentice_id', $a->id)->pluck('id');
+        $records['task_evidence'] = $taskIds->isEmpty() ? [] : TaskEvidence::whereIn('learning_task_id', $taskIds)->orderBy('id')->get()->map(fn ($ev) => ['id' => $ev->id, 'sha256' => $ev->sha256, 'exists' => PrivateEvidence::exists($ev->toArray())])->all();
         $records['sessions'] = TrainingSession::where(fn ($q) => $q->whereJsonContains('members', $a->id)->orWhereJsonContains('members', (string) $a->id))->orderBy('id')->when(DB::transactionLevel() > 0, fn ($q) => $q->lockForUpdate())->get()->map(fn ($x) => ['id' => $x->id, 'hash' => ReviewedImports::hash($x->getAttributes())])->all();
         $records['valid_grants'] = EmployerApprenticeGrant::where('apprentice_id', $a->id)->orderBy('id')->get()->map(fn ($g) => ['id' => $g->id, 'valid' => EmployerActions::valid($g, $a)])->all();
 
@@ -204,6 +285,109 @@ class GatewayReadiness
                 $subject = in_array($q?->subject, ['maths', 'english'], true) ? $q->subject : null;
                 $state = $q && $q->achieved() && $q->achievement_date && ! $q->achievement_date->gt(today()) ? 'Met' : ($q ? 'Missing' : 'Unknown');
                 $detail = $q ? $q->title.' — '.$q->status.'; evidence/required exemption criteria are separate checks.' : 'Qualification source missing.';
+            } elseif ($item['kind'] === 'otj') {
+                $otj = OtjPosition::headline(OtjPosition::forApprentice($a));
+                $recorded = (float) ($otj['recorded_hours'] ?? 0);
+                $target = (float) ($otj['target_hours'] ?? 0);
+                if ($target <= 0) {
+                    $state = 'Unknown';
+                    $detail = 'Planned off-the-job target hours are not recorded on an approved delivery plan.';
+                } elseif (! $otj['needs_check'] && $recorded + 0.001 >= $target) {
+                    $state = 'Met';
+                    $detail = sprintf('Confirmed %.1fh of %.1fh planned off-the-job hours recorded.', $recorded, $target);
+                } else {
+                    $state = 'Missing';
+                    $detail = sprintf('Confirmed %.1fh of %.1fh planned off-the-job hours (%s).', $recorded, $target, $otj['needs_check'] ? 'register source check needed' : 'hours shortfall');
+                }
+            } elseif ($item['kind'] === 'ksbs') {
+                $prog = $a->programmeRecord()->first();
+                $progKey = $prog ? ($prog->standard_code.':'.$prog->version) : null;
+                $ksbRows = FormalKsbAssessment::where('apprentice_id', $a->id)
+                    ->when($progKey, fn ($q) => $q->where('curriculum_key', $progKey))
+                    ->orderBy('assessed_on')
+                    ->orderBy('id')
+                    ->get();
+                $latestByCode = $ksbRows->groupBy('code')->map(fn ($g) => $g->last());
+                if ($latestByCode->isEmpty()) {
+                    $state = 'Missing';
+                    $detail = 'No formal KSB assessments recorded for the active programme version.';
+                } else {
+                    $unpassed = $latestByCode->filter(fn ($row) => $row->outcome !== 'Pass')->keys()->all();
+                    $state = $unpassed === [] ? 'Met' : 'Missing';
+                    $detail = $unpassed === []
+                        ? $latestByCode->count().' formal KSB assessment(s) recorded as Pass.'
+                        : 'Formal KSB assessment(s) not yet passed: '.implode(', ', $unpassed).'.';
+                }
+            } elseif ($item['kind'] === 'qualifications_all') {
+                $prog = $a->programmeRecord()->first();
+                $requiresMandatoryVoc = ($prog ? ($prog->standard_code.':'.$prog->version) : '') === 'ST0499:1.3';
+                $vocQuals = Qualification::where('apprentice_id', $a->id)->whereNotIn('subject', ['maths', 'english'])->get();
+                if ($vocQuals->isEmpty() && $requiresMandatoryVoc) {
+                    $state = 'Missing';
+                    $detail = 'Mandatory ST0499 v1.3 vocational qualification records (F-Gas / Safe Isolation) are missing.';
+                } elseif ($vocQuals->isEmpty()) {
+                    $state = 'Met';
+                    $detail = 'No separate mandatory vocational certificate pending for this standard version.';
+                } else {
+                    $unachieved = $vocQuals->filter(fn (Qualification $q) => ! ($q->achieved() && $q->achievement_date && ! $q->achievement_date->gt(today())));
+                    $state = $unachieved->isEmpty() ? 'Met' : 'Missing';
+                    $detail = $unachieved->isEmpty()
+                        ? $vocQuals->count().' vocational qualification(s) achieved.'
+                        : 'Outstanding qualification(s): '.$unachieved->pluck('title')->implode(', ').'.';
+                }
+            } elseif ($item['kind'] === 'skills') {
+                $fsQuals = Qualification::where('apprentice_id', $a->id)->whereIn('subject', ['maths', 'english'])->get();
+                $missingSubjects = [];
+                foreach (['english' => 'English', 'maths' => 'Maths'] as $subjKey => $subjLabel) {
+                    $metSubj = $fsQuals->where('subject', $subjKey)->contains(fn (Qualification $q) => (in_array($q->status, ['Achieved', 'Already held'], true) && $q->achievement_date && ! $q->achievement_date->gt(today())) || $q->status === 'Exemption confirmed');
+                    if (! $metSubj) {
+                        $missingSubjects[] = $subjLabel;
+                    }
+                }
+                if ($missingSubjects !== []) {
+                    $subject = strtolower($missingSubjects[0]);
+                    $state = 'Missing';
+                    $detail = 'Missing Functional Skills achievement or confirmed exemption for: '.implode(' and ', $missingSubjects).'.';
+                } else {
+                    $state = 'Met';
+                    $detail = 'Functional Skills English and Maths achieved or verified exemption confirmed.';
+                }
+            } elseif ($item['kind'] === 'workplace_evidence') {
+                $taskIds = LearningTask::where('apprentice_id', $a->id)->pluck('id');
+                $evRows = $taskIds->isEmpty() ? collect() : TaskEvidence::whereIn('learning_task_id', $taskIds)->get();
+                if ($evRows->isEmpty()) {
+                    $state = 'Missing';
+                    $detail = 'Mandatory workplace evidence / portfolio files are missing.';
+                } else {
+                    $missingFiles = $evRows->filter(fn (TaskEvidence $ev) => ! PrivateEvidence::exists($ev->toArray()));
+                    $state = $missingFiles->isEmpty() ? 'Met' : 'Missing';
+                    $detail = $missingFiles->isEmpty()
+                        ? $evRows->count().' workplace evidence file(s) verified in private storage.'
+                        : $missingFiles->count().' workplace evidence file(s) missing from private storage.';
+                }
+            } elseif ($item['kind'] === 'mandatory_actions') {
+                $openActions = SmartAction::where('apprentice_id', $a->id)->where('status', '!=', 'Completed')->get();
+                $state = $openActions->isEmpty() ? 'Met' : 'Missing';
+                $detail = $openActions->isEmpty()
+                    ? 'All recorded SMART actions are completed.'
+                    : $openActions->count().' open SMART action(s) remain incomplete: '.$openActions->pluck('title')->take(3)->implode('; ').'.';
+            } elseif ($item['kind'] === 'readiness_approvals') {
+                $employerConfirmed = EmployerPortalAction::where('apprentice_id', $a->id)->where('response', 'Confirmed')->exists();
+                $signedReview = SignedReviewRecord::where('apprentice_id', $a->id)->whereNull('withdrawn_at')->exists();
+                if ($employerConfirmed && $signedReview) {
+                    $state = 'Met';
+                    $detail = 'Employer readiness action confirmed and signed participant progress review recorded.';
+                } else {
+                    $missingParts = [];
+                    if (! $employerConfirmed) {
+                        $missingParts[] = 'employer readiness confirmation';
+                    }
+                    if (! $signedReview) {
+                        $missingParts[] = 'completed apprentice/employer signed review';
+                    }
+                    $state = 'Missing';
+                    $detail = 'Awaiting '.implode(' and ', $missingParts).'.';
+                }
             } elseif ($check) {
                 if (hash_equals($binding, $check->binding_hash) && in_array($check->state, ['Met', 'Missing', 'Unknown'], true) && ! $check->checked_on->gt(today()) && filled($check->evidence_reference)) {
                     $state = $check->state;
@@ -214,8 +398,13 @@ class GatewayReadiness
                     $detail = 'Source records changed. This manual check needs repeating.';
                 }
             }
-            $url = match ($item['category']) {
-                'qualifications' => route('em.index', $a),'otj' => route('otj.show', $a),'approvals' => route('gateway.show', $a).'#gateway-checks',default => route('learning.index', $a)
+            $url = match (true) {
+                ($item['kind'] ?? '') === 'mandatory_actions' => route('actions.index', $a),
+                ($item['kind'] ?? '') === 'readiness_approvals' => route('employer-actions.staff', $a),
+                $item['category'] === 'qualifications' => route('em.index', $a),
+                $item['category'] === 'otj' => route('otj.show', $a),
+                $item['category'] === 'approvals' => route('gateway.show', $a).'#gateway-checks',
+                default => route('learning.index', $a),
             };
             $rows[] = ['criterion' => $item, 'state' => $state, 'detail' => $detail, 'evidence_reference' => $ref, 'note' => $note, 'check' => $check, 'url' => $url, 'qualification_subject' => $subject];
         }

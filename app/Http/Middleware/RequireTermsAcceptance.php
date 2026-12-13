@@ -33,6 +33,9 @@ class RequireTermsAcceptance
             if ($request->expectsJson() || $request->is('api/*')) {
                 abort(403, 'Accept the current GTA Portal Terms of Use before accessing portal data.');
             }
+            if ($request->isMethod('GET') && ! $request->session()->has('url.intended')) {
+                $request->session()->put('url.intended', $request->fullUrl());
+            }
 
             return to_route('terms.gate');
         }

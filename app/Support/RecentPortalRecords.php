@@ -52,9 +52,17 @@ class RecentPortalRecords
             return collect();
         }
 
+        $closedIds = \App\Models\ProgrammeOutcome::whereIn('apprentice_id', $rawIds)
+            ->get(['apprentice_id', 'context'])
+            ->filter(fn ($o): bool => in_array($o->context['status'] ?? null, ['Completed', 'Withdrawn', 'Transferred'], true))
+            ->pluck('apprentice_id')
+            ->map(fn ($id): int => (int) $id)
+            ->all();
+
         $visible = Apprentice::visibleTo($user)
             ->whereIn('id', $rawIds)
             ->get(['id', 'reference', 'first_name', 'last_name', 'tutor_id', 'employer_id', 'tutor_group_id', 'user_id'])
+            ->reject(fn (Apprentice $apprentice): bool => in_array((int) $apprentice->id, $closedIds, true))
             ->filter(fn (Apprentice $apprentice): bool => Gate::forUser($user)->allows('view', $apprentice))
             ->keyBy('id');
 

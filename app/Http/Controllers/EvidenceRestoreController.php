@@ -18,4 +18,20 @@ class EvidenceRestoreController extends Controller
         Gate::authorize('manage-directories');
         return view('evidence-restore.show',['summary'=>EvidenceRestore::summary($run),'events'=>DB::table('evidence_restore_events')->where('run_id',$run->id)->orderBy('id')->get(['event','created_at'])]);
     }
+
+    public function verifyIsolated(Request $request, EvidenceRestoreRun $run)
+    {
+        Gate::authorize('manage-directories');
+        $connName = config('evidence_restore.isolated_db_connection');
+        $isolatedConn = (is_string($connName) && $connName !== '' && config('database.connections.'.$connName))
+            ? DB::connection($connName)
+            : null;
+        $verification = \App\Support\InspectionEvidenceAudit::verifyIsolatedRestore($run, $isolatedConn);
+
+        return view('evidence-restore.show', [
+            'summary' => EvidenceRestore::summary($run),
+            'events' => DB::table('evidence_restore_events')->where('run_id', $run->id)->orderBy('id')->get(['event', 'created_at']),
+            'isolatedVerification' => $verification,
+        ]);
+    }
 }

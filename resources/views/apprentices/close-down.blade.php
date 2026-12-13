@@ -146,11 +146,15 @@
 <details class="panel">
     <summary>History · EPA attempts ({{ count($attempts) }})</summary>
     <div class="table-scroll"><table>
-        <thead><tr><th scope="col">Attempt</th><th scope="col">Assessment date</th><th scope="col">Result</th><th scope="col">Result received date</th></tr></thead>
+        <thead><tr><th scope="col">Attempt</th><th scope="col">Centre</th><th scope="col">Assessment organisation</th><th scope="col">Booking reference</th><th scope="col">Assessment date</th><th scope="col">Result</th><th scope="col">Result received date</th></tr></thead>
         <tbody>
         @foreach($attempts as $attempt)
         <tr>
-            <td>{{ $attempt['number'] }}</td><td>{{ $attempt['assessment_date'] }}</td>
+            <td>{{ $attempt['number'] }}</td>
+            <td>{{ $attempt['booking']['centre'] ?? '—' }}</td>
+            <td>{{ $attempt['booking']['organisation'] ?? '—' }}</td>
+            <td>{{ $attempt['booking']['reference'] ?? '—' }}</td>
+            <td>{{ $attempt['assessment_date'] }}</td>
             <td>{{ $attempt['result'] }}</td><td>{{ $attempt['received_date'] ?? 'Awaiting result' }}</td>
         </tr>
         @endforeach

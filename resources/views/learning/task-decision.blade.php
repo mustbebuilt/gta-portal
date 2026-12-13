@@ -8,7 +8,7 @@
     @unless($isKnowledge)
         <p>Approve the whole task, or return it with the specific changes the apprentice needs to make.</p>
     @endunless
-    <form method="post" data-marking-decision action="{{ route('tasks.decide', ['task'=>$task, ...\App\Support\Workday83::returnParameters(request())]) }}">
+    <form method="post" enctype="multipart/form-data" data-marking-decision data-in-memory-save action="{{ route('tasks.decide', ['task'=>$task, ...\App\Support\Workday83::returnParameters(request())]) }}">
         @csrf
         <input type="hidden" name="version" value="{{ $task->version }}">
         @foreach($queue ?? [] as $key => $value)
@@ -42,7 +42,18 @@
                     @include('shared.staff-template-picker', ['pickerLabel'=>'Feedback template','family'=>'marking_feedback','fieldNames'=>['feedback'],'focusToken'=>\App\Support\MarkingFeedback::DETAIL])
                 </details>
             </div>
+            <div class="full">
+                <details class="panel">
+                    <summary>Attach permitted tutor observation evidence (optional — camera optional)</summary>
+                    <label for="tutor-evidence-file">Choose photo or document (optional, PDF, JPEG, PNG or DOCX up to 15 MB — camera optional)</label>
+                    <input id="tutor-evidence-file" name="tutor_evidence" type="file" accept=".pdf,.jpg,.jpeg,.png,.docx">
+                    <label for="tutor-evidence-note">Observation evidence note (optional)</label>
+                    <textarea id="tutor-evidence-note" name="tutor_evidence_note" rows="2" maxlength="5000">{{ old('tutor_evidence_note', $draft['tutor_evidence_note'] ?? '') }}</textarea>
+                    <p class="muted">Avoid faces, registration numbers and confidential customer information. Stored in private portal evidence only.</p>
+                </details>
+            </div>
         </div>
+        <p class="muted" data-save-state="ready" role="status" aria-live="polite">Ready — entries stay on screen until save is confirmed (no offline personal data store).</p>
         <label class="check"><input name="confirmed" value="1" type="checkbox" @checked(old('confirmed')) required> I confirm this decision as {{ auth()->user()->name }}.</label>
         <div class="form-actions">
             <button name="after_save" value="draft" formnovalidate>Save draft</button>

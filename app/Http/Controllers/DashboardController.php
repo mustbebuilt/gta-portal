@@ -99,7 +99,27 @@ class DashboardController extends Controller
     {
         abort_unless(Access::manager($r->user()), 403);
 
-        return view('dashboard.inspection', ['apprentices' => Apprentice::count(), 'concerns' => SupportConcern::where('status', '!=', 'Closed')->count(), 'plans' => SupportPlan::where('status', 'Active')->count(), 'tasks' => LearningTask::count(), 'topics' => TrainingTopic::count(), 'qualifications' => Qualification::count(), 'outcomeRecords' => ProgrammeOutcome::count(), 'achieved' => Qualification::whereIn('status', ['Achieved', 'Already held'])->count(), 'cases' => CaseStudy::where('status', 'Approved')->get()->filter(fn ($c) => $c->currentApprovedCopy())]);
+        return view('dashboard.inspection', [
+            'apprentices' => Apprentice::count(),
+            'concerns' => SupportConcern::where('status', '!=', 'Closed')->count(),
+            'plans' => SupportPlan::where('status', 'Active')->count(),
+            'tasks' => LearningTask::count(),
+            'topics' => TrainingTopic::count(),
+            'qualifications' => Qualification::count(),
+            'outcomeRecords' => ProgrammeOutcome::count(),
+            'achieved' => Qualification::whereIn('status', ['Achieved', 'Already held'])->count(),
+            'cases' => CaseStudy::where('status', 'Approved')->get()->filter(fn ($c) => $c->currentApprovedCopy()),
+            'missingSources' => \App\Support\InspectionEvidenceAudit::missingSources(),
+        ]);
+    }
+
+    public function inspectionFieldAudit(Request $r): View
+    {
+        abort_unless(Access::manager($r->user()), 403);
+
+        return view('dashboard.inspection-field-audit', [
+            'audit' => \App\Support\InspectionEvidenceAudit::fieldTrace(),
+        ]);
     }
 
     public function journey(Request $r, Apprentice $apprentice): Response
@@ -109,7 +129,11 @@ class DashboardController extends Controller
             \App\Support\RecentPortalRecords::recordApprentice($r, $apprentice);
         }
 
-        return response()->view('dashboard.journey', ['apprentice' => $apprentice]+\App\Support\JourneyOverview::for($r->user(),$apprentice))->header('Cache-Control','no-store, private')->header('Referrer-Policy','no-referrer');
+        $html = \App\Support\ReportRead85::run(collect([$apprentice]), function () use ($r, $apprentice): string {
+            return view('dashboard.journey', ['apprentice' => $apprentice] + \App\Support\JourneyOverview::for($r->user(), $apprentice))->render();
+        });
+
+        return response($html)->header('Cache-Control', 'no-store, private')->header('Referrer-Policy', 'no-referrer');
     }
 
     private function data(Request $r, bool $includeAttendance = true, bool $allTasks = true): array

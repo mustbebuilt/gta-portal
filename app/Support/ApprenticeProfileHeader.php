@@ -44,42 +44,49 @@ final class ApprenticeProfileHeader
 
         $apprentice->loadMissing(['tutor:id,name', 'employerRecord:id,name,reference,active', 'programmeRecord:id,name,standard_code,version,active', 'groupRecord:id,name', 'mentor:id,name']);
 
-        $brag = $hasTraining ? BragAssessmentService::forApprentice($apprentice) : null;
+        $computeMetrics = function () use ($apprentice, $hasTraining): array {
+            $brag = $hasTraining ? BragAssessmentService::forApprentice($apprentice) : null;
+            $attendancePct = null;
+            $otjHeadline = null;
+            $currentBlockLabel = null;
+            $openActionsCount = null;
 
-        $attendancePct = null;
-        $otjHeadline = null;
-        $currentBlockLabel = null;
-        $openActionsCount = null;
+            if ($hasTraining) {
+                $todayStr = today(config('app.timezone'))->toDateString();
+                $ledger = AttendanceLedger::forIds([$apprentice->id], false);
+                $attRows = array_values(array_filter(
+                    $ledger[$apprentice->id]['rows'] ?? [],
+                    fn (array $r): bool => ($r['date'] ?? '') <= $todayStr
+                ));
+                $attendancePct = AttendanceMath::report($attRows)['percent'];
+                $otjHeadline = OtjPosition::headline(OtjPosition::forApprentice($apprentice));
 
-        if ($hasTraining) {
-            $todayStr = today(config('app.timezone'))->toDateString();
-            $ledger = AttendanceLedger::forIds([$apprentice->id], false);
-            $attRows = array_values(array_filter(
-                $ledger[$apprentice->id]['rows'] ?? [],
-                fn (array $r): bool => ($r['date'] ?? '') <= $todayStr
-            ));
-            $attendancePct = AttendanceMath::report($attRows)['percent'];
-            $otjHeadline = OtjPosition::headline(OtjPosition::forApprentice($apprentice));
+                $blocks = ApprenticeExperience::blocks($apprentice);
+                $currentBlock = collect($blocks)
+                    ->first(fn (array $b): bool => (int) ($b['block'] ?? 0) <= 10 && ! ($b['complete'] ?? false) && (($b['allocated'] ?? 0) > 0))
+                    ?? collect($blocks)
+                        ->first(fn (array $b): bool => (int) ($b['block'] ?? 0) <= 10 && ! ($b['complete'] ?? false) && ($b['released'] ?? false));
+                if ($currentBlock) {
+                    $currentBlockLabel = BlockTitleResolver::format($apprentice, (int) $currentBlock['block']);
+                } elseif ($blocks !== []) {
+                    $allComplete = collect($blocks)->every(fn (array $b): bool => (bool) ($b['complete'] ?? false));
+                    $currentBlockLabel = $allComplete
+                        ? 'Gateway preparation'
+                        : BlockTitleResolver::format($apprentice, (int) ($blocks[0]['block'] ?? 1));
+                }
 
-            $blocks = ApprenticeExperience::blocks($apprentice);
-            $currentBlock = collect($blocks)
-                ->first(fn (array $b): bool => (int) ($b['block'] ?? 0) <= 10 && ! ($b['complete'] ?? false) && (($b['allocated'] ?? 0) > 0))
-                ?? collect($blocks)
-                    ->first(fn (array $b): bool => (int) ($b['block'] ?? 0) <= 10 && ! ($b['complete'] ?? false) && ($b['released'] ?? false));
-            if ($currentBlock) {
-                $currentBlockLabel = BlockTitleResolver::format($apprentice, (int) $currentBlock['block']);
-            } elseif ($blocks !== []) {
-                $allComplete = collect($blocks)->every(fn (array $b): bool => (bool) ($b['complete'] ?? false));
-                $currentBlockLabel = $allComplete
-                    ? 'Gateway preparation'
-                    : BlockTitleResolver::format($apprentice, (int) ($blocks[0]['block'] ?? 1));
+                $openActionsCount = SmartAction::where('apprentice_id', $apprentice->id)
+                    ->get()
+                    ->reject(fn (SmartAction $s): bool => in_array($s->currentStatus(), ['Completed', 'Closed'], true))
+                    ->count();
             }
 
-            $openActionsCount = SmartAction::where('apprentice_id', $apprentice->id)
-                ->get()
-                ->reject(fn (SmartAction $s): bool => in_array($s->currentStatus(), ['Completed', 'Closed'], true))
-                ->count();
-        }
+            return [$brag, $attendancePct, $otjHeadline, $currentBlockLabel, $openActionsCount];
+        };
+
+        [$brag, $attendancePct, $otjHeadline, $currentBlockLabel, $openActionsCount] = ReportRead85::ids() !== null
+            ? $computeMetrics()
+            : ReportRead85::run(collect([$apprentice]), $computeMetrics);
 
         $dueSummary = SignedReviews::dueDateSummary($apprentice);
         $nextReviewLabel = $dueSummary['short_display'] ?? 'Check review history';

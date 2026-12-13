@@ -20,20 +20,14 @@ final class BlockTitleResolver
             }
         }
 
-        $key = TaskCatalogue::keyFor($apprentice);
-        if ($key !== null) {
-            $release = CurriculumSources::release($key);
-            foreach ($release['blocks'] ?? [] as $block) {
-                if ((int) ($block['number'] ?? 0) === $blockNumber && filled($block['title'] ?? null)) {
-                    return trim((string) $block['title']);
-                }
-            }
-        }
-
-        $taskTheme = LearningTask::where('apprentice_id', $apprentice->id)
-            ->where('block', $blockNumber)
-            ->whereNotNull('theme')
-            ->value('theme');
+        $themesByBlock = ReportRead85::remember('block_themes_'.$apprentice->id, function () use ($apprentice): array {
+            return LearningTask::where('apprentice_id', $apprentice->id)
+                ->whereNotNull('theme')
+                ->orderBy('id')
+                ->pluck('theme', 'block')
+                ->all();
+        });
+        $taskTheme = $themesByBlock[$blockNumber] ?? null;
 
         return filled($taskTheme) ? trim((string) $taskTheme) : null;
     }

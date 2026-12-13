@@ -18,7 +18,7 @@ class PortalQuestionnaireAssignment extends Model
 
     protected function casts(): array
     {
-        return ['draft_answers' => 'encrypted:array', 'due_date' => 'date', 'submitted_at' => 'datetime', 'submission_count' => 'integer', 'version' => 'integer'];
+        return ['draft_answers' => 'encrypted:array', 'available_from' => 'date', 'due_date' => 'date', 'opened_at' => 'datetime', 'submitted_at' => 'datetime', 'reminder_days_before' => 'integer', 'submission_count' => 'integer', 'version' => 'integer'];
     }
 
     public function form()

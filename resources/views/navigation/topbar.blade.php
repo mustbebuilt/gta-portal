@@ -17,7 +17,7 @@
                         value="{{ request()->routeIs('apprentices.index') ? request('search') : '' }}" autocomplete="off">
                     <button type="submit">Search</button>
                 </form>
-                @if($recentApprentices->isNotEmpty())
+                @if($recentApprentices->isNotEmpty() && !request()->routeIs('apprentices.index', 'apprentices.archive'))
                     <nav class="topbar-recent-records" aria-label="Recent apprentices" data-recent-records>
                         <span class="muted">Recent:</span>
                         @foreach($recentApprentices as $recentApprentice)

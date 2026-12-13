@@ -58,13 +58,23 @@ class GatewayReadinessController extends Controller
         $reviewUrl = $staff
             ? ($latestReview ? route('reviews.edit', [$apprentice, $latestReview]) : route('reviews.create', $apprentice))
             : null;
-        return response()->view('gateway.show', ['apprentice' => $apprentice, 'staff' => $staff, 'position' => $position,'gatewaySummary' => GatewaySummary::for($r->user(), $apprentice, $position), 'reviewUrl' => $reviewUrl, 'hasReview' => $latestReview !== null, 'plans' => $staff ? GatewayReadinessPlan::where('apprentice_id', $apprentice->id)->orderByDesc('id')->get() : collect(), 'qualifications' => $staff ? Qualification::where('apprentice_id', $apprentice->id)->orderBy('id')->get(['id', 'title']) : collect()])->header('Cache-Control', 'no-store, private');
+        return response()->view('gateway.show', ['apprentice' => $apprentice, 'staff' => $staff, 'position' => $position, 'derivedTemplate' => $staff ? GatewayReadiness::derivedTemplate($apprentice) : null, 'gatewaySummary' => GatewaySummary::for($r->user(), $apprentice, $position), 'reviewUrl' => $reviewUrl, 'hasReview' => $latestReview !== null, 'plans' => $staff ? GatewayReadinessPlan::where('apprentice_id', $apprentice->id)->orderByDesc('id')->get() : collect(), 'qualifications' => $staff ? Qualification::where('apprentice_id', $apprentice->id)->orderBy('id')->get(['id', 'title']) : collect()])->header('Cache-Control', 'no-store, private');
     }
 
     public function prepare(Request $r, Apprentice $apprentice)
     {
         abort_unless(GatewayReadiness::staff($r->user(), $apprentice), 403);
-        $data = $r->validate(['cohort' => ['required', 'string', 'max:180'], 'source_reference' => ['required', 'string', 'max:4000'], 'confirmed' => ['accepted'], 'criteria' => ['required', 'array', 'min:6', 'max:12'], 'criteria.*.label' => ['nullable', 'string', 'max:180'], 'criteria.*.category' => ['required', Rule::in(array_keys(GatewayReadiness::CATEGORIES))], 'criteria.*.kind' => ['required', Rule::in(['manual', 'taskset', 'qualification'])], 'criteria.*.qualification_id' => ['nullable', 'integer']]);
+        if ($r->boolean('derive_programme')) {
+            $r->validate(['confirmed' => ['accepted']]);
+            $tpl = GatewayReadiness::derivedTemplate($apprentice);
+            $data = [
+                'cohort' => filled($r->input('cohort')) ? (string) $r->input('cohort') : $tpl['cohort'],
+                'source_reference' => filled($r->input('source_reference')) ? (string) $r->input('source_reference') : $tpl['source_reference'],
+                'criteria' => $tpl['criteria'],
+            ];
+        } else {
+            $data = $r->validate(['cohort' => ['required', 'string', 'max:180'], 'source_reference' => ['required', 'string', 'max:4000'], 'confirmed' => ['accepted'], 'criteria' => ['required', 'array', 'min:6', 'max:12'], 'criteria.*.label' => ['nullable', 'string', 'max:180'], 'criteria.*.category' => ['required', Rule::in(array_keys(GatewayReadiness::CATEGORIES))], 'criteria.*.kind' => ['required', Rule::in(GatewayReadiness::ALLOWED_KINDS)], 'criteria.*.qualification_id' => ['nullable', 'integer']]);
+        }
         GatewayReadiness::prepare($r->user(), (int) $r->session()->get('auth_version'), $apprentice, $data);
 
         return back()->with('status', 'Criteria draft saved. A different Admin/CEO must check the actual sources and cohort before approval.');

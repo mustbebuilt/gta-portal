@@ -219,6 +219,15 @@ class ElectronicReviewController extends Controller
             default => 'Signature recorded on tablet. '.($result['remaining'] ? 'Hand over for next signer: '.implode(', ', $result['remaining']).'.' : ''),
         };
 
+        if ($r->expectsJson()) {
+            return response()->json([
+                'ok' => true,
+                'outcome' => $result['outcome'],
+                'message' => $message,
+                'redirect' => route('electronic-reviews.tablet', $packet),
+            ]);
+        }
+
         return to_route('electronic-reviews.tablet', $packet)->with('status', $message);
     }
 

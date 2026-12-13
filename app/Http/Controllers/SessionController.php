@@ -20,9 +20,24 @@ use Illuminate\View\View;
 
 class SessionController extends Controller
 {
-    public function create(): View
+    public function create(Request $request): View
     {
+        if ($request->filled('intended')) {
+            $safe = \App\Support\RecentPortalRecords::safeReturnUrl($request, $request->query('intended'));
+            if ($safe !== null) {
+                $request->session()->put('url.intended', $safe);
+            }
+        }
+
         return view('auth.login');
+    }
+
+    public function keepAlive(Request $request): \Illuminate\Http\JsonResponse
+    {
+        return response()->json([
+            'ok' => true,
+            'expires_in_seconds' => (int) config('session.lifetime', 120) * 60,
+        ]);
     }
 
     public function store(Request $request): RedirectResponse
