@@ -14,7 +14,7 @@ class LearningAccess
 
     public static function tutor(User $u, Apprentice $a): bool
     {
-        return $u->active && ($u->role === 'tutor' && $a->tutor_id === $u->id);
+        return $u->active && $u->role === 'tutor' && ($a->tutor_id === $u->id || StaffDelegationService::isDelegated($u, $a));
     }
 
     public static function learner(User $u, Apprentice $a): bool

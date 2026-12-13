@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace App\Support;
 
+use App\Models\EmployerApprenticeGrant;
+use App\Models\EmployerPortalAction;
 use App\Models\LearningTask;
+use App\Models\User;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 
@@ -126,6 +129,48 @@ final class TaskPresentation
         if (($task->template['kind'] ?? null) !== 'jobcard') {
             return null;
         }
+
+        $portalAction = EmployerPortalAction::where('apprentice_id', $task->apprentice_id)
+            ->where('kind', 'task_verification')
+            ->where('source_id', $task->id)
+            ->where('state', '!=', 'Withdrawn')
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->first();
+
+        if ($portalAction) {
+            if (in_array($portalAction->state, ['Responded', 'Checked'], true)) {
+                $responder = $portalAction->responded_by
+                    ? User::find($portalAction->responded_by)?->name
+                    : null;
+                $detail = trim(collect([
+                    $responder ?? 'Verified workplace mentor',
+                    $portalAction->responded_at?->format('d M Y'),
+                    $portalAction->response_note,
+                ])->filter()->implode(' · '));
+
+                return [
+                    'recorded' => true,
+                    'label' => 'Verified ('.$portalAction->response.')',
+                    'detail' => $detail,
+                    'action_id' => $portalAction->id,
+                ];
+            }
+
+            if ($portalAction->state === 'Pending') {
+                $grant = EmployerApprenticeGrant::find($portalAction->employer_apprentice_grant_id);
+                $recipient = $grant ? User::find($grant->user_id)?->name : null;
+
+                return [
+                    'recorded' => false,
+                    'pending' => true,
+                    'label' => 'Verification requested',
+                    'detail' => 'Awaiting response from '.($recipient ?? 'linked workplace mentor').'. Marking remains separate.',
+                    'action_id' => $portalAction->id,
+                ];
+            }
+        }
+
         $answers = is_array($task->answers) ? $task->answers : [];
         $latest = collect($task->submissions ?? [])->last();
         $source = is_array($latest['decision']['source_fields'] ?? null) ? $latest['decision']['source_fields'] : [];

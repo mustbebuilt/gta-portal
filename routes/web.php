@@ -319,6 +319,8 @@ Route::middleware(['auth', ActiveAccount::class, RequireSecondFactor::class, Req
     Route::get('/apprentice-intakes/{intake}/setup.json', [ApprenticeIntakeController::class, 'report'])->whereUuid('intake')->name('intakes.report');
     Route::get('/staff-handovers', [StaffHandoverController::class, 'index'])->name('staff-handovers.index');
     Route::get('/staff-handovers/workload', [StaffHandoverController::class, 'workload'])->name('staff-handovers.workload');
+    Route::post('/staff-handovers/temporary-delegation', [StaffHandoverController::class, 'grantDelegation'])->name('staff-handovers.temporary.store');
+    Route::post('/staff-handovers/temporary-delegation/{delegation}/revoke', [StaffHandoverController::class, 'revokeDelegation'])->name('staff-handovers.temporary.revoke');
     Route::get('/staff-handovers/new', [StaffHandoverController::class, 'create'])->name('staff-handovers.create');
     Route::post('/staff-handovers', [StaffHandoverController::class, 'prepare'])->name('staff-handovers.prepare');
     Route::get('/staff-handovers/{handover}', [StaffHandoverController::class, 'show'])->whereUuid('handover')->name('staff-handovers.show');

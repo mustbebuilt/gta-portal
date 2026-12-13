@@ -73,7 +73,38 @@ class StaffHandover {
  }
  public static function workload(User $u):array {
   abort_unless(LearningAccess::manager($u),403);$counts=[];foreach(self::SLOTS as$slot=>$label){$counts[$slot]=Apprentice::whereNotNull($slot.'_id')->selectRaw($slot.'_id AS owner, COUNT(*) AS total')->groupBy($slot.'_id')->pluck('total','owner');}
-  $rows=[];foreach(User::orderBy('name')->orderBy('id')->get()as$staff){$slots=[];$total=0;foreach(self::SLOTS as$slot=>$label){$n=(int)($counts[$slot][$staff->id]??0);$total+=$n;$slots[$slot]=['count'=>$n,'eligible'=>self::eligible($staff,$slot)];}if($total||in_array($staff->role,DirectoryCatalog::STAFF_ROLES,true)){$rows[]=['user'=>$staff,'slots'=>$slots,'total'=>$total];}}
-  $unassigned=[];foreach(self::SLOTS as$slot=>$label){$unassigned[$slot]=Apprentice::whereNull($slot.'_id')->count();}return ['rows'=>$rows,'unassigned'=>$unassigned,'meaning'=>'Counts include all saved apprentice profiles, regardless of programme status. Multiple assignments count separately. These are not FTE, performance, capacity or a recommended workload.'];
+  $allApprentices = Apprentice::select(['id', 'tutor_id'])->get();
+  $awaitingByApprentice = LearningTask::where('status', 'Awaiting marking')->selectRaw('apprentice_id, COUNT(*) as total')->groupBy('apprentice_id')->pluck('total', 'apprentice_id');
+  $overdueByApprentice = LearningTask::where('status', 'Awaiting marking')->where('submitted_at', '<', now()->subDays(7))->selectRaw('apprentice_id, COUNT(*) as total')->groupBy('apprentice_id')->pluck('total', 'apprentice_id');
+  $openReviewsByApprentice = ProgressReviewDraft::whereNotIn('state', ['Completed', 'Cancelled', 'Superseded'])->selectRaw('apprentice_id, COUNT(*) as total')->groupBy('apprentice_id')->pluck('total', 'apprentice_id');
+  $taskSummaryByApprentice = LearningTask::selectRaw("apprentice_id, COUNT(*) as total, SUM(CASE WHEN status = 'Approved' THEN 1 ELSE 0 END) as approved, SUM(CASE WHEN status IN ('Draft','In progress','Referred') AND due_date < ? THEN 1 ELSE 0 END) as overdue", [today()->toDateString()])->groupBy('apprentice_id')->get()->keyBy('apprentice_id');
+  $apprenticesByTutor = $allApprentices->groupBy('tutor_id');
+
+  $rows=[];foreach(User::orderBy('name')->orderBy('id')->get()as$staff){$slots=[];$total=0;foreach(self::SLOTS as$slot=>$label){$n=(int)($counts[$slot][$staff->id]??0);$total+=$n;$slots[$slot]=['count'=>$n,'eligible'=>self::eligible($staff,$slot)];}
+  $brag = ['Blue' => 0, 'Green' => 0, 'Amber' => 0, 'Red' => 0, 'Grey' => 0];
+  $awaitingMarking = 0; $overdueMarking = 0; $openReviews = 0;
+  foreach ($apprenticesByTutor->get($staff->id, collect()) as $ap) {
+   $am = (int) ($awaitingByApprentice[$ap->id] ?? 0);
+   $om = (int) ($overdueByApprentice[$ap->id] ?? 0);
+   $or = (int) ($openReviewsByApprentice[$ap->id] ?? 0);
+   $awaitingMarking += $am; $overdueMarking += $om; $openReviews += $or;
+   $ts = $taskSummaryByApprentice->get($ap->id);
+   if (! $ts || (int) $ts->total === 0) {
+    $brag['Grey']++;
+   } elseif ((int) $ts->overdue > 0 || $om > 0) {
+    $brag['Red']++;
+   } elseif ($am > 0 || $or > 0) {
+    $brag['Amber']++;
+   } elseif ((int) $ts->approved === (int) $ts->total) {
+    $brag['Blue']++;
+   } else {
+    $brag['Green']++;
+   }
+  }
+  if($total||in_array($staff->role,DirectoryCatalog::STAFF_ROLES,true)){$rows[]=['user'=>$staff,'slots'=>$slots,'total'=>$total,'awaiting_marking'=>$awaitingMarking,'overdue_marking'=>$overdueMarking,'open_reviews'=>$openReviews,'brag'=>$brag];}}
+  $unassigned=[];foreach(self::SLOTS as$slot=>$label){$unassigned[$slot]=Apprentice::whereNull($slot.'_id')->count();}
+  $activeDelegations = \App\Models\StaffTemporaryDelegation::with(['apprentice:id,reference,first_name,last_name', 'delegate:id,name', 'fromUser:id,name'])
+   ->whereNull('revoked_at')->where('expires_at', '>', now())->orderBy('expires_at')->get();
+  return ['rows'=>$rows,'unassigned'=>$unassigned,'active_delegations'=>$activeDelegations,'meaning'=>'Counts include all saved apprentice profiles, regardless of programme status. Multiple assignments count separately. These are not FTE, performance, capacity or a recommended workload.'];
  }
 }
