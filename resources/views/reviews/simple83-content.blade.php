@@ -2,7 +2,7 @@
     $labels = \App\Support\ReviewPreparation::SIMPLE_SECTIONS;
     $changes = $forParticipant ? ($f['planChange'] ?? '') : old('fields.planChange', $f['planChange'] ?? '');
     $contribution = $forParticipant ? ($f['attendance'] ?? '') : old('fields.attendance', $f['attendance'] ?? '');
-    $fieldValue = fn ($key, $default = '') => $forParticipant ? ($f[$key] ?? $default) : old('fields.'.$key, $f[$key] ?? $default);
+    $fieldValue = fn ($key, $default = '') => $forParticipant ? ($f[$key] ?? $default) : old('fields.'.$key, (! empty($conflict) && array_key_exists($key, $conflict['unsaved_fields'] ?? [])) ? ($conflict['unsaved_fields'][$key] ?? $default) : ($f[$key] ?? $default));
 @endphp
 <div id="review-1">
     @include('reviews.pack121-summary', ['withReviewFigures' => true])
@@ -17,7 +17,7 @@
 @php($workContext = \App\Support\Workday83::returnParameters(request()))
 <form method="post" action="{{ $review->exists ? route('reviews.update', [$apprentice, $review, ...$workContext]) : route('reviews.store', [$apprentice, ...$workContext]) }}">@csrf
 @if($editable)<button type="submit" name="after_save" value="stay" hidden>Save draft</button>@endif
-@if($review->exists)<input type="hidden" name="version" value="{{$review->version}}">@endif
+@if($review->exists)<input type="hidden" name="version" value="{{ !empty($conflict) ? $conflict['submitted_version'] : $review->version }}">@elseif(!empty($draftToken))<input type="hidden" name="draft_token" value="{{ $draftToken }}">@endif
 <input type="hidden" name="fields[format83]" value="simple83">
 @if(!$review->exists)<input type="hidden" name="use_recorded_facts" value="1">@endif
 @if($editable)<input type="hidden" name="review_facts_hash" value="{{ $factsHash }}">@endif
