@@ -56,8 +56,12 @@ class Pack82AuditRepairTest extends TestCase
         $draft->refresh(); $this->assertSame('Complete',$draft->state);
         $this->get(route('setup68.index'))->assertOk()->assertSee(route('setup68.show',[$draft,7]),false);
         $a=Apprentice::findOrFail($draft->apprentice_id); $plan=IndividualDeliveryPlan::where('apprentice_id',$a->id)->firstOrFail();
-        // D1=B: setup creates a complete draft awaiting independent confirmation
-        $this->assertNull($plan->approved);
+        // B1.4-B1.5 + D4: complete agreement confirms plan immediately; missing employer release keeps draft unconfirmed
+        if ($rpl) {
+            $this->assertNotNull($plan->approved);
+        } else {
+            $this->assertNull($plan->approved);
+        }
         $this->assertSame($dates['practical_end'],$plan->draft['details']['practical_end_date']);
         $this->assertSame($dates['programme_end'],$a->planned_end_date->toDateString());
         $this->assertSame($dates['practical_end'],$plan->draft['blocks'][9]['end']);

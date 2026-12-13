@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Apprentice;
+use App\Models\DeliveryPlanQualitySample;
 use App\Models\IndividualDeliveryPlan as Plan;
 use App\Models\LearningTask;
 use App\Models\TrainingPlanWorkspace;
@@ -78,6 +79,7 @@ class DeliveryPlanController extends Controller
             'draft' => $draft,
             'blocks' => $manage ? $row?->draft['blocks'] ?? DeliveryPlan::blocks($apprentice) : $approved['blocks'] ?? [],
             'approved' => $approved,
+            'planStatus' => DeliveryPlan::statusSummary($apprentice),
             'manage' => $manage,
             'approvalStatus' => $approvalStatus,
             'historyUsers' => $historyUsers,
@@ -284,7 +286,7 @@ class DeliveryPlanController extends Controller
             $this->commit($r, $row, 'plan_refreshed', ['before' => $before]);
         });
 
-        return back()->with('status', 'Draft delivery plan refreshed with current apprentice details while keeping the agreed dates and planned hours. Another eligible Administrator or CEO can now confirm it.');
+        return back()->with('status', 'Draft delivery plan refreshed with current apprentice details while keeping the agreed dates and planned hours. You can now confirm the refreshed delivery plan.');
     }
 
     public function approve(Request $r, Apprentice $apprentice)
@@ -305,26 +307,51 @@ class DeliveryPlanController extends Controller
                 $field = $status['reason_code'] === 'finish_dates' ? 'practical_end_date' : 'version';
                 throw ValidationException::withMessages([$field => $status['blocker']]);
             }
-            $snapshotDraft = $d;
-            if (! filled($snapshotDraft['details']['release_ref'] ?? null) && ! empty($status['release']['value'])) {
-                $snapshotDraft['details']['release_ref'] = $status['release']['value'];
-            }
             $before = $row->approved;
-            $snapshot = [
-                ...$snapshotDraft,
-                'draft_hash' => DeliveryPlan::draftHash($d),
-                'draft_version' => $row->version,
-                'approved_by' => $r->user()->id,
-                'approved_at' => now()->toIso8601String(),
-                'approval_scope' => 'Provider operational delivery plan; participant signatures, funding compliance and KSB achievement separate',
-            ];
-            $snapshot['hash'] = hash('sha256', json_encode($snapshot, JSON_THROW_ON_ERROR));
+            $snapshot = DeliveryPlan::buildApprovedSnapshot($r->user(), $row, $d, $status, $row->version);
             $row->approved = $snapshot;
             $row->active = true;
             $this->commit($r, $row, 'delivery_plan_approved', ['before' => $before, 'approved_hash' => $snapshot['hash']]);
         });
 
         return back()->with('status', 'Delivery plan confirmed. Task deadlines need a separate preview and confirmation. Participant signing and financial approval remain separate.');
+    }
+
+    public function sample(Request $r, Apprentice $apprentice)
+    {
+        abort_unless(Access::manager($r->user()), 403);
+        $data = $r->validate([
+            'finding' => ['required', Rule::in(array_keys(DeliveryPlanQualitySample::FINDINGS))],
+            'notes' => ['nullable', 'string', 'max:2000'],
+            'follow_up_action' => ['nullable', 'string', 'max:2000'],
+        ]);
+
+        $approved = DeliveryPlan::approved($apprentice);
+        $row = Plan::where('apprentice_id', $apprentice->id)->first();
+        if (! $approved || ! $row?->active) {
+            throw ValidationException::withMessages(['sampling' => 'Confirm a current delivery plan before recording a quality check sample.']);
+        }
+
+        DB::transaction(function () use ($r, $apprentice, $row, $approved, $data): void {
+            DeliveryPlanQualitySample::create([
+                'individual_delivery_plan_id' => $row->id,
+                'apprentice_id' => $apprentice->id,
+                'plan_hash' => $approved['hash'],
+                'sampled_by' => $r->user()->id,
+                'sampled_at' => now(),
+                'finding' => $data['finding'],
+                'notes' => isset($data['notes']) && trim($data['notes']) !== '' ? trim($data['notes']) : null,
+                'follow_up_action' => isset($data['follow_up_action']) && trim($data['follow_up_action']) !== '' ? trim($data['follow_up_action']) : null,
+            ]);
+            DB::table('audit_events')->insert([
+                'user_id' => $r->user()->id,
+                'apprentice_id' => $apprentice->id,
+                'event' => 'delivery_plan_quality_sampled',
+                'created_at' => now(),
+            ]);
+        });
+
+        return back()->with('status', 'Delivery plan quality check recorded. The confirmed plan, dates and allocated tasks remain unchanged.');
     }
 
     public function withdraw(Request $r, Apprentice $apprentice)

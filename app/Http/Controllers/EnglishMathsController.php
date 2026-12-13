@@ -100,7 +100,7 @@ class EnglishMathsController extends Controller
     {
         $subject = $request->validate(['subject' => ['required', Rule::in(['maths','english'])], 'version' => ['required','integer','min:0']])['subject'];
         abort_unless(Access::subject($request->user(), $apprentice, $subject), 403);
-        $values = \App\Support\FunctionalSkillsSetup82::validate((array) $request->input('data', []), [$subject]);
+        $values = \App\Support\FunctionalSkillsSetup82::validate((array) $request->input('data', []), [$subject], $apprentice->id);
         DB::transaction(function () use ($request, $apprentice, $subject, $values) {
             $fresh = Apprentice::whereKey($apprentice->id)->lockForUpdate()->firstOrFail();
             abort_unless(Access::subject($request->user(), $fresh, $subject), 403);

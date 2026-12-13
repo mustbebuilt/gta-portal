@@ -208,12 +208,7 @@ class AuditRepair85Test extends TestCase
         $this->post(route('setup68.confirm', $draft), ['version' => $draft->version, 'confirmed' => 1])->assertRedirect()->assertSessionHasNoErrors();
         $this->assertDatabaseCount('apprentices', 1);
         $this->assertSame('Complete', $draft->fresh()->state);
-        // D1=B: setup creates a complete draft; a different eligible approver confirms the delivery plan
-        $this->assertNull(DeliveryPlan::approved($a->fresh()));
-        $approver = User::factory()->create(['role' => 'ceo']);
-        $planRow = \App\Models\IndividualDeliveryPlan::where('apprentice_id', $a->id)->firstOrFail();
-        $this->actingAs($approver)->post(route('delivery.approve', $a), ['version' => $planRow->version])->assertRedirect()->assertSessionHasNoErrors();
-        $this->actingAs($admin);
+        // B1.4-B1.5: setup confirms the complete delivery plan in one confirmation
         $plan = DeliveryPlan::approved($a->fresh());
         $this->assertNotNull($plan);
         $this->assertEquals(600, $plan['details']['target_hours']);

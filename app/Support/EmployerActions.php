@@ -51,6 +51,31 @@ class EmployerActions
         return $u;
     }
 
+    public static function directoryState(Apprentice $profile, Employer $employer): array
+    {
+        $email = strtolower(trim($employer->contact_email ?? ''));
+        if ($email === '') {
+            return ['state' => 'none', 'label' => 'No directory contact email recorded', 'user' => null];
+        }
+
+        $matches = User::whereRaw('LOWER(email) = ?', [$email])->limit(2)->get();
+        $user = $matches->count() === 1 ? $matches->first() : null;
+        if (! $user || $user->role !== 'employer' || ! $user->active) {
+            return ['state' => 'none', 'label' => 'No active employer portal account matches this directory email', 'user' => null];
+        }
+
+        if (! $user->email_verified_at) {
+            return ['state' => 'invited', 'label' => 'Invited — awaiting email confirmation', 'user' => $user];
+        }
+
+        $grant = EmployerApprenticeGrant::where('apprentice_id', $profile->id)->where('user_id', $user->id)->first();
+        if ($grant && self::valid($grant, $profile)) {
+            return ['state' => 'assigned', 'label' => 'Assigned and verified for this apprentice', 'user' => $user];
+        }
+
+        return ['state' => 'verified', 'label' => 'Verified directory account — ready to assign', 'user' => $user];
+    }
+
     public static function directoryContact(Apprentice $profile, Employer $employer): ?array
     {
         $email = strtolower(trim($employer->contact_email ?? ''));

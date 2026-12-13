@@ -313,6 +313,7 @@ Route::middleware(['auth', ActiveAccount::class, RequireSecondFactor::class, Req
     Route::get('/apprentice-intakes/template.csv', [ApprenticeIntakeController::class, 'template'])->name('intakes.template');
     Route::get('/apprentice-intakes/catalogue', [ApprenticeIntakeController::class, 'catalogue'])->name('intakes.catalogue');
     Route::post('/apprentice-intakes', [ApprenticeIntakeController::class, 'preview'])->name('intakes.preview');
+    Route::post('/apprentice-intakes/drafts', [ApprenticeIntakeController::class, 'drafts'])->name('intakes.drafts');
     Route::get('/apprentice-intakes/{intake}', [ApprenticeIntakeController::class, 'show'])->whereUuid('intake')->name('intakes.show');
     Route::post('/apprentice-intakes/{intake}', [ApprenticeIntakeController::class, 'decide'])->whereUuid('intake')->name('intakes.decide');
     Route::get('/apprentice-intakes/{intake}/setup.json', [ApprenticeIntakeController::class, 'report'])->whereUuid('intake')->name('intakes.report');
@@ -500,6 +501,7 @@ Route::middleware(['auth', ActiveAccount::class, RequireSecondFactor::class, Req
     Route::get('/sessions/{session}', [AttendanceController::class, 'show'])->name('attendance.show');
     Route::get('/sessions/{session}/news-suggestions', [AttendanceController::class, 'newsSuggestions'])->middleware('throttle:12,1')->name('attendance.news-suggestions');
     Route::post('/sessions/{session}', [AttendanceController::class, 'save'])->name('attendance.save');
+    Route::post('/sessions/{session}/cover-tutor', [AttendanceController::class, 'assignCoverTutor'])->name('attendance.cover-tutor');
     Route::post('/sessions/{session}/cancel', [AttendanceController::class, 'cancel'])->name('attendance.cancel');
     Route::get('/apprentices/{apprentice}/otj-ledger', [OtjLedgerController::class, 'show'])->name('otj.show');
     Route::get('/apprentices/{apprentice}/otj-ledger/report.pdf', [OtjLedgerController::class, 'pdf'])->name('otj.pdf');
@@ -571,6 +573,7 @@ Route::middleware(['auth', ActiveAccount::class, RequireSecondFactor::class, Req
     Route::post('/apprentices/{apprentice}/delivery-plan/refresh', [DeliveryPlanController::class, 'refresh'])->name('delivery.refresh');
     Route::post('/apprentices/{apprentice}/delivery-plan/curriculum', [DeliveryPlanController::class, 'curriculum'])->name('delivery.curriculum');
     Route::post('/apprentices/{apprentice}/delivery-plan/approve', [DeliveryPlanController::class, 'approve'])->name('delivery.approve');
+    Route::post('/apprentices/{apprentice}/delivery-plan/sample', [DeliveryPlanController::class, 'sample'])->name('delivery.sample');
     Route::post('/apprentices/{apprentice}/delivery-plan/withdraw', [DeliveryPlanController::class, 'withdraw'])->name('delivery.withdraw');
     Route::post('/apprentices/{apprentice}/delivery-plan/apply', [DeliveryPlanController::class, 'apply'])->name('delivery.apply');
     Route::get('/apprentices/{apprentice}/training-plan', [TrainingPlanController::class, 'show'])->name('plans.show');

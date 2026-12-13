@@ -28,6 +28,7 @@ class GuidedSetup68Test extends TestCase {
   if($submit)$this->post('/apprentice-setup/'.$d->id.'/submit',['version'=>$d->version,'confirmed'=>1])->assertRedirect()->assertSessionHasNoErrors();return [$d->fresh(),$author,$reviewer,$t];
  }
  private function confirmDeliveryPlan(Apprentice $a, User $approver): void {
+  if (DeliveryPlan::approved($a) !== null) { return; }
   $row = \App\Models\IndividualDeliveryPlan::where('apprentice_id', $a->id)->firstOrFail();
   $this->actingAs($approver)->post(route('delivery.approve', $a), ['version' => $row->version, 'draft_hash' => DeliveryPlan::draftHash($row->draft)])->assertRedirect()->assertSessionHasNoErrors();
  }
@@ -113,8 +114,7 @@ class GuidedSetup68Test extends TestCase {
   $apprentice = Apprentice::findOrFail($draft->fresh()->apprentice_id);
   $this->assertSame($group->id, $apprentice->tutor_group_id);
   $this->assertSame($dates['programme_end'], $apprentice->planned_end_date->toDateString());
-  $this->assertNull(DeliveryPlan::approved($apprentice));
-  $this->confirmDeliveryPlan($apprentice, $this->actor('ceo'));
+  $this->assertNotNull(DeliveryPlan::approved($apprentice));
   $this->assertEquals(583.20, OtjPosition::forApprentice($apprentice)['summary']['target_hours']);
  }
 
@@ -173,10 +173,8 @@ class GuidedSetup68Test extends TestCase {
   $d->refresh();
   $this->assertSame('Complete',$d->state);
   $apprentice = Apprentice::findOrFail($d->apprentice_id);
-  $this->assertNull(DeliveryPlan::approved($apprentice));
-  $reviewer = $this->actor('ceo');
-  $this->confirmDeliveryPlan($apprentice, $reviewer);
-  $this->assertEquals($reviewer->id, DeliveryPlan::approved($apprentice)['approved_by']);
+  $this->assertNotNull(DeliveryPlan::approved($apprentice));
+  $this->assertEquals($author->id, DeliveryPlan::approved($apprentice)['approved_by']);
   $this->assertDatabaseCount('apprentices',1);
  }
  public function test_draft_resumes_and_edit_preserves_other_steps_without_creating_records():void {[$d,$author]=$this->ready(true);$this->post('/apprentice-setup/'.$d->id.'/reopen',['version'=>$d->version,'reason'=>'Correct spelling'])->assertRedirect();$d=$d->fresh();$d=$this->save($d,1,[...$d->payload['details'],'first_name'=>'Morgan corrected']);$this->get('/apprentice-setup/'.$d->id.'/1')->assertOk()->assertSee('Morgan corrected');$this->assertSame(4,count($d->payload['rpl']['adjustments']));$this->assertDatabaseCount('apprentices',0);$this->assertDatabaseCount('employers',0);}
@@ -337,7 +335,7 @@ class GuidedSetup68Test extends TestCase {
  public function test_allocation_cannot_remove_more_than_a_blocks_baseline():void {$t=self::source();$t['ksbs'][0]['allocation']=[2=>1];$t['blocks'][1]['hours']=1;$t['blocks'][0]['hours']=119;$c=Rpl68::calculate($t,['mode'=>'applies','adjustments'=>['K1'=>100]]);$this->assertNotEmpty($c['unresolved'][2]);}
  public function test_unknown_ksb_and_string_percentages_are_not_silently_coerced():void {$this->expectException(\Illuminate\Validation\ValidationException::class);Rpl68::calculate(self::source(),['mode'=>'applies','adjustments'=>['K999'=>20]]);}
  public function test_sensitive_draft_payload_and_rpl_history_are_encrypted_at_rest():void {[$d]=$this->ready(true);$raw=DB::table('apprentice_setup_drafts68')->where('id',$d->id)->first();$this->assertStringNotContainsString('Morgan',$raw->payload);$this->assertStringNotContainsString('ASSESSMENT-68-B',$raw->history);$events=$d->history;$rpl=collect($events)->first(fn($e)=>isset($e['rpl_after']));$this->assertSame(20,$rpl['rpl_after']['adjustments']['K1']);}
- public function test_rpl_does_not_create_delivered_hours_or_mark_tasks_achieved():void {[$d]=$this->complete(true);$position=OtjPosition::forApprentice(Apprentice::find($d->apprentice_id));$this->assertSame(0,$position['summary']['recorded_minutes']);$this->assertDatabaseCount('learning_tasks',0);$this->assertDatabaseCount('attendance_marks',0);}
+ public function test_rpl_does_not_create_delivered_hours_or_mark_tasks_achieved():void {[$d]=$this->complete(true);$position=OtjPosition::forApprentice(Apprentice::find($d->apprentice_id));$this->assertSame(0,$position['summary']['recorded_minutes']);$this->assertSame(0,\App\Models\LearningTask::where('apprentice_id',$d->apprentice_id)->where('status','Approved')->count());$this->assertDatabaseCount('attendance_marks',0);}
  public function test_profile_change_and_inactive_employer_block_confirmation_transactionally():void {[$d,$author,$reviewer]=$this->ready();$e=Employer::find($d->payload['employer']['id']);$e->active=false;$e->save();$this->actingAs($reviewer)->post('/apprentice-setup/'.$d->id.'/confirm',['version'=>$d->version,'confirmed'=>1])->assertSessionHasErrors();$this->assertDatabaseCount('apprentices',0);}
  public static function dateProgrammes(): array
  {

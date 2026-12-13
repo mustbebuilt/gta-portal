@@ -4,6 +4,9 @@
 @php($marker=\App\Support\JourneyMarker::for($apprentice,$events))
 <link rel="stylesheet" href="{{ asset('assets/journey-marker55.css') }}?v=57">
 <header class="page-heading"><div><p class="eyebrow">{{ $apprentice->first_name }} {{ $apprentice->last_name }}</p><h1>Your apprenticeship journey</h1><p>A simple road map of dated, recorded milestones.</p></div><div class="toolbar"><a class="button" href="{{ route('apprentices.show',$apprentice) }}">Apprentice profile</a><button type="button" data-print>Print / Save PDF</button></div></header>
+@if(!empty($planStatus['reconciliation_warning']))
+<section class="panel warn" role="alert" data-plan-reconciliation-warning><h2>Delivery plan status</h2><p>{{ $planStatus['reconciliation_warning'] }}</p>@if(\App\Support\LearningAccess::manager(auth()->user()))<p><a class="button" href="{{ route('delivery.show', $apprentice) }}">Open individual delivery plan</a></p>@endif</section>
+@endif
 @include('dashboard.journey-next')
 @include('gateway.summary')
 @include('experience.blocks')

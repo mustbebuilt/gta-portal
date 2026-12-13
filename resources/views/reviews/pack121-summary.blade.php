@@ -82,7 +82,8 @@
                             <td>
                                 @if($row['catch_up_needed'])<strong class="r121-catch-up">Catch-up needed</strong>@endif
                                 {{ $row['topic_label'] }}
-                                <br><span class="muted">{{ $row['name'] }} · {{ $row['outcome_label'] ?? 'Recorded' }}</span>
+                                @php($rowContext = array_key_exists('session_context', $row) ? $row['session_context'] : ($row['name'] ?? null))
+                                <br><span class="muted">@if(filled($rowContext)){{ $rowContext }} · @endif{{ $row['outcome_label'] ?? 'Recorded' }}</span>
                                 @if(filled($row['reason'] ?? null))
                                     <br><span class="muted">{{ $row['reason'] }}</span>
                                 @endif

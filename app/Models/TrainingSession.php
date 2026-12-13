@@ -14,11 +14,11 @@ class TrainingSession extends Model
 
     protected $attributes = ['version' => 1, 'state' => 'Planned'];
 
-    protected $fillable = ['tutor_group_id', 'created_by', 'name', 'session_date', 'start_time', 'end_time', 'planned_learning', 'planned_sow_week_id', 'planned_lesson_plan', 'breaks', 'members'];
+    protected $fillable = ['tutor_group_id', 'cover_tutor_id', 'cover_authorized_by', 'cover_authorized_at', 'cover_reason', 'created_by', 'name', 'session_date', 'start_time', 'end_time', 'planned_learning', 'planned_sow_week_id', 'planned_lesson_plan', 'breaks', 'members'];
 
     protected function casts(): array
     {
-        return ['session_date' => 'date', 'breaks' => 'array', 'members' => 'array', 'history' => 'array', 'planned_lesson_plan' => 'array', 'version' => 'integer'];
+        return ['session_date' => 'date', 'breaks' => 'array', 'members' => 'array', 'history' => 'array', 'planned_lesson_plan' => 'array', 'version' => 'integer', 'cover_authorized_at' => 'datetime'];
     }
 
     public function getPlannedSubjectsAttribute(): array
@@ -31,6 +31,11 @@ class TrainingSession extends Model
     public function group(): BelongsTo
     {
         return $this->belongsTo(TutorGroup::class, 'tutor_group_id');
+    }
+
+    public function coverTutor(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'cover_tutor_id');
     }
 
     public function marks(): HasMany

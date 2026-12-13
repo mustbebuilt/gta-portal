@@ -101,7 +101,9 @@ class ApprenticeJourneyHandoffsTest extends TestCase
         ];
         $this->actingAs($tutor)->post(route('attendance.save', $session), $marks)->assertSessionHasNoErrors();
 
-        $this->actingAs($admin)->post(route('learning.allocate', $second), ['confirmed' => 1])->assertSessionHasNoErrors();
+        // B1.4-B1.5: complete setup allocated programme tasks automatically; duplicate allocation is rejected cleanly
+        $this->actingAs($admin);
+        $this->assertGreaterThan(0, LearningTask::where('apprentice_id', $second->id)->count());
         $delivery = route('delivery.show', $second);
         $this->get(route('learning.index', $second))->assertOk()->assertSee($delivery.'#task-deadlines');
         $deadlines = $this->get($delivery)->assertOk()->assertSee('id="task-deadlines"', false);
@@ -209,11 +211,8 @@ class ApprenticeJourneyHandoffsTest extends TestCase
         $this->assertSame($employer->id, $apprentice->employer_id);
         $this->assertSame($group->id, $apprentice->tutor_group_id);
         $this->assertSame($template->programme_id, $apprentice->programme_id);
-        // D1=B: independent approver confirms the complete draft created by setup
-        $approver = User::factory()->create(['role' => 'ceo', 'active' => true]);
-        $planRow = \App\Models\IndividualDeliveryPlan::where('apprentice_id', $apprentice->id)->firstOrFail();
-        $this->actingAs($approver)->post(route('delivery.approve', $apprentice), ['version' => $planRow->version])
-            ->assertRedirect()->assertSessionHasNoErrors();
+        // B1.4-B1.5: complete setup confirms the delivery plan in a single confirmation
+        $this->assertNotNull(\App\Support\DeliveryPlan::approved($apprentice->fresh()));
         $this->actingAs($admin);
 
         return $apprentice;

@@ -32,7 +32,7 @@ final class ParticipantReviewSections
             $snapshot['sow_delivered'] = Arr::only($source['sow_delivered'], ['catch_up_count', 'period_summary']);
             $snapshot['sow_delivered']['sessions'] = array_map(
                 fn (array $row) => Arr::only($row, [
-                    'date', 'name', 'attendance_state', 'attendance_label', 'topic_label', 'outcome_label', 'catch_up_needed',
+                    'date', 'name', 'session_context', 'attendance_state', 'attendance_label', 'topic_label', 'outcome_label', 'catch_up_needed',
                 ]),
                 $source['sow_delivered']['sessions'] ?? [],
             );

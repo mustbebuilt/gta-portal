@@ -3,7 +3,7 @@
 @endunless
 @unless($forParticipant ?? false)<p>Saving keeps a copy of these figures with the review.</p>@endunless
 @include('reviews.formal-ksb-summary')
-@forelse($snapshot['delivered']??[] as $row)<p>{{$row['date']}} · {{$row['name']}} · {{$row['subjects']??'Subjects not recorded'}}</p>@empty<p>No attended-session learning recorded in this period.</p>@endforelse
+@forelse($snapshot['delivered']??[] as $row)<p>{{$row['date']}}@if(filled($row['name']??null)) · {{$row['name']}}@endif · {{$row['subjects']??'Subjects not recorded'}}@if(filled($row['delivery_status']??null)) · {{$row['delivery_status']}}@endif</p>@empty<p>No attended-session learning recorded in this period.</p>@endforelse
 <h3>Planned next-period learning</h3><p>Partial bookings only; check the agreed plan.</p>
 @foreach($snapshot['planned']??[] as $row)<p>{{$row['date']}} · {{$row['name']}} · {{$row['subjects']}}</p>@endforeach
 @foreach($snapshot['delivery_plan']['next_period_blocks']??[] as $block)<p>Block {{$block['number']}} · {{$block['start']}} to {{$block['end']}} · {{$block['hours']}} planned hours</p>@endforeach

@@ -23,8 +23,31 @@ class GuidedSetup68Controller extends Controller
     public function index(Request $r)
     {
         $this->allow($r);
+        $state = $r->validate([
+            'state' => ['nullable', 'in:Draft,Ready,Complete'],
+        ])['state'] ?? null;
 
-        return response()->view('setup68.index', ['drafts' => Draft::orderByRaw('CASE WHEN state IN (?, ?) THEN 0 ELSE 1 END', ['Draft', 'Ready'])->orderByDesc('updated_at')->paginate(20)])->header('Cache-Control', 'no-store, private');
+        $counts = Draft::selectRaw('state, COUNT(*) as total')
+            ->groupBy('state')
+            ->pluck('total', 'state');
+
+        $drafts = Draft::query()
+            ->when($state !== null, fn ($q) => $q->where('state', $state))
+            ->orderByRaw('CASE WHEN state IN (?, ?) THEN 0 ELSE 1 END', ['Draft', 'Ready'])
+            ->orderByDesc('updated_at')
+            ->paginate(20)
+            ->withQueryString();
+
+        return response()->view('setup68.index', [
+            'drafts' => $drafts,
+            'state' => $state,
+            'stateCounts' => [
+                'all' => (int) $counts->sum(),
+                'Draft' => (int) ($counts['Draft'] ?? 0),
+                'Ready' => (int) ($counts['Ready'] ?? 0),
+                'Complete' => (int) ($counts['Complete'] ?? 0),
+            ],
+        ])->header('Cache-Control', 'no-store, private');
     }
 
     public function create(Request $r)
@@ -99,7 +122,14 @@ class GuidedSetup68Controller extends Controller
             'skills' => Setup::functionalSkills($draft),
         ] : [];
 
-        return response()->view('setup68.wizard', [...$programmeChoices, 'finalCheck' => $finalCheck, ...compact('draft', 'step', 'p', 'review', 'ksbs', 'employers', 'employerSearch', 'employerMatchCount', 'ksbTypes', 'ksbFilters'), 'markers' => json_decode(file_get_contents(resource_path('data/inclusion-markers.json')), true), 'tutors' => User::where('role', 'tutor')->where('active', true)->get(), 'groups' => TutorGroup::where('active', true)->get(), 'staffOptions' => collect(['mentor_id' => 'mentor', 'careers_adviser_id' => 'careers_adviser', 'maths_tutor_id' => 'maths_tutor', 'english_tutor_id' => 'english_tutor'])->mapWithKeys(fn ($role, $field) => [$field => DirectoryCatalog::options(StaffDuties::query(User::query(), $role))])->all(), ...$extra])->header('Cache-Control', 'no-store, private')->header('Referrer-Policy', 'no-referrer');
+        $assignedTopics = $draft->apprentice_id
+            ? \App\Support\FunctionalSkillsSetup82::assignedTopicsMap($draft->apprentice_id)
+            : collect();
+        $topicsBySubject = $draft->apprentice_id
+            ? \App\Support\FunctionalSkillsSetup82::topicsBySubject($draft->apprentice_id)
+            : ['maths' => collect(), 'english' => collect()];
+
+        return response()->view('setup68.wizard', [...$programmeChoices, 'finalCheck' => $finalCheck, ...compact('draft', 'step', 'p', 'review', 'ksbs', 'employers', 'employerSearch', 'employerMatchCount', 'ksbTypes', 'ksbFilters', 'assignedTopics', 'topicsBySubject'), 'markers' => json_decode(file_get_contents(resource_path('data/inclusion-markers.json')), true), 'tutors' => User::where('role', 'tutor')->where('active', true)->get(), 'groups' => TutorGroup::where('active', true)->get(), 'staffOptions' => collect(['mentor_id' => 'mentor', 'careers_adviser_id' => 'careers_adviser', 'maths_tutor_id' => 'maths_tutor', 'english_tutor_id' => 'english_tutor'])->mapWithKeys(fn ($role, $field) => [$field => DirectoryCatalog::options(StaffDuties::query(User::query(), $role))])->all(), ...$extra])->header('Cache-Control', 'no-store, private')->header('Referrer-Policy', 'no-referrer');
     }
 
     public function save(Request $r, Draft $draft, int $step)

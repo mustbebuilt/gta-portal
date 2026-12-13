@@ -79,95 +79,79 @@ class Stage1DeliveryPlanApprovalTest extends TestCase
         return [$apprentice, $plan, $adminA, $adminB, $ceo, $tutor, $employer1, $employer2, $draft->fresh()];
     }
 
-    public function test_d1_setup_creates_complete_draft_and_single_button_confirmation_works_for_independent_approver(): void
+    public function test_b1_4_setup_single_confirmation_creates_active_plan_and_quality_sampling_preserves_it(): void
     {
         [$apprentice, $plan, $adminA, $adminB, $ceo, $tutor] = $this->setupFixture();
 
-        // D1=B: Setup does NOT auto-approve; creates a complete draft prepared by adminA
-        $this->assertNull(DeliveryPlan::approved($apprentice));
-        $this->assertFalse($plan->active);
-        $this->assertSame([$adminA->id], $plan->draft['authors']);
-        $this->assertSame(626.5, (float) $plan->draft['details']['target_hours']);
-        $this->assertSame('Employer Agreement 2026-01', $plan->draft['details']['release_ref']);
+        // B1.4-B1.5: Complete setup confirms the delivery plan in a single confirmation (no routine second-person gate)
+        $approved = DeliveryPlan::approved($apprentice);
+        $this->assertNotNull($approved);
+        $this->assertTrue($plan->active);
+        $this->assertSame($adminA->id, $approved['approved_by']);
+        $this->assertSame(626.5, (float) $approved['details']['target_hours']);
+        $this->assertSame('Employer Agreement 2026-01', $approved['details']['release_ref']);
+        $this->assertGreaterThan(0, \App\Models\LearningTask::where('apprentice_id', $apprentice->id)->count());
 
-        // Section 2 editable form and old 4 checkboxes are removed from delivery plan UI
+        // Delivery plan screen shows approved plan and optional quality sampling without second-person blocker
         $this->actingAs($adminA)->get(route('delivery.show', $apprentice))
             ->assertOk()
             ->assertDontSee('name="source_checked"', false)
             ->assertDontSee('Save plan details')
             ->assertSee('Controlled plan references and sources')
             ->assertSee('Employer Agreement 2026-01')
-            ->assertSee('Fictional Admin A')
-            ->assertSee('You prepared or edited this draft version on')
-            ->assertDontSee('<button class="primary">Confirm delivery plan</button>', false);
+            ->assertSee('Optional quality check sample')
+            ->assertSee('This exact draft revision is already confirmed as the current delivery plan.');
 
-        // Preparer (adminA) is refused with exact clear reason, leaving plan & history unchanged
-        $historyBefore = count($plan->history);
-        $this->actingAs($adminA)->post(route('delivery.approve', $apprentice), [
-            'version' => $plan->version,
-            'draft_hash' => DeliveryPlan::draftHash($plan->draft),
-        ])->assertSessionHasErrors('version');
-        $this->assertNull(DeliveryPlan::approved($apprentice));
-        $this->assertCount($historyBefore, $plan->fresh()->history);
-
-        // Tutor (non-manager) is forbidden
+        // Tutor (non-manager) is forbidden from confirming or sampling
         $this->actingAs($tutor)->post(route('delivery.approve', $apprentice), [
             'version' => $plan->version,
         ])->assertForbidden();
+        $this->actingAs($tutor)->post(route('delivery.sample', $apprentice), [
+            'finding' => 'satisfactory',
+        ])->assertForbidden();
 
-        // Different eligible approver (adminB) sees the single Confirm delivery plan button
-        $this->actingAs($adminB)->get(route('delivery.show', $apprentice))
-            ->assertOk()
-            ->assertSee('Confirm delivery plan')
-            ->assertSee('Fictional Admin A');
-
-        // Stale draft_hash is rejected so a changed draft must be re-reviewed first
+        // Stale draft_hash is still rejected
         $this->actingAs($adminB)->post(route('delivery.approve', $apprentice), [
             'version' => $plan->version,
             'draft_hash' => str_repeat('a', 64),
         ])->assertSessionHasErrors('version');
-        $this->assertNull(DeliveryPlan::approved($apprentice));
 
-        // Single-action confirmation succeeds with version + draft_hash (no 4 checkboxes needed)
-        $this->actingAs($adminB)->post(route('delivery.approve', $apprentice), [
-            'version' => $plan->version,
-            'draft_hash' => DeliveryPlan::draftHash($plan->draft),
+        // Optional quality sample leaves approved plan, dates and tasks intact
+        $approvedBeforeSample = $plan->fresh()->approved;
+        $this->actingAs($adminB)->post(route('delivery.sample', $apprentice), [
+            'finding' => 'satisfactory',
+            'notes' => 'Checked dates and employer agreement alignment.',
         ])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame($approvedBeforeSample, $plan->fresh()->approved);
+        $this->assertDatabaseHas('delivery_plan_quality_samples', [
+            'apprentice_id' => $apprentice->id,
+            'finding' => 'satisfactory',
+        ]);
 
-        $approved = DeliveryPlan::approved($apprentice->fresh());
-        $this->assertNotNull($approved);
-        $this->assertSame($adminB->id, $approved['approved_by']);
-        $this->assertSame(626.5, (float) $approved['details']['target_hours']);
-
-        // Approved plan is now immediately recognised by Progress Reviews
+        // Approved plan is immediately recognised by Progress Reviews
         $this->actingAs($tutor)->get(route('reviews.create', $apprentice))
             ->assertOk()
             ->assertDontSee('A current approved training plan is needed');
     }
 
-    public function test_employer_change_shows_refresh_first_even_for_preparer_then_independent_approver_confirms(): void
+    public function test_employer_change_shows_refresh_first_then_preparer_or_manager_can_confirm(): void
     {
         [$apprentice, $plan, $adminA, $adminB, $ceo, $tutor, $employer1, $employer2] = $this->setupFixture();
 
-        // Initial confirmation by adminB
-        $this->actingAs($adminB)->post(route('delivery.approve', $apprentice), [
-            'version' => $plan->version,
-            'draft_hash' => DeliveryPlan::draftHash($plan->draft),
-        ])->assertRedirect()->assertSessionHasNoErrors();
         $oldApproved = $plan->fresh()->approved;
 
         // Employer changes (mirrors fictional apprentice 261 scenario)
         $apprentice->employer_id = $employer2->id;
         $apprentice->save();
 
-        // Stale details check runs FIRST — even adminA (original preparer) sees "employer has changed" + Refresh button
+        // Stale details check runs FIRST
         $this->actingAs($adminA)->get(route('delivery.show', $apprentice))
             ->assertOk()
             ->assertSee('Refresh needed before confirmation')
             ->assertSee('The employer has changed since this draft was saved')
             ->assertSee('Refresh draft from current apprentice details');
 
-        // Direct confirmation attempt by adminA returns the employer-changed message (NOT independent-approver)
+        // Direct confirmation attempt returns employer-changed message
         $this->actingAs($adminA)->post(route('delivery.approve', $apprentice), [
             'version' => $plan->fresh()->version,
         ])->assertSessionHasErrors(['version' => 'The employer has changed since this draft was saved. Refresh the plan from the current apprentice details before it can be confirmed.']);
@@ -186,21 +170,15 @@ class Stage1DeliveryPlanApprovalTest extends TestCase
         // Historic approved snapshot untouched until new version is confirmed
         $this->assertSame($oldApproved, $refreshed->approved);
 
-        // adminB (who refreshed it) cannot confirm their own refreshed draft
+        // Under B1.4-B1.5, the same eligible manager (adminB) who refreshed it CAN now confirm in one click
         $this->actingAs($adminB)->post(route('delivery.approve', $apprentice), [
-            'version' => $refreshed->version,
-            'draft_hash' => DeliveryPlan::draftHash($refreshed->draft),
-        ])->assertSessionHasErrors('version');
-
-        // adminA (different eligible approver) CAN now confirm the refreshed draft
-        $this->actingAs($adminA)->post(route('delivery.approve', $apprentice), [
             'version' => $refreshed->version,
             'draft_hash' => DeliveryPlan::draftHash($refreshed->draft),
         ])->assertRedirect()->assertSessionHasNoErrors();
 
         $newApproved = DeliveryPlan::approved($apprentice->fresh());
         $this->assertNotNull($newApproved);
-        $this->assertSame($adminA->id, $newApproved['approved_by']);
+        $this->assertSame($adminB->id, $newApproved['approved_by']);
         $this->assertSame($employer2->id, $newApproved['identity']['employer_id']);
         $this->assertSame(626.5, (float) $newApproved['details']['target_hours']);
     }
@@ -228,11 +206,6 @@ class Stage1DeliveryPlanApprovalTest extends TestCase
     {
         [$apprentice, $plan, $adminA, $adminB, $ceo, $tutor, $employer1, $employer2] = $this->setupFixture();
 
-        // Initially confirmed under employer 1 (mirrors 261 setup on 8 Dec)
-        $this->actingAs($adminB)->post(route('delivery.approve', $apprentice), [
-            'version' => $plan->version,
-            'draft_hash' => DeliveryPlan::draftHash($plan->draft),
-        ])->assertRedirect()->assertSessionHasNoErrors();
         $approvedBlocks = $plan->fresh()->approved['blocks'];
 
         // Employer changes (9 Dec), then Admin A saves calendar (wiping draft.details), then Admin B saves calendar + curriculum
@@ -278,7 +251,7 @@ class Stage1DeliveryPlanApprovalTest extends TestCase
         }
         $this->assertNotEmpty($refreshed->draft['rpl_binding']);
 
-        // Either Admin A or Admin B (who did NOT refresh it) can now confirm in one click!
+        // Under B1.4-B1.5, any eligible Administrator or CEO can confirm in one click!
         $this->actingAs($adminA)->post(route('delivery.approve', $apprentice), [
             'version' => $refreshed->version,
             'draft_hash' => DeliveryPlan::draftHash($refreshed->draft),

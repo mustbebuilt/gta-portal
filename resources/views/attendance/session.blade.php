@@ -12,7 +12,32 @@
         <p>Attendance and OTJ totals exclude this session.</p>
     </section>
 @endif
-<details class="panel"><summary>Session plan and breaks</summary><p class="recorded-answer">{{ $session->planned_learning }}</p><p>Excluded periods: @forelse($session->breaks as $break){{ $break['start'] }}–{{ $break['end'] }} @empty None recorded @endforelse</p><p class="muted">This register keeps the apprentice list saved for this session. Changes to the group do not rewrite past attendance.</p></details>
+<details class="panel"><summary>Session plan and breaks</summary><p class="recorded-answer">{{ $session->planned_learning }}</p><p>Excluded periods: @forelse($session->breaks as $break){{ $break['start'] }}–{{ $break['end'] }} @empty None recorded @endforelse</p>@if($session->coverTutor)<p><strong>Authorised cover tutor (this session only):</strong> {{ $session->coverTutor->name }} — {{ $session->cover_reason }}</p>@endif<p class="muted">This register keeps the apprentice list saved for this session. Changes to the group do not rewrite past attendance.</p></details>
+@if(\App\Support\LearningAccess::manager(auth()->user()) && $session->state !== 'Cancelled')
+<details class="panel"><summary>Authorise cover tutor for this session</summary>
+<form method="post" action="{{ route('attendance.cover-tutor', $session) }}">
+    @csrf
+    <input type="hidden" name="version" value="{{ $session->version }}">
+    <div class="form-grid">
+        <div>
+            <label for="cover-tutor-select">Cover tutor (session-only access)</label>
+            <select id="cover-tutor-select" name="cover_tutor_id">
+                <option value="">No cover tutor assigned</option>
+                @foreach(($tutors ?? collect()) as $coverOption)
+                    <option value="{{ $coverOption->id }}" @selected((int) $session->cover_tutor_id === (int) $coverOption->id)>{{ $coverOption->name }}</option>
+                @endforeach
+            </select>
+        </div>
+        <div>
+            <label for="cover-reason">Authorisation reason</label>
+            <input id="cover-reason" name="cover_reason" maxlength="500" value="{{ old('cover_reason', $session->cover_reason) }}">
+        </div>
+    </div>
+    <p class="muted">Authorising cover grants access only to this specific session register. Permanent tutor and group access stay unchanged.</p>
+    <div class="form-actions"><button>Save cover authorisation</button></div>
+</form>
+</details>
+@endif
 @if($session->state !== 'Cancelled' && $registerReadiness['ended'])
 <form method="post" data-compact-register data-start="{{ substr($session->start_time,0,5) }}" data-end="{{ substr($session->end_time,0,5) }}" action="{{ route('attendance.save', ['session'=>$session, ...\App\Support\Workday83::returnParameters(request())]) }}">@csrf @foreach($nextScope83 as $key=>$value)<input type="hidden" name="next_scope[{{$key}}]" value="{{$value}}">@endforeach<input type="hidden" name="version" value="{{ $session->version }}">
 @if($session->marks->isNotEmpty())
@@ -49,7 +74,7 @@
 <div class="form-grid"><div><label for="code-{{ $a->id }}">Attendance code</label><select id="code-{{ $a->id }}" name="marks[{{ $a->id }}][code]" @required($session->regular_week !== null)><option value="">Not marked</option>@foreach(\App\Support\AttendanceMath::CODES as $code=>$label)<option value="{{ $code }}" @selected(old('marks.'.$a->id.'.code',$m?->code)===$code)>{{ $label }}</option>@endforeach</select></div></div>@if(!$m)
 <label class="check" data-bulk-row hidden><input type="checkbox" data-bulk-select> Include {{ $a->first_name }} {{ $a->last_name }} in full-session attendance</label>
 @endif
-<button type="button" data-full-session hidden>Attended for the full session</button><p class="muted" data-full-session-status role="status"></p>@if($m)<p class="muted">Recorded: {{$m->arrival??'Time not set'}}–{{$m->departure??'Time not set'}} · OTJ {{$m->otj_confirmed?number_format($m->otj_minutes/60,2).' hours':'Not confirmed'}}</p>@endif
+<button type="button" data-full-session hidden>Attended for the full session</button><p class="muted" data-full-session-status role="status"></p>@if($m)<p class="muted">Recorded: {{$m->arrival??'Time not set'}}–{{$m->departure??'Time not set'}} · OTJ {{$m->otj_decision==='explicit_none' ? 'No eligible OTJ (confirmed)' : ($m->otj_confirmed ? number_format($m->otj_minutes/60,2).' hours' : 'Not confirmed')}}</p>@endif
 @php($personErrors83=old('marks.'.$a->id)!==null || $errors->has('marks') || collect($errors->keys())->contains(fn($key)=>str_starts_with($key,'marks.'.$a->id.'.')))
 <details @if($personErrors83)open @endif><summary>Change times, OTJ minutes or notes</summary><div class="form-grid"><div><label for="arrival-{{ $a->id }}">Actual arrival (attended codes)</label><input id="arrival-{{ $a->id }}" name="marks[{{ $a->id }}][arrival]" type="time" value="{{ old('marks.'.$a->id.'.arrival',$m?->arrival) }}"></div><div><label for="departure-{{ $a->id }}">Actual departure (attended codes)</label><input id="departure-{{ $a->id }}" name="marks[{{ $a->id }}][departure]" type="time" value="{{ old('marks.'.$a->id.'.departure',$m?->departure) }}"></div><div><label for="minutes-{{ $a->id }}">Eligible OTJ minutes, if reducing the proposal</label><input id="minutes-{{ $a->id }}" name="marks[{{ $a->id }}][minutes]" type="number" step="1" min="0" value="{{ old('marks.'.$a->id.'.minutes',$m?->otj_confirmed?$m->otj_minutes:null) }}"><p class="muted">For group OTJ, leave blank for full attendance. Enter actual minutes for an exception.</p></div><div><label for="adjustment-{{ $a->id }}">Reason for reducing eligible minutes</label><textarea id="adjustment-{{ $a->id }}" name="marks[{{ $a->id }}][adjustment]">{{ old('marks.'.$a->id.'.adjustment',$m?->adjustment) }}</textarea></div><div><label for="comment-{{ $a->id }}">Attendance comment</label><textarea id="comment-{{ $a->id }}" name="marks[{{ $a->id }}][comment]">{{ old('marks.'.$a->id.'.comment',$m?->comment) }}</textarea></div></div></details>
 <label class="check" data-individual-otj><input type="checkbox" name="marks[{{ $a->id }}][otj_confirmed]" value="1" @checked(old('marks.'.$a->id) !== null ? old('marks.'.$a->id.'.otj_confirmed') : $m?->otj_confirmed)>Confirm eligible OTJ delivered for this apprentice</label>
@@ -65,6 +90,14 @@
 @endforeach
 </select></label>
 @endforeach
+</details>
+<details @if(!empty($structuredTraining['individual_activities'][$a->id])) open @endif><summary>Flexible training day activity</summary>
+    <div class="form-grid">
+        <div><label for="flex-subject-{{ $a->id }}">Individual activity / subject</label><input id="flex-subject-{{ $a->id }}" name="training[individual_activities][{{ $a->id }}][subject]" maxlength="250" value="{{ old('training.individual_activities.'.$a->id.'.subject', $structuredTraining['individual_activities'][$a->id]['subject'] ?? '') }}"></div>
+        <div><label for="flex-block-{{ $a->id }}">Block (1–12)</label><input id="flex-block-{{ $a->id }}" type="number" min="1" max="12" name="training[individual_activities][{{ $a->id }}][block]" value="{{ old('training.individual_activities.'.$a->id.'.block', $structuredTraining['individual_activities'][$a->id]['block'] ?? '') }}"></div>
+        <div><label for="flex-ksbs-{{ $a->id }}">KSBs covered</label><input id="flex-ksbs-{{ $a->id }}" name="training[individual_activities][{{ $a->id }}][ksbs]" maxlength="250" value="{{ old('training.individual_activities.'.$a->id.'.ksbs', $structuredTraining['individual_activities'][$a->id]['ksbs'] ?? '') }}"></div>
+        <div><label for="flex-notes-{{ $a->id }}">Activity notes</label><input id="flex-notes-{{ $a->id }}" name="training[individual_activities][{{ $a->id }}][notes]" maxlength="1000" value="{{ old('training.individual_activities.'.$a->id.'.notes', $structuredTraining['individual_activities'][$a->id]['notes'] ?? '') }}"></div>
+    </div>
 </details>
 @include('attendance.monthly-development', ['record' => $monthlyDevelopment->get($a->id)])
 </section>
@@ -92,7 +125,7 @@
 </div>
 <p class="muted">Group minutes apply to full attendance. Open an apprentice’s attendance details for late arrival, early departure, technical courses or missed vocational training.</p>
 <label class="check"><input type="checkbox" name="weekly_confirmed" value="1" @checked(old('weekly_confirmed'))> Confirm this register and the eligible training actually attended in paid work time, excluding breaks and ineligible activities.</label>
-<div class="form-actions">@if($nextRegister83)<button class="primary" name="after_save" value="next">Save and open next register</button>@endif<button @class(['primary'=>!$nextRegister83]) name="after_save" value="stay">{{ $session->regular_week ? 'Submit register' : 'Save actual register' }}</button></div></section>
+<div class="form-actions">@if($nextRegister83)<button class="primary" name="after_save" value="next">Save and open next register</button>@endif<button @class(['primary'=>!$nextRegister83]) name="after_save" value="stay">{{ $session->regular_week ? 'Submit register' : 'Save actual register' }}</button><button type="submit" name="save_mode" value="draft" formnovalidate>Save draft</button></div></section>
 </form>
 @elseif($session->state !== 'Cancelled')
     <section class="panel">

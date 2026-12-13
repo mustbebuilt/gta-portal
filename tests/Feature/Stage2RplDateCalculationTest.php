@@ -215,19 +215,14 @@ class Stage2RplDateCalculationTest extends TestCase
         $this->assertSame($expectedReducedDates['programme_end'], $apprentice->planned_end_date->toDateString());
 
         $plan = IndividualDeliveryPlan::where('apprentice_id', $apprentice->id)->firstOrFail();
-        $this->assertNull($plan->approved);
-        $this->assertSame($expectedReducedDates['practical_end'], $plan->draft['details']['practical_end_date']);
-        $this->assertSame($expectedReducedDates['programme_end'], $plan->draft['details']['apprenticeship_end_date']);
-        $this->assertSame($expectedReducedDates['practical_end'], $plan->draft['details']['calculated_practical_end_date']);
-        $this->assertSame($expectedReducedDates['programme_end'], $plan->draft['details']['calculated_apprenticeship_end_date']);
-        $this->assertArrayNotHasKey('date_override', $plan->draft['details']);
-        $this->assertSame($expectedReducedDates['practical_end'], $plan->draft['blocks'][9]['end']);
-        $this->assertSame($expectedReducedDates['programme_end'], $plan->draft['blocks'][11]['end']);
-
-        $this->actingAs($approver)->post(route('delivery.approve', $apprentice), [
-            'version' => $plan->version,
-            'draft_hash' => DeliveryPlan::draftHash($plan->draft),
-        ])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertNotNull($plan->approved);
+        $this->assertSame($expectedReducedDates['practical_end'], $plan->approved['details']['practical_end_date']);
+        $this->assertSame($expectedReducedDates['programme_end'], $plan->approved['details']['apprenticeship_end_date']);
+        $this->assertSame($expectedReducedDates['practical_end'], $plan->approved['details']['calculated_practical_end_date']);
+        $this->assertSame($expectedReducedDates['programme_end'], $plan->approved['details']['calculated_apprenticeship_end_date']);
+        $this->assertArrayNotHasKey('date_override', $plan->approved['details']);
+        $this->assertSame($expectedReducedDates['practical_end'], $plan->approved['blocks'][9]['end']);
+        $this->assertSame($expectedReducedDates['programme_end'], $plan->approved['blocks'][11]['end']);
 
         $this->actingAs($approver)->get(route('delivery.pdf', $apprentice))->assertOk();
     }
@@ -358,12 +353,8 @@ class Stage2RplDateCalculationTest extends TestCase
             ->assertSee($reason)
             ->assertSee($calculated['practical_end']);
 
-        $this->actingAs($approver)->post(route('delivery.approve', $apprentice), [
-            'version' => $plan->version,
-            'draft_hash' => DeliveryPlan::draftHash($plan->draft),
-        ])->assertRedirect()->assertSessionHasNoErrors();
-
         $plan->refresh();
+        $this->assertNotNull($plan->approved);
         $this->assertSame($reason, $plan->approved['details']['date_override_reason']);
         $this->actingAs($approver)->get(route('delivery.pdf', $apprentice))->assertOk();
     }
@@ -396,11 +387,8 @@ class Stage2RplDateCalculationTest extends TestCase
 
         $apprentice = Apprentice::where('reference', 'S2STALE-01')->firstOrFail();
         $plan = IndividualDeliveryPlan::where('apprentice_id', $apprentice->id)->firstOrFail();
-        $this->actingAs($approver)->post(route('delivery.approve', $apprentice), [
-            'version' => $plan->version,
-            'draft_hash' => DeliveryPlan::draftHash($plan->draft),
-        ])->assertRedirect()->assertSessionHasNoErrors();
         $originalApproved = DeliveryPlan::approved($apprentice);
+        $this->assertNotNull($originalApproved);
         $this->assertSame('2029-05-15', $originalApproved['details']['practical_end_date']);
 
         // Reopen setup as admin and apply RPL so the override becomes stale
@@ -461,9 +449,8 @@ class Stage2RplDateCalculationTest extends TestCase
         $plan->refresh();
         $this->assertSame($newCalculated['practical_end'], $plan->draft['details']['practical_end_date']);
         $this->assertArrayNotHasKey('date_override', $plan->draft['details']);
-        // Previous approved snapshot is retained unchanged until a revised draft is independently confirmed
-        $this->assertSame($originalApproved['hash'], $plan->approved['hash']);
-        $this->assertSame('2029-05-15', $plan->approved['details']['practical_end_date']);
+        // Single confirmation in setup Step 7 adopts the recalculated dates onto the current confirmed plan
+        $this->assertSame($newCalculated['practical_end'], $plan->approved['details']['practical_end_date']);
     }
 
     public function test_stale_override_can_be_explicitly_kept_with_updated_reason_after_start_date_change(): void

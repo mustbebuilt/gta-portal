@@ -36,8 +36,14 @@
 <p class="notice">Provider approval covers this operational delivery plan. Participant signatures, funding/price approval and formal KSB achievement remain separate. Maths/English hours and EPA assessment do not count toward the occupational target here.</p>
 <section class="panel">
     <h2>Current approved plan</h2>
+    @if(!empty($planStatus['reconciliation_warning']))
+        <p class="errors" role="alert" data-plan-reconciliation-warning>{{ $planStatus['reconciliation_warning'] }}</p>
+    @endif
+    @if(!empty($planStatus['original_confirmation_label']) && !empty($planStatus['has_distinct_events']))
+        <p class="muted">Original confirmation: {{ $planStatus['original_confirmation_label'] }} · Latest provider approval: {{ $planStatus['provider_approval_label'] }}</p>
+    @endif
     @if($approved)
-        <p class="status achieved">Provider approved · {{ $approved['approved_at'] }}</p>
+        <p class="status achieved">Provider approved · {{ $approved['approved_at'] }}@if(!empty($planStatus['provider_approval_label'])) ({{ $planStatus['provider_approval_label'] }})@endif</p>
         <p>Controlled plan: {{ $approved['details']['source_ref'] }} · Occupational target: {{ $approved['details']['target_hours'] }} hours.</p>
         <div class="table-wrap">
             <table>
@@ -189,7 +195,7 @@
 
     <section class="panel" id="confirm-delivery-plan" aria-labelledby="confirm-plan-heading">
         <h2 id="confirm-plan-heading">Confirm delivery plan</h2>
-        <p>A different eligible Administrator or CEO must review this complete draft summary and confirm it once. Saving amendments keeps any previous approved snapshot in use until the new version is confirmed.</p>
+        <p>Review this complete draft summary and confirm it in one action. Saving amendments keeps any previous approved snapshot in use until the new version is confirmed; optional quality checks can be sampled separately after confirmation.</p>
         <dl class="details-grid">
             <div>
                 <dt>Apprentice</dt>
@@ -262,6 +268,32 @@
             @if($approvalStatus['missing_release'] ?? false)
                 <p><a class="button" href="{{ $releaseInfo['source_url'] }}">Complete employer release arrangements in {{ $releaseInfo['source_label'] }}</a></p>
             @endif
+        @endif
+
+        @if($row?->active && $approved)
+            <details id="delivery-quality-sampling">
+                <summary>Optional quality check sample ({{ ($planStatus['samples'] ?? collect())->count() }})</summary>
+                <p class="muted">Recording a quality check sample leaves the confirmed delivery plan, dates and allocated tasks intact.</p>
+                <form method="post" action="{{ route('delivery.sample', $apprentice) }}">
+                    @csrf
+                    <label for="sample-finding">Sample finding</label>
+                    <select id="sample-finding" name="finding" required>
+                        @foreach(\App\Models\DeliveryPlanQualitySample::FINDINGS as $value => $label)
+                            <option value="{{ $value }}">{{ $label }}</option>
+                        @endforeach
+                    </select>
+                    <label for="sample-notes">Sample notes</label>
+                    <textarea id="sample-notes" name="notes" maxlength="2000"></textarea>
+                    <label for="sample-followup">Follow-up action (optional)</label>
+                    <input id="sample-followup" name="follow_up_action" maxlength="2000">
+                    <button>Record quality sample</button>
+                </form>
+                @forelse(($planStatus['samples'] ?? collect()) as $sample)
+                    <p>{{ $sample->sampled_at->timezone(config('app.timezone'))->format('j M Y H:i') }} · {{ \App\Models\DeliveryPlanQualitySample::FINDINGS[$sample->finding] ?? $sample->finding }} · {{ $sample->sampler?->name ?? 'Staff '.$sample->sampled_by }}@if($sample->notes) — {{ $sample->notes }}@endif</p>
+                @empty
+                    <p class="muted">No quality samples recorded for this plan yet.</p>
+                @endforelse
+            </details>
         @endif
 
         @if($row?->active)

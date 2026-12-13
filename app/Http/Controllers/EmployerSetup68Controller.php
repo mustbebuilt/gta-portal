@@ -2,9 +2,10 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\{Apprentice, Employer, EmployerApprenticeGrant, ProgrammeOutcome};
+use App\Models\{Apprentice, Employer, EmployerApprenticeGrant, ProgrammeOutcome, ScheduledEmployerTransfer};
 use App\Support\AssignmentHistory;
 use App\Support\EmployerActions;
+use App\Support\EmployerTransferService;
 use App\Support\EntryContext;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -41,12 +42,21 @@ class EmployerSetup68Controller extends Controller
         $choices = $person && ! $employer ? Employer::where('active', true)->where('id', '!=', $person->employer_id ?? 0)
             ->orderBy('name')->orderBy('reference')->get(['id', 'name', 'reference', 'record_version']) : collect();
 
+        $scheduledTransfers = $person
+            ? ScheduledEmployerTransfer::with('toEmployer:id,name,reference')
+                ->where('apprentice_id', $person->id)
+                ->where('status', 'scheduled')
+                ->orderBy('effective_on')
+                ->get()
+            : collect();
+
         return response()->view('setup68.employer', [
             'choices' => $choices,
             'token' => old('token', (string) Str::uuid()),
             'matches' => $matches,
             'apprentice' => $person,
             'employer' => $employer,
+            'scheduledTransfers' => $scheduledTransfers,
             'people' => $people?->orderBy('last_name')->orderBy('first_name')->get(['id', 'first_name', 'last_name', 'reference']),
         ])->header('Cache-Control', 'private, no-store');
     }
@@ -63,41 +73,26 @@ class EmployerSetup68Controller extends Controller
             'version' => ['required', 'integer', 'min:1'],
             'employer_id' => ['required', 'integer', 'min:1'],
             'employer_version' => ['required', 'integer', 'min:1'],
-            'effective_on' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
+            'effective_on' => ['required', 'date_format:Y-m-d'],
             'reason' => ['nullable', 'string', 'max:500'],
         ]);
 
-        DB::transaction(function () use ($request, $apprentice, $input): void {
-            $profile = Apprentice::whereKey($apprentice->id)->lockForUpdate()->firstOrFail();
-            $actor = EmployerActions::actor($request->user(), (int) $request->session()->get('auth_version'), $profile, true);
-            abort_if(ProgrammeOutcome::closed()->where('apprentice_id', $profile->id)->exists(), 404);
-            if ($profile->version !== (int) $input['version']) {
-                throw ValidationException::withMessages(['version' => 'The apprentice record changed. Reopen the employer change before saving.']);
-            }
-            $employer = Employer::whereKey($input['employer_id'])->lockForUpdate()->first();
-            if (! $employer?->active || $employer->record_version !== (int) $input['employer_version']) {
-                throw ValidationException::withMessages(['employer_id' => 'The employer record changed. Select it again from the directory.']);
-            }
-            if ($profile->employer_id === $employer->id) {
-                return;
-            }
-            $before = $profile->only(AssignmentHistory::KEYS);
-            $profile->employer_id = $employer->id;
-            $profile->employer = $employer->name;
-            $profile->version++;
-            $profile->save();
-            AssignmentHistory::record($profile, $actor->id, $before);
-            EntryContext::employment($actor, $profile, [
-                'entry_employer_id' => $employer->id,
-                'effective_on' => $input['effective_on'],
-                'reason' => $input['reason'] ?? ($before['employer_id'] ? 'Employer changed' : 'Employer linked'),
-            ]);
-            $grants = EmployerApprenticeGrant::where('apprentice_id', $profile->id)
-                ->where('active', true)->orderBy('id')->get();
-            foreach ($grants as $grant) {
-                EmployerActions::revoke($actor, $actor->auth_version, $grant, $grant->version, 'Linked employer changed');
-            }
-        });
+        $employer = Employer::whereKey($input['employer_id'])->firstOrFail();
+        $outcome = EmployerTransferService::scheduleOrApply(
+            $request->user(),
+            (int) $request->session()->get('auth_version'),
+            $apprentice,
+            $employer,
+            (int) $input['version'],
+            (int) $input['employer_version'],
+            $input['effective_on'],
+            $input['reason'] ?? null,
+        );
+
+        if ($outcome === 'scheduled') {
+            return to_route('employer68.show', ['apprentice' => $apprentice->id])
+                ->with('status', 'Employer transfer scheduled for '.$input['effective_on'].'. Former workplace access remains active until that date.');
+        }
 
         return to_route('apprentices.edit', ['apprentice' => $apprentice, 'link_employer' => $input['employer_id']])
             ->with('status', 'Employer link saved.');

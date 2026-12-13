@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class AttendanceMark extends Model
 {
-    protected $fillable = ['training_session_id', 'apprentice_id', 'code', 'arrival', 'departure', 'otj_minutes', 'parts', 'comment', 'adjustment', 'otj_confirmed', 'recorded_by'];
+    protected $fillable = ['training_session_id', 'apprentice_id', 'code', 'arrival', 'departure', 'otj_minutes', 'parts', 'comment', 'adjustment', 'otj_confirmed', 'otj_decision', 'recorded_by'];
 
     protected function casts(): array
     {

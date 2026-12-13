@@ -75,20 +75,28 @@ class PortalHome120
         $nextRegister = Workday83::nextRegister($user);
         $draft = self::latestDraft($user);
 
-        $doNow = $firstUnlinked
+        $endedUnmarked = ($nextRegister && ($nextRegister['bucket'] ?? null) === 'needs-register') ? $nextRegister : null;
+        $notEndedRegister = ($nextRegister && ($nextRegister['bucket'] ?? null) === 'not-ended') ? $nextRegister : null;
+
+        $unlinkedCard = $firstUnlinked
             ? [
                 'title' => 'Set up apprentice login',
                 'detail' => trim($firstUnlinked->first_name.' '.$firstUnlinked->last_name).' · '.$firstUnlinked->reference,
                 'cta' => 'Open login setup',
                 'href' => route('apprentice-onboarding.show', $firstUnlinked),
             ]
-            : ($nextRegister
-                ? self::registerCard($nextRegister, 'Check open register')
-                : null);
+            : null;
 
-        $dueSoon = $nextRegister && $firstUnlinked
-            ? self::registerCard($nextRegister, 'Check open register')
-            : self::overdueMarkingCard(null);
+        if ($endedUnmarked) {
+            $doNow = self::registerCard($endedUnmarked, 'Register needs attention');
+            $dueSoon = $unlinkedCard
+                ?? ($notEndedRegister ? self::registerCard($notEndedRegister, 'Check open register') : self::overdueMarkingCard(null));
+        } else {
+            $doNow = $unlinkedCard;
+            $dueSoon = $notEndedRegister
+                ? self::registerCard($notEndedRegister, 'Check open register')
+                : self::overdueMarkingCard(null);
+        }
 
         return [
             'scope' => 'Portal administration and authorised records.',
@@ -101,8 +109,8 @@ class PortalHome120
                 'unit' => 'records',
                 'bars' => [
                     ['label' => 'Need a login link', 'count' => $unlinkedCount, 'tone' => $unlinkedCount > 0 ? 'attention' : 'complete', 'href' => route('apprentice-onboarding.index', ['state' => 'unlinked'])],
-                    ['label' => 'Setup in progress', 'count' => $draftSetups, 'tone' => 'active', 'href' => route('setup68.index')],
-                    ['label' => 'Ready to confirm', 'count' => $readySetups, 'tone' => 'complete', 'href' => route('setup68.index')],
+                    ['label' => 'Setup in progress', 'count' => $draftSetups, 'tone' => 'active', 'href' => $draftSetups > 0 ? route('setup68.index', ['state' => 'Draft']) : null],
+                    ['label' => 'Ready to confirm', 'count' => $readySetups, 'tone' => 'complete', 'href' => $readySetups > 0 ? route('setup68.index', ['state' => 'Ready']) : null],
                 ],
             ],
         ];
@@ -492,10 +500,18 @@ class PortalHome120
     private static function registerCard(array $nextRegister, string $title): array
     {
         $session = $nextRegister['session'];
+        $detail = $session->name.' · '.$session->session_date->format('D j M Y');
+        if (($nextRegister['bucket'] ?? null) === 'needs-register' && ($nextRegister['missing_codes'] ?? 0) > 0) {
+            $missing = (int) $nextRegister['missing_codes'];
+            $roster = (int) ($nextRegister['roster'] ?? $missing);
+            $detail .= ' · '.$missing.' of '.$roster.' attendance '.($missing === 1 ? 'code' : 'codes').' missing';
+        } elseif (($nextRegister['bucket'] ?? null) === 'not-ended') {
+            $detail .= ' · Not yet ended';
+        }
 
         return [
             'title' => $title,
-            'detail' => $session->name.' · '.$session->session_date->format('D j M Y'),
+            'detail' => $detail,
             'cta' => 'Open register',
             'href' => route('attendance.show', $session),
         ];

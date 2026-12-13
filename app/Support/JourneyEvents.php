@@ -28,19 +28,12 @@ class JourneyEvents
     {
         $events = [];
         if ($a->start_date) {
-            $events[] = ['date' => $a->start_date->toDateString(), 'type' => 'Induction', 'title' => 'First day in learning', 'detail' => 'Recorded start date', 'url' => route('apprentices.show', $a)];
+            $events[] = ['date' => $a->start_date->toDateString(), 'type' => 'Induction', 'title' => 'First day in learning', 'detail' => 'Recorded start date', 'url' => route('apprentices.show', $a), 'sort_order' => 0];
         }
-        $approvedPlan = DeliveryPlan::approved($a);
-        if ($approvedPlan && filled($approvedPlan['approved_at'] ?? null)) {
-            $planDate = substr((string) $approvedPlan['approved_at'], 0, 10);
-            if (self::recordedDate($planDate)) {
-                $events[] = [
-                    'date' => $planDate,
-                    'type' => 'Training plan',
-                    'title' => 'Individual plan agreed',
-                    'detail' => 'Starting point, prior learning, training hours and Maths and English targets recorded.',
-                    'url' => route('delivery.show', $a),
-                ];
+        $planSummary = DeliveryPlan::statusSummary($a);
+        foreach ($planSummary['events'] as $planEvent) {
+            if (self::recordedDate($planEvent['date'] ?? null)) {
+                $events[] = $planEvent;
             }
         }
         foreach (LearningTask::where('apprentice_id', $a->id)->where('status', 'Approved')->get() as $t) {
@@ -86,6 +79,9 @@ class JourneyEvents
                     'title' => $employerName ? 'Employer changed: '.$employerName : 'Employer change recorded',
                     'detail' => 'Recorded employer change effective '.$ev->effective_on->format('d/m/Y').'.',
                     'url' => route('apprentices.show', $a),
+                    'sort_order' => 50,
+                    'recorded_at' => $ev->created_at?->toIso8601String() ?? '',
+                    'sequence' => (int) $ev->id,
                 ];
             }
         }
@@ -144,10 +140,39 @@ class JourneyEvents
             }
         }
         // Malformed legacy dates must not become milestones or break date rendering.
-        $events=array_values(array_filter($events,fn($e)=>self::recordedDate($e['date']??null)));
-        usort($events, fn ($x, $y) => strcmp($x['date'], $y['date']) ?: strcmp($x['title'], $y['title']));
+        $events = self::sortEvents(array_values(array_filter($events, fn ($e) => self::recordedDate($e['date'] ?? null))));
 
         return array_values(array_filter($events, fn ($e) => $e['date'] <= today()->toDateString()));
+    }
+
+    public static function sortEvents(array $events): array
+    {
+        usort($events, static function (array $x, array $y): int {
+            $dateCmp = strcmp((string) ($x['date'] ?? ''), (string) ($y['date'] ?? ''));
+            if ($dateCmp !== 0) {
+                return $dateCmp;
+            }
+            $orderCmp = ((int) ($x['sort_order'] ?? 50)) <=> ((int) ($y['sort_order'] ?? 50));
+            if ($orderCmp !== 0) {
+                return $orderCmp;
+            }
+            $recX = (string) ($x['recorded_at'] ?? '');
+            $recY = (string) ($y['recorded_at'] ?? '');
+            if ($recX !== '' && $recY !== '') {
+                $recCmp = strcmp($recX, $recY);
+                if ($recCmp !== 0) {
+                    return $recCmp;
+                }
+            }
+            $seqCmp = ((int) ($x['sequence'] ?? 0)) <=> ((int) ($y['sequence'] ?? 0));
+            if ($seqCmp !== 0) {
+                return $seqCmp;
+            }
+
+            return strcmp((string) ($x['title'] ?? ''), (string) ($y['title'] ?? ''));
+        });
+
+        return $events;
     }
 
     public static function upcoming(Apprentice $a): array

@@ -103,6 +103,8 @@ class ApprenticeController extends Controller
     public function show(Request $request, Apprentice $apprentice): View
     {
         Gate::authorize('view', $apprentice);
+        \App\Support\EmployerTransferService::applyDue($apprentice->id);
+        $apprentice->refresh();
         $listOrigin = ApprenticeList::origin($request);
         $workContext = \App\Support\Workday83::returnParameters($request);
         $approvedPlan = \App\Support\DeliveryPlan::approved($apprentice);
@@ -129,6 +131,7 @@ class ApprenticeController extends Controller
             'listUrl' => route('apprentices.index', $listOrigin['list'] ?? []),
             'progressUrl' => route('progress66.index', ['apprentice'=>$apprentice->id, 'from_record'=>1, ...$listOrigin, ...$workContext]),
             'approvedPlan' => $approvedPlan,
+            'planStatus' => \App\Support\DeliveryPlan::statusSummary($apprentice),
             'archived' => $archived,
             'otjHeadline' => $trainingAccess ? OtjPosition::headline(OtjPosition::forApprentice($apprentice)) : null,
             'apprentice' => $apprentice->load(['tutor', 'programmeRecord', 'employerRecord', 'groupRecord', 'mentor', 'careersAdviser', 'mathsTutor', 'englishTutor']),
@@ -151,8 +154,12 @@ class ApprenticeController extends Controller
             $target = $request->validate(['link_employer'=>['required','integer','min:1']]);
             $employer = Employer::where('active', true)->findOrFail($target['link_employer']);
             $access = $apprentice->employer_id === $employer->id ? EmployerActions::directoryContact($apprentice, $employer) : null;
+            $directoryState = EmployerActions::directoryState($apprentice, $employer);
+            $transferPreview = $apprentice->employer_id !== $employer->id
+                ? \App\Support\EmployerTransferService::preview($apprentice, $employer, today()->toDateString())
+                : null;
 
-            return response()->view('setup68.link-employer', compact('apprentice', 'employer', 'access'))
+            return response()->view('setup68.link-employer', compact('apprentice', 'employer', 'access', 'directoryState', 'transferPreview'))
                 ->header('Cache-Control', 'no-store, private');
         }
 

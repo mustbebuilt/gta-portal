@@ -7,6 +7,7 @@ use App\Models\Apprentice;
 use App\Models\ApprenticeSetupDraft68 as Draft;
 use App\Models\Employer;
 use App\Models\IndividualDeliveryPlan;
+use App\Models\LearningBlockControl;
 use App\Models\LearningTask;
 use App\Models\Programme;
 use App\Models\ProgrammeOutcome;
@@ -245,7 +246,7 @@ class GuidedSetup68
                     $v['agreement_binding'] = Rpl68::hash([self::employerKey($v), $v['record_version'] ?? null, $p['rpl'] ?? [], $v['agreement_ref'] ?? null]);
                 }$p['employer'] = $v;
             } elseif ($step === 6) {
-                $p['functional_skills82'] = FunctionalSkillsSetup82::validate($input);
+                $p['functional_skills82'] = FunctionalSkillsSetup82::validate($input, ['maths', 'english'], $d->apprentice_id);
                 $p['fs_outcome_version82'] = (int) ($input['record_version82'] ?? 0);
                 unset($p['fs_applied82']);
             } else {
@@ -788,19 +789,57 @@ class GuidedSetup68
             if (! $plan->exists) {
                 $plan->approved = null;
                 $plan->active = false;
+                $plan->history = [];
             }
-            $plan->history = [...($plan->history ?? []), [
-                'event' => 'setup68_plan_draft_created',
-                'by' => $u->id,
-                'at' => now()->toIso8601String(),
-                'draft_hash' => $draftHash,
-                ...($isOverride ? ['date_override' => true, 'override_reason' => $overrideReason, 'calculated_dates' => $proposed] : []),
-                ...($agreedDates && $previousPlan ? ['previous_dates' => $previousPlan['details'], 'previous_schedule' => $previousPlan['blocks']] : []),
-            ]];
+            $nextPlanVersion = $plan->exists ? ((int) $plan->version + 1) : 1;
+            $planEvent = 'setup68_plan_draft_created';
+            $approvedHash = null;
+
             if ($plan->exists) {
                 $plan->version++;
             }
             $plan->save();
+
+            $approvalStatus = DeliveryPlan::approvalStatus($u, $a, $plan, true);
+            if ($approvalStatus['can_approve']) {
+                $approvedSnapshot = DeliveryPlan::buildApprovedSnapshot($u, $plan, $draftPlan, $approvalStatus, $nextPlanVersion);
+                $plan->approved = $approvedSnapshot;
+                $plan->active = true;
+                $planEvent = 'setup68_plan_confirmed';
+                $approvedHash = $approvedSnapshot['hash'];
+            }
+
+            $plan->history = [...($plan->history ?? []), [
+                'event' => $planEvent,
+                'by' => $u->id,
+                'at' => now()->toIso8601String(),
+                'draft_hash' => $draftHash,
+                ...($approvedHash ? ['approved_hash' => $approvedHash] : []),
+                ...($isOverride ? ['date_override' => true, 'override_reason' => $overrideReason, 'calculated_dates' => $proposed] : []),
+                ...($agreedDates && $previousPlan ? ['previous_dates' => $previousPlan['details'], 'previous_schedule' => $previousPlan['blocks']] : []),
+            ]];
+            $plan->save();
+
+            // Allocate initial programme task slots once if none exist yet and the technical catalogue is verified.
+            $catalogueKey = TaskCatalogue::allocationKey($a);
+            if ($catalogueKey !== null && LearningTask::where('apprentice_id', $a->id)->doesntExist() && CurriculumSources::release($catalogueKey)['technical_ok']) {
+                foreach (TaskCatalogue::tasks($catalogueKey) as $taskRow) {
+                    $task = new LearningTask([
+                        'apprentice_id' => $a->id,
+                        'reference' => $taskRow['id'],
+                        'block' => $taskRow['block'],
+                        'title' => $taskRow['title'],
+                        'theme' => $taskRow['theme'],
+                        'template' => [...TaskCatalogue::template($taskRow['id'], $catalogueKey), 'catalogueId' => $catalogueKey],
+                    ]);
+                    $task->status = $task->template['kind'] === 'source-pending' ? 'Source required' : 'Draft';
+                    $task->save();
+                }
+                LearningBlockControl::firstOrCreate(
+                    ['apprentice_id' => $a->id],
+                    ['enabled' => true, 'exceptions' => [], 'history' => [['event' => 'new_allocation', 'by' => $u->id, 'at' => now()->toIso8601String()]]]
+                );
+            }
             $p['employer'] = ['id' => $employer->id, 'record_version' => $employer->record_version, 'use_contact' => $e['use_contact'] ?? false, 'agreement_ref' => $e['agreement_ref'] ?? null, 'agreement_verified' => $e['agreement_verified'] ?? false];
             if ($p['employer']['agreement_verified']) {
                 $p['employer']['agreement_binding'] = Rpl68::hash([self::employerKey($p['employer']), $employer->record_version, $p['rpl'], $e['agreement_ref'] ?? null]);

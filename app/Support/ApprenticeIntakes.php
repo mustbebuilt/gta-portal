@@ -1,6 +1,6 @@
 <?php
 namespace App\Support;
-use App\Models\{User,Apprentice,Programme,Employer,TutorGroup,LearningTask,ApprenticeIntakeBatch as Batch};
+use App\Models\{User,Apprentice,ApprenticeSetupDraft68,Programme,ProgrammeSetupTemplate68,Employer,TutorGroup,LearningTask,ApprenticeIntakeBatch as Batch};
 use Illuminate\Support\Facades\{DB,Crypt,Validator};
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -66,5 +66,119 @@ class ApprenticeIntakes {
  }
  public static function cohort(Batch $b):array {
   if(!self::applied($b)){return [];}$out=[];foreach($b->receipt['created']as$record){$a=Apprentice::find($record['id']);if(!$a||$a->reference!==$record['reference']){$out[]=['id'=>$record['id'],'reference'=>$record['reference'],'current'=>false,'issues'=>['Created profile identity changed or is unavailable. Reconcile the existing record.']];continue;}$ready=ApprenticeOnboarding::readiness($a);$issues=$ready['issues'];foreach(StaffHandover::SLOTS as$slot=>$label){$u=$a->{$slot.'_id'}?User::find($a->{$slot.'_id'}):null;if(!$u||!StaffHandover::eligible($u,$slot)){$issues[]=$label.' assignment needs checking';}}$tasks=LearningTask::where('apprentice_id',$a->id)->count();if(!$tasks){$issues[]='No task workspace allocated; check programme/cohort/source before allocation';}if(!$a->employer_id){$issues[]='Employer not linked; check actual employment context';}$out[]=['id'=>$a->id,'reference'=>$a->reference,'current'=>true,'name'=>trim($a->first_name.' '.$a->last_name),'issues'=>array_values(array_unique($issues)),'tasks'=>$tasks,'account_state'=>$ready['state']];}return $out;
+ }
+
+ /**
+  * B1.18: Import a CSV spreadsheet as resumable Draft setups only.
+  * Repeat imports using the same import key or matching references are idempotent;
+  * invalid rows return actionable errors; zero accounts, invitations or confirmed plans are created.
+  */
+ public static function importDrafts(User $actor, int $auth, string $csv, string $importKey): array
+ {
+  $cleanKey = trim($importKey);
+  if ($cleanKey === '' || mb_strlen($cleanKey) > 120) {
+   self::fail('Provide a valid repeat-import key.');
+  }
+  $inputs = self::parse($csv);
+
+  return DB::transaction(function () use ($actor, $auth, $inputs, $cleanKey): array {
+   $m = self::actor($actor, $auth);
+   $assessed = self::assess($inputs, true);
+
+   $existingDrafts = ApprenticeSetupDraft68::where('state', 'Draft')->get();
+   $byRowKey = [];
+   $byRef = [];
+   foreach ($existingDrafts as $existing) {
+    $payload = is_array($existing->payload) ? $existing->payload : [];
+    $ref = strtoupper(trim((string) ($payload['details']['reference'] ?? '')));
+    if (filled($payload['import_key'] ?? null) && $ref !== '') {
+     $byRowKey[$payload['import_key'].'|'.$ref] = $existing;
+    }
+    if ($ref !== '') {
+     $byRef[$ref] = $existing;
+    }
+   }
+
+   $created = [];
+   $skipped = [];
+   $rejected = [];
+
+   foreach ($assessed as $row) {
+    $ref = $row['input']['reference'];
+    if ($row['errors'] !== []) {
+     $rejected[] = [
+      'line' => $row['line'],
+      'reference' => $ref,
+      'errors' => $row['errors'],
+     ];
+     continue;
+    }
+
+    $idempotencyKey = $cleanKey.'|'.$ref;
+    if (isset($byRowKey[$idempotencyKey]) || isset($byRef[$ref])) {
+     $existing = $byRowKey[$idempotencyKey] ?? $byRef[$ref];
+     $skipped[] = ['line' => $row['line'], 'reference' => $ref, 'draft_id' => $existing->id];
+     continue;
+    }
+
+    $data = $row['data'];
+    $template = ProgrammeSetupTemplate68::where('programme_id', $data['programme_id'])
+     ->where('active', true)
+     ->orderByDesc('id')
+     ->first();
+    $employer = ! empty($data['employer_id']) ? Employer::find($data['employer_id']) : null;
+
+    $draft = new ApprenticeSetupDraft68;
+    $draft->id = (string) Str::uuid();
+    $draft->owner_id = $m->id;
+    $draft->state = 'Draft';
+    $draft->payload = [
+     'authors' => [$m->id],
+     'step' => 1,
+     'import_key' => $cleanKey,
+     'source_row' => $row['line'],
+     'import_warnings' => $row['warnings'],
+     'details' => [
+      'reference' => $data['reference'],
+      'first_name' => $data['first_name'],
+      'last_name' => $data['last_name'],
+      'email' => $data['email'] ?? '',
+     ],
+     'markers' => ['state' => 'pending'],
+     'programme' => array_filter([
+      'template_id' => $template?->id,
+      'template_hash' => $template?->source_hash,
+      'start_date' => $data['start_date'],
+      'tutor_id' => $data['tutor_id'] ?? null,
+      'tutor_group_id' => $data['tutor_group_id'] ?? null,
+      'mentor_id' => $data['mentor_id'] ?? null,
+      'careers_adviser_id' => $data['careers_adviser_id'] ?? null,
+      'maths_tutor_id' => $data['maths_tutor_id'] ?? null,
+      'english_tutor_id' => $data['english_tutor_id'] ?? null,
+     ], fn ($v) => $v !== null && $v !== ''),
+     'employer' => $employer ? ['id' => (int) $employer->id, 'record_version' => $employer->record_version] : [],
+    ];
+    $draft->history = [[
+     'event' => 'bulk_intake_draft_imported',
+     'actor' => $m->id,
+     'at' => now()->toIso8601String(),
+     'revision' => 1,
+     'import_key' => $cleanKey,
+     'line' => $row['line'],
+    ]];
+    $draft->save();
+
+    $byRowKey[$idempotencyKey] = $draft;
+    $byRef[$ref] = $draft;
+    $created[] = ['line' => $row['line'], 'reference' => $ref, 'draft_id' => $draft->id];
+   }
+
+   return [
+    'import_key' => $cleanKey,
+    'created_drafts' => $created,
+    'skipped_existing' => $skipped,
+    'rejected_rows' => $rejected,
+   ];
+  }, 3);
  }
 }

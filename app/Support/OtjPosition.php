@@ -13,36 +13,7 @@ class OtjPosition
 {
     private static function deliveredSubjectsSummary(TrainingSession $session, ?RegisterTrainingRecord $trainingRecord): ?string
     {
-        $parts = [];
-        $details = is_array($trainingRecord?->details) ? $trainingRecord->details : [];
-        $items = is_array($details['items'] ?? null) ? $details['items'] : [];
-        $sowSubject = trim((string) ($details['scheme_of_work']['subject'] ?? ''));
-        $sowWeekId = (string) ($details['scheme_of_work']['week_id'] ?? '');
-        // WS-01: the selected scheme-of-work week is usually also saved as a delivered vocational
-        // item ("Block 1 · Week 1 · FS01 — …"). Show that subject once, using the fuller item label.
-        $weekAlsoDelivered = $sowSubject !== '' && collect($items)->contains(function ($item) use ($sowSubject, $sowWeekId): bool {
-            if ($sowWeekId !== '' && (string) ($item['subjectId'] ?? '') === $sowWeekId) {
-                return true;
-            }
-            $label = trim((string) ($item['label'] ?? $item['topic'] ?? $item['title'] ?? ''));
-
-            return $label === $sowSubject || preg_match('/·\s*'.preg_quote($sowSubject, '/').'(\s*—|\s*$)/u', $label) === 1;
-        });
-        if ($sowSubject !== '' && ! $weekAlsoDelivered) {
-            $parts[] = $sowSubject;
-        }
-        foreach ($items as $item) {
-            $label = trim((string) ($item['label'] ?? $item['topic'] ?? $item['title'] ?? ''));
-            if ($label !== '' && ! in_array($label, $parts, true)) {
-                $parts[] = $label;
-            }
-        }
-        if ($parts !== []) {
-            return implode('; ', $parts);
-        }
-        $legacy = trim((string) ($session->delivered_learning ?? ''));
-
-        return $legacy !== '' ? $legacy : null;
+        return RegisterTraining::sessionSummary($session, $trainingRecord)['subjects_label'];
     }
 
     public static function forApprentice(Apprentice $a): array
@@ -113,7 +84,7 @@ class OtjPosition
                         $marks = DB::table('attendance_marks')
                             ->whereIn('training_session_id', $idChunk)
                             ->whereIn('apprentice_id', $frameIds)
-                            ->get(['training_session_id', 'apprentice_id', 'code', 'otj_confirmed', 'otj_minutes']);
+                            ->get(['training_session_id', 'apprentice_id', 'code', 'otj_confirmed', 'otj_decision', 'otj_minutes']);
                         foreach ($marks as $m) {
                             $marksMap[(int) $m->training_session_id][(int) $m->apprentice_id] = $m;
                         }
@@ -133,7 +104,10 @@ class OtjPosition
                             $state = 'Register not marked';
                             $byApprentice[$aid]['pending']++;
                         } elseif (in_array($mark->code, ['O', 'T'], true)) {
-                            if (! $mark->otj_confirmed) {
+                            if (($mark->otj_decision ?? null) === 'explicit_none') {
+                                $minutes = 0;
+                                $state = 'No eligible OTJ';
+                            } elseif (! $mark->otj_confirmed) {
                                 $state = 'OTJ not confirmed';
                                 $byApprentice[$aid]['pending']++;
                             } elseif ($mark->otj_minutes === null || (int) $mark->otj_minutes < 0) {
@@ -180,7 +154,10 @@ class OtjPosition
                     $state = 'Register not marked';
                     $pending++;
                 } elseif (in_array($mark->code, ['O', 'T'], true)) {
-                    if (! $mark->otj_confirmed) {
+                    if (($mark->otj_decision ?? null) === 'explicit_none') {
+                        $minutes = 0;
+                        $state = 'No eligible OTJ';
+                    } elseif (! $mark->otj_confirmed) {
                         $state = 'OTJ not confirmed';
                         $pending++;
                     } elseif ($mark->otj_minutes === null || $mark->otj_minutes < 0) {
