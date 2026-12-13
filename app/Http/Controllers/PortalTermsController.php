@@ -49,6 +49,11 @@ class PortalTermsController extends Controller
 
         PortalTerms::accept($request, $request->user(), $data['terms_version_id'], $data['body_hash']);
 
+        $intended = \App\Support\RecentPortalRecords::safeReturnUrl($request, $request->session()->pull('url.intended'));
+        if ($intended !== null && $intended !== route('terms.gate')) {
+            return redirect()->to($intended)->with('status', 'Terms of Use accepted.');
+        }
+
         return to_route('home.index')->with('status', 'Terms of Use accepted.');
     }
 

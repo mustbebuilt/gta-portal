@@ -84,7 +84,7 @@ class ApprenticeReminderSources
             ->whereIn('state',['Assigned','In progress'])->whereDate('due_date','<=',$end)->orderBy('id')
             ->when($lock,fn($q)=>$q->lockForUpdate())->get() as $x) {
             $f=$x->form;
-            if ($f->kind==='ongoing' || !in_array($f->state,['Published','Retired'],true) || !PortalQuestionnaires::intact($f)) {continue;}
+            if ($f->kind==='ongoing' || ($x->available_from && $x->available_from->gt(today())) || !in_array($f->state,['Published','Retired'],true) || !PortalQuestionnaires::intact($f)) {continue;}
             $items[]=['kind'=>'questionnaire_due','id'=>$x->id,'version'=>$x->version,'date'=>$x->due_date->toDateString(),'form_hash'=>$f->content_hash];
         }
 

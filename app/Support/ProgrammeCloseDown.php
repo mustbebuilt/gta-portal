@@ -50,6 +50,14 @@ final class ProgrammeCloseDown
                 'safe_isolation' => 'Level 2 safe isolation of electric and hybrid vehicles',
             ],
             'ST0068:1.5' => ['readiness_meeting' => 'Formal readiness meeting record'],
+            'ST0403:1.3' => [
+                'portfolio' => 'Portfolio of body repair evidence',
+                'readiness_meeting' => 'Formal Gateway readiness declaration',
+            ],
+            'ST0448:1.2' => [
+                'portfolio' => 'Portfolio of vehicle refinishing evidence',
+                'readiness_meeting' => 'Formal Gateway readiness declaration',
+            ],
             default => [],
         };
     }
@@ -119,6 +127,9 @@ final class ProgrammeCloseDown
                             'reference' => $data['reference'],
                             'evidence' => $data['evidence'] ?? [],
                             'plan_id' => $plan->id,
+                            'plan_created_by' => $plan->created_by,
+                            'plan_approved_by' => $plan->approved_by,
+                            'plan_approved_at' => $plan->approved_at?->toIso8601String(),
                             'source' => $plan->source_reference,
                             'binding' => GatewayReadiness::binding($person, $plan),
                             'checks' => array_map(fn ($check) => [
@@ -249,6 +260,7 @@ final class ProgrammeCloseDown
                 ]);
                 if ($step === 'close') {
                     DestinationMilestones::sync($person);
+                    CareersPrompts::recordCompletionPrompt($person, $user);
                 }
                 return match ($step) {
                     'gateway' => 'Final Gateway confirmed.',

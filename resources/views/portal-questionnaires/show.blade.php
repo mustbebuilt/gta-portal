@@ -1,12 +1,16 @@
 @extends('layout')
 @section('title','Questionnaire response')
 @section('content')
-<header class="page-heading"><div><p class="eyebrow">{{ $staff?'Inclusion Team':'My questionnaire' }}</p><h1>{{ $form->title }}</h1><p>{{ $assignment->state }} · Form revision {{ $form->revision }} · Cycle {{ $assignment->cycle_code }}</p></div></header>
+@php($evidenceStatus = \App\Support\PortalQuestionnaires::evidenceStatus($assignment))
+@php($stageInfo = \App\Support\PortalQuestionnaires::stageInfo($form->kind))
+<header class="page-heading"><div><p class="eyebrow">{{ $staff?'Inclusion Team':'My questionnaire' }}</p><h1>{{ $form->title }}</h1><p><strong>Status: {{ $evidenceStatus }}</strong> ({{ $assignment->state }}) · Stage: {{ $stageInfo['stage_label'] }} · Form revision {{ $form->revision }} · Cycle {{ $assignment->cycle_code }}</p></div></header>
 <a class="button" href="{{ route('portal-questionnaires.index',['filter'=>'all']) }}">Back to questionnaires</a>
 @if($errors->any())<div class="errors" role="alert">@foreach($errors->all() as $error)<p>{{ $error }}</p>@endforeach</div>@endif
 <p class="test-notice">If you need urgent help, speak directly to GTA staff. Questionnaire responses are not monitored continuously.</p>
-<section class="panel"><h2>Before answering</h2><p style="white-space:pre-wrap">{{ $form->introduction }}</p><h3>Privacy information</h3><p style="white-space:pre-wrap">{{ $form->privacy_notice }}</p><p>Your unfinished answers are private to your linked apprentice account. After submission, authorised Inclusion Team members and administrators within scope can read them. Employers and tutors without Inclusion Team permission cannot read them.</p><p>{{ $form->kind==='ongoing'?'Voluntary — no deadline or overdue flag.':('Agreed due date: '.($assignment->due_date?->format('d M Y')??'Not set')) }}</p></section>
-@if(!$staff&&in_array($assignment->state,['Assigned','In progress'],true))
+<section class="panel"><h2>Before answering</h2><p class="muted">{{ $stageInfo['help'] }}</p><p style="white-space:pre-wrap">{{ $form->introduction }}</p><h3>Privacy information</h3><p style="white-space:pre-wrap">{{ $form->privacy_notice }}</p><p>Your unfinished answers are private to your linked apprentice account. After submission, authorised Inclusion Team members and administrators within scope can read them. Employers and tutors without Inclusion Team permission cannot read them.</p><p>@if($assignment->available_from)Scheduled release: {{ $assignment->available_from->format('d M Y') }} · @endif{{ $form->kind==='ongoing'?'Voluntary — no deadline or overdue flag.':('Agreed due date: '.($assignment->due_date?->format('d M Y')??'Not set')) }}</p></section>
+@if(!$staff && $evidenceStatus === 'Scheduled')
+<section class="panel"><p role="status"><strong>Scheduled:</strong> This questionnaire opens on {{ $assignment->available_from->format('d M Y') }}. You will be able to open and submit it from that date.</p></section>
+@elseif(!$staff&&in_array($assignment->state,['Assigned','In progress'],true))
 <section class="panel"><h2>Your answers</h2><form method="post" action="{{ route('portal-questionnaires.respond',$assignment) }}">@csrf<input type="hidden" name="version" value="{{ $assignment->version }}">
 @foreach($form->questions  as $q)<label for="answer-{{ $q['key'] }}">{{ $q['label'] }} ({{ $q['required']?'required for submission':'optional' }})</label>
 @if($q['type']==='choice')<select id="answer-{{ $q['key'] }}" name="answers[{{ $q['key'] }}]"><option value="">Choose or leave blank</option>@foreach($q['options'] as $option)<option @selected(old('answers.'.$q['key'],$answers[$q['key']]??'')===$option)>{{ $option }}</option>@endforeach</select>

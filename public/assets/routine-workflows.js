@@ -98,6 +98,28 @@ document.querySelectorAll('[data-evidence-file]').forEach(input => {
 document.querySelectorAll('[data-marking-decision]').forEach(form => {
   const decision = form.elements.namedItem('decision');
   const target = form.querySelector('[data-referral-target]');
+  const stateEl = form.querySelector('[data-save-state]');
+  const setState = (state, msg) => {
+    if (!stateEl) return;
+    stateEl.dataset.saveState = state;
+    stateEl.textContent = msg;
+  };
+  window.addEventListener('offline', () => {
+    setState('offline', 'Connection interrupted — entries remain on screen. Reconnect before saving (no offline personal data store).');
+  });
+  window.addEventListener('online', () => {
+    if (stateEl && stateEl.dataset.saveState === 'offline') {
+      setState('ready', 'Connection restored — press Save to confirm.');
+    }
+  });
+  form.addEventListener('submit', (e) => {
+    if (navigator.onLine === false) {
+      e.preventDefault();
+      setState('offline', 'Connection interrupted — entries remain on screen. Reconnect and press Save again.');
+      return;
+    }
+    setState('saving', 'Saving…');
+  });
   if (!target) return;
   const update = () => { target.hidden = decision.value !== 'Referred'; };
   decision.addEventListener('change', update);

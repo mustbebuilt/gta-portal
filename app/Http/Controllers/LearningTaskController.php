@@ -375,9 +375,35 @@ class LearningTaskController extends Controller
         $answers['_activities'] = array_values(array_filter($steps, fn ($step) => in_array($step['id'], $checked, true)));
     }
 
-    public function decide(Request $r, LearningTask $task): RedirectResponse
+    public function decide(Request $r, LearningTask $task): RedirectResponse|\Illuminate\Http\JsonResponse
     {
         abort_unless(Access::tutor($r->user(), $task->apprentice) || Access::manager($r->user()), 403);
+        $tutorFile = $r->file('tutor_evidence');
+        if ($tutorFile !== null) {
+            $r->validate([
+                'tutor_evidence' => ['file', 'mimes:pdf,jpg,jpeg,png,docx', 'extensions:pdf,jpg,jpeg,png,docx', 'max:15360'],
+                'tutor_evidence_note' => ['nullable', 'string', 'max:5000'],
+            ]);
+        }
+        $storedTutorEntry = null;
+        $saveTutorFile = function (LearningTask $t) use ($r, $tutorFile, &$storedTutorEntry): void {
+            if ($tutorFile === null) {
+                return;
+            }
+            $sha = hash_file('sha256', $tutorFile->getRealPath());
+            if ($t->evidence()->where('uploaded_by', $r->user()->id)->where('sha256', $sha)->exists()) {
+                return;
+            }
+            $storedTutorEntry = PrivateEvidence::store($tutorFile, 'task-evidence', $r->user()->id);
+            TaskEvidence::create([
+                'learning_task_id' => $t->id,
+                'uploaded_by' => $r->user()->id,
+                ...array_intersect_key($storedTutorEntry, array_flip(['disk', 'path', 'name', 'mime', 'sha256', 'bytes'])),
+                'kind' => 'tutor-observation',
+                'description' => $r->input('tutor_evidence_note'),
+            ]);
+            $this->audit($r, $t->apprentice_id, $t->id, 'tutor_evidence_added');
+        };
         if ($r->input('after_save') === 'draft') {
             $draftData = $r->validate([
                 'version' => ['required', 'integer'],
@@ -389,36 +415,51 @@ class LearningTaskController extends Controller
                 'marks_available' => ['nullable', 'numeric', 'min:0.01'],
                 'marks_achieved' => ['nullable', 'numeric', 'min:0'],
                 'test_evidence_reference' => ['nullable', 'string', 'max:2000'],
+                'tutor_evidence_note' => ['nullable', 'string', 'max:5000'],
             ]);
-            DB::transaction(function () use ($r, $task, $draftData): void {
-                $apprentice = Apprentice::whereKey($task->apprentice_id)->lockForUpdate()->firstOrFail();
-                $t = LearningTask::whereKey($task->id)->lockForUpdate()->firstOrFail();
-                abort_unless($t->apprentice_id === $apprentice->id
-                    && (Access::tutor($r->user(), $apprentice) || Access::manager($r->user())), 403);
-                $t->setRelation('apprentice', $apprentice);
-                $this->version($r, $t);
-                $t->marking_draft = [
-                    ...collect($draftData)->except('version')->all(),
-                    'saved_by' => $r->user()->id,
-                    'saved_at' => now()->toIso8601String(),
-                ];
-                $t->version++;
-                $t->save();
-                $this->audit($r, $t->apprentice_id, $t->id, 'marking_draft_saved');
-            });
+            try {
+                DB::transaction(function () use ($r, $task, $draftData, $saveTutorFile): void {
+                    $apprentice = Apprentice::whereKey($task->apprentice_id)->lockForUpdate()->firstOrFail();
+                    $t = LearningTask::whereKey($task->id)->lockForUpdate()->firstOrFail();
+                    abort_unless($t->apprentice_id === $apprentice->id
+                        && (Access::tutor($r->user(), $apprentice) || Access::manager($r->user())), 403);
+                    $t->setRelation('apprentice', $apprentice);
+                    $this->version($r, $t);
+                    $saveTutorFile($t);
+                    $t->marking_draft = [
+                        ...collect($draftData)->except('version')->all(),
+                        'saved_by' => $r->user()->id,
+                        'saved_at' => now()->toIso8601String(),
+                    ];
+                    $t->version++;
+                    $t->save();
+                    $this->audit($r, $t->apprentice_id, $t->id, 'marking_draft_saved');
+                });
+            } catch (\Throwable $e) {
+                if ($storedTutorEntry) {
+                    PrivateEvidence::delete($storedTutorEntry);
+                }
+                throw $e;
+            }
+
+            if ($r->expectsJson()) {
+                return response()->json(['ok' => true, 'message' => 'Marking draft saved. No decision has been issued yet.', 'version' => $task->fresh()->version]);
+            }
 
             return back()->with('status', 'Marking draft saved. No decision has been issued yet.');
         }
 
         $decisionData = $r->validate(['version' => ['required', 'integer'], 'decision' => ['required', Rule::in(['Approved', 'Referred'])], 'decision_date' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'], 'referral_reason_code' => ['exclude_unless:decision,Referred', 'nullable', Rule::in(array_keys(\App\Support\ReportedChoices::MARKING_REFERRAL))], 'feedback' => ['nullable', 'required_if:decision,Referred', 'string'], 'confirmed' => ['accepted'], 'apply_resubmission_deadline' => ['nullable', 'boolean'], 'after_save' => ['nullable', Rule::in(['stay', 'next', 'target'])]]);
         \App\Support\MarkingFeedback::requireSpecificDetail($r->input('feedback'));
-        DB::transaction(function () use ($r, $task, $decisionData): void {
+        try {
+        DB::transaction(function () use ($r, $task, $decisionData, $saveTutorFile): void {
             $apprentice = Apprentice::whereKey($task->apprentice_id)->lockForUpdate()->firstOrFail();
             $t = LearningTask::whereKey($task->id)->lockForUpdate()->firstOrFail();
             abort_unless($t->apprentice_id === $apprentice->id
                 && (Access::tutor($r->user(), $apprentice) || Access::manager($r->user())), 403);
             $t->setRelation('apprentice', $apprentice);
             $this->version($r, $t);
+            $saveTutorFile($t);
             if ($t->status !== 'Awaiting marking') {
                 BlockRelease::check($t);
             }
@@ -472,6 +513,16 @@ class LearningTaskController extends Controller
                 $this->audit($r, $t->apprentice_id, $t->id, $notifyEvent);
             }
         });
+        } catch (\Throwable $e) {
+            if ($storedTutorEntry) {
+                PrivateEvidence::delete($storedTutorEntry);
+            }
+            throw $e;
+        }
+
+        if ($r->expectsJson()) {
+            return response()->json(['ok' => true, 'message' => 'Whole-task decision saved.', 'version' => $task->fresh()->version, 'redirect' => route('tasks.show', $task)]);
+        }
 
         $workContext = \App\Support\Workday83::returnParameters($r);
         if (($decisionData['after_save'] ?? null) === 'target') {

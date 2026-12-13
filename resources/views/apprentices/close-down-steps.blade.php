@@ -87,16 +87,24 @@
                     @endforeach
                     @break
                 @case('book')
+                    @php
+                        $lastAttemptBooking = !empty($attempts) ? (($attempts[array_key_last($attempts)]['booking'] ?? [])) : [];
+                        $carryCentre = old('centre', $lastAttemptBooking['centre'] ?? '');
+                        $carryOrganisation = old('organisation', $lastAttemptBooking['organisation'] ?? '');
+                    @endphp
                     <p>Record the booking agreed with the assessment organisation. Assessment takes place at GTA.</p>
+                    @if(!empty($lastAttemptBooking))
+                        <p class="muted" data-retake-carry-forward>Previous centre and assessment organisation carried forward once for retake; enter the new assessment date and booking reference. Independent Gateway approval ({{ $flow['gateway']['reference'] ?? 'recorded' }}) remains preserved.</p>
+                    @endif
                     <div class="form-grid">
                         <div><label for="cd-centre">GTA centre</label><select id="cd-centre" name="centre" required>
                             <option value="">Select centre</option>
                             @foreach(['Doncaster', 'Sheffield'] as $centre)
-                                <option @selected(old('centre') === $centre)>{{ $centre }}</option>
+                                <option @selected($carryCentre === $centre)>{{ $centre }}</option>
                             @endforeach
                         </select></div>
                         <div><label for="cd-date">Booked assessment date</label><input id="cd-date" type="date" name="assessment_date" min="{{ today()->toDateString() }}" value="{{ old('assessment_date') }}" required></div>
-                        <div><label for="cd-org">Assessment organisation</label><input id="cd-org" name="organisation" value="{{ old('organisation') }}" required maxlength="180"></div>
+                        <div><label for="cd-org">Assessment organisation</label><input id="cd-org" name="organisation" value="{{ $carryOrganisation }}" required maxlength="180"></div>
                         <div><label for="cd-ref">Booking reference</label><input id="cd-ref" name="reference" value="{{ old('reference') }}" required maxlength="500"></div>
                     </div>
                     @break

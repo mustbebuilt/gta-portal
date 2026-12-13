@@ -58,11 +58,14 @@ class TaskCatalogue
         return $key !== null && LearningTask::where('apprentice_id', $apprentice->id)->get()->every(fn ($task) => self::savedKey($task) === $key);
     }
 
+    /** @var array<string, array<int, array<string, mixed>>> */
+    private static array $tasksCache = [];
+
     public static function tasks(string $key = 'autocare'): array
     {
         self::requireKey($key);
 
-        return json_decode(file_get_contents(resource_path('data/'.$key.'-tasks.json')), true, 512, JSON_THROW_ON_ERROR);
+        return self::$tasksCache[$key] ??= json_decode(file_get_contents(resource_path('data/'.$key.'-tasks.json')), true, 512, JSON_THROW_ON_ERROR);
     }
 
     public static function template(string $id, string $key = 'autocare'): array

@@ -1,7 +1,7 @@
 <?php
 namespace App\Http\Controllers;
-use App\Models\{Apprentice,DestinationContact as Contact,DestinationProposal as Proposal,ProgrammeOutcome};
-use App\Support\{LeaverDestinations as Destinations,LearningAccess};
+use App\Models\{Apprentice,CareerDiscussion,CareersPrompt,DestinationContact as Contact,DestinationProposal as Proposal,ProgrammeOutcome,SmartAction};
+use App\Support\{CareersPrompts,LeaverDestinations as Destinations,LearningAccess};
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
@@ -34,9 +34,32 @@ class LeaverDestinationController extends Controller {
  }
  public function show(Request $r,Apprentice $apprentice) {
   abort_unless(Destinations::can($r->user(),$apprentice),403);$r->validate(['contact_page'=>['nullable','integer','min:1'],'proposal_page'=>['nullable','integer','min:1']]);$outcome=ProgrammeOutcome::where('apprentice_id',$apprentice->id)->first();
+  $apprentice->loadMissing('careersAdviser');
   $contacts=Contact::where('apprentice_id',$apprentice->id)->orderByDesc('contacted_on')->orderByDesc('id')->paginate(10,['*'],'contact_page');$contactDetails=[];
   foreach($contacts as$c){try{$detail=$c->detail;$contactDetails[$c->id]=['note'=>$detail['note']??'','reference'=>$detail['reference']??'Not recorded','void_reason'=>$c->void_reason];}catch(\Throwable){$contactDetails[$c->id]=['note'=>'Contact detail cannot be verified. Ask GTA to check it.','reference'=>'Unavailable','void_reason'=>'Unavailable'];}}
-  return $this->privateView('show',['milestones62'=>LearningAccess::manager($r->user())?\App\Models\DestinationMilestone::where('apprentice_id',$apprentice->id)->orderBy('exit_on')->orderBy('months')->get():collect(),'checks62'=>LearningAccess::manager($r->user())?\App\Models\DestinationMilestoneCheck::whereIn('milestone_id',\App\Models\DestinationMilestone::where('apprentice_id',$apprentice->id)->select('id'))->orderByDesc('id')->get()->groupBy('milestone_id'):collect(),'contactDetails'=>$contactDetails,'apprentice'=>$apprentice,'outcome'=>$outcome,'anchor'=>Destinations::anchor($apprentice,$outcome),'contacts'=>$contacts,'proposals'=>Proposal::where('apprentice_id',$apprentice->id)->orderByDesc('created_at')->paginate(10,['*'],'proposal_page'),'choices'=>Destinations::choices(),'contactToken'=>(string)Str::uuid(),'proposalToken'=>(string)Str::uuid(),'manager'=>LearningAccess::manager($r->user())]);
+  $discussions = CareerDiscussion::with('adviser')->where('apprentice_id', $apprentice->id)->orderByDesc('discussion_date')->orderByDesc('id')->limit(10)->get();
+  $careersItem = CareersPrompt::with('linkedSmartAction')->where('apprentice_id', $apprentice->id)->orderByRaw("case when prompt_kind = 'completion' then 0 else 1 end")->orderByDesc('id')->first();
+  $smartActions = SmartAction::where('apprentice_id', $apprentice->id)->orderBy('action_number')->orderBy('id')->get();
+  $resourcePayload = json_decode((string) file_get_contents(resource_path('data/career-resources.json')), true) ?: [];
+  $verifiedResources = collect($resourcePayload['resources'] ?? [])->filter(function ($row): bool {
+   $u = parse_url($row['url'] ?? '');
+   return ($u['scheme'] ?? '') === 'https' && ! isset($u['user']) && ! isset($u['pass']);
+  });
+  $localResources = $verifiedResources->filter(fn ($row) => ($row['category'] ?? '') === 'local' || ! in_array('national', $row['areas'] ?? [], true))->values();
+  $nationalResources = $verifiedResources->filter(fn ($row) => in_array('national', $row['areas'] ?? [], true))->values();
+  return $this->privateView('show',['milestones62'=>LearningAccess::manager($r->user())?\App\Models\DestinationMilestone::where('apprentice_id',$apprentice->id)->orderBy('exit_on')->orderBy('months')->get():collect(),'checks62'=>LearningAccess::manager($r->user())?\App\Models\DestinationMilestoneCheck::whereIn('milestone_id',\App\Models\DestinationMilestone::where('apprentice_id',$apprentice->id)->select('id'))->orderByDesc('id')->get()->groupBy('milestone_id'):collect(),'contactDetails'=>$contactDetails,'apprentice'=>$apprentice,'outcome'=>$outcome,'anchor'=>Destinations::anchor($apprentice,$outcome),'contacts'=>$contacts,'proposals'=>Proposal::where('apprentice_id',$apprentice->id)->orderByDesc('created_at')->paginate(10,['*'],'proposal_page'),'choices'=>Destinations::choices(),'contactToken'=>(string)Str::uuid(),'proposalToken'=>(string)Str::uuid(),'manager'=>LearningAccess::manager($r->user()),'discussions'=>$discussions,'careersItem'=>$careersItem,'smartActions'=>$smartActions,'localResources'=>$localResources,'nationalResources'=>$nationalResources]);
+ }
+ public function linkAction(Request $r, Apprentice $apprentice) {
+  abort_unless(Destinations::can($r->user(), $apprentice), 403);
+  $d = $r->validate(['smart_action_id' => ['required', 'integer', 'min:1']]);
+  CareersPrompts::linkSmartAction($apprentice, $r->user(), (int) $d['smart_action_id']);
+  return back()->with('status', 'Existing SMART action linked by ID to this Careers follow-up item.');
+ }
+ public function closeCareersItem(Request $r, Apprentice $apprentice) {
+  abort_unless(Destinations::can($r->user(), $apprentice), 403);
+  $d = $r->validate(['closure_note' => ['required', 'string', 'max:2000']]);
+  CareersPrompts::closeItem($apprentice, $r->user(), $d['closure_note']);
+  return back()->with('status', 'Careers follow-up item closed. Existing SMART actions remain managed separately in Action Plans.');
  }
  public function contact(Request $r,Apprentice $apprentice) {
   abort_unless(Destinations::can($r->user(),$apprentice),403);$d=$r->validate(['request_token'=>['required','uuid'],'outcome_version'=>['required','integer','min:1'],'contacted_on'=>['required','date_format:Y-m-d','before_or_equal:today'],'method'=>['required',Rule::in(Destinations::METHODS)],'result'=>['required',Rule::in(Destinations::RESULTS)],'next_followup_on'=>['nullable','date_format:Y-m-d','after_or_equal:today'],'reference'=>['required','string','max:1000'],'note'=>['nullable','string','max:4000'],'confirmed'=>['accepted']]);

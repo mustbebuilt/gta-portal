@@ -49,21 +49,25 @@ final class GatewaySummary
     {
         $criterion = $row['criterion'];
         $subject = $row['qualification_subject'] ?? null;
+        $kind = $criterion['kind'] ?? 'manual';
+        $recordSuffix = filled($criterion['record_id'] ?? null) ? '#qualification-'.$criterion['record_id'] : '#em-qualification-results';
         $qualificationUrl = route('em.index', [
             'apprentice' => $apprentice,
             ...($subject ? ['subject' => $subject] : []),
-        ]).($subject ? '#qualification-'.$criterion['record_id'] : '#em-qualification-results');
+        ]).($subject && filled($criterion['record_id'] ?? null) ? $recordSuffix : '#em-qualification-results');
 
-        [$owner, $label, $url] = match ($criterion['category']) {
-            'tasks', 'evidence' => ['Assigned tutor', 'Open training tasks and evidence', route('learning.index', $apprentice)],
-            'qualifications' => [match ($subject) {
+        [$owner, $label, $url] = match (true) {
+            $kind === 'mandatory_actions' => ['Assigned tutor', 'Open SMART actions', route('actions.index', $apprentice)],
+            $kind === 'readiness_approvals' => ['Provider staff & employer', 'Open employer and apprentice readiness', route('employer-actions.staff', $apprentice)],
+            in_array($criterion['category'], ['tasks', 'evidence'], true) => ['Assigned tutor', 'Open training tasks and evidence', route('learning.index', $apprentice)],
+            $criterion['category'] === 'qualifications' => [match ($subject) {
                 'maths' => 'Maths tutor',
                 'english' => 'English tutor',
                 default => 'Functional Skills team',
             }, 'Open qualification results', $qualificationUrl],
-            'ksbs' => ['Assigned tutor', 'Open formal KSB assessments', route('reviews.ksb.index', $apprentice)],
-            'otj' => ['Assigned tutor', 'Open the OTJ ledger', route('otj.show', $apprentice)],
-            'approvals' => ['Provider staff', 'Open the approvals check', route('gateway.show', $apprentice).'#gateway-criterion-'.$criterion['key']],
+            $criterion['category'] === 'ksbs' => ['Assigned tutor', 'Open formal KSB assessments', route('reviews.ksb.index', $apprentice)],
+            $criterion['category'] === 'otj' => ['Assigned tutor', 'Open the OTJ ledger', route('otj.show', $apprentice)],
+            default => ['Provider staff', 'Open the approvals check', route('employer-actions.staff', $apprentice)],
         };
 
         return ['owner' => $owner, 'source_label' => $label, 'source_url' => $url];

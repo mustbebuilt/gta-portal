@@ -116,7 +116,7 @@
                 <label for="task-photo-description">Evidence note (required for workplace photos)</label>
                 <textarea id="task-photo-description" data-photo-description name="description" rows="3" maxlength="5000">{{ old('description') }}</textarea>
                 </div>
-                <label for="task-camera-photo">Take a workplace photo</label>
+                <label for="task-camera-photo">Take a workplace photo (optional — camera or choose an existing file above)</label>
                 <input id="task-camera-photo" name="camera_photo" type="file" accept="image/jpeg,image/png" capture="environment">
                 <div data-camera-details @if($errors->hasAny(['camera_photo','camera_description'])) data-keep-open @endif>
                 <label for="task-camera-description">What did you do, and how does this photo support the task?</label>

@@ -10,6 +10,27 @@ class StaffDuties
 {
     public const LABELS = ['careers_adviser'=>'Careers adviser','mentor'=>'Learning & Progress Mentor','maths_tutor'=>'Maths tutor','english_tutor'=>'English tutor'];
 
+    /**
+     * @return array{primary: string, additional: list<string>}
+     */
+    public static function summaryFor(User $user): array
+    {
+        $additional = [];
+        foreach (self::LABELS as $key => $label) {
+            if (! self::primary($user, $key) && self::has($user, $key)) {
+                $additional[] = $label;
+            }
+        }
+        if (! in_array($user->role, ['inclusion_lead', 'inclusion_member', 'admin', 'ceo'], true) && SupportAccess::team($user)) {
+            $additional[] = 'Inclusion Team';
+        }
+        if (! in_array($user->role, ['admin', 'ceo'], true) && CentreManagerAccess::workspace($user)) {
+            $additional[] = 'Centre oversight';
+        }
+
+        return ['primary' => (string) $user->role, 'additional' => $additional];
+    }
+
     public static function primary(User $u, string $duty): bool
     {
         if (in_array($duty,['maths_tutor','english_tutor'],true)) {

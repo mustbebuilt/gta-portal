@@ -91,10 +91,27 @@ class PortalQuestionnaireController extends Controller
     public function assign(Request $r)
     {
         abort_unless(SupportAccess::team($r->user()), 403);
-        $d = $r->validate(['form_id' => ['required', 'uuid'], 'version' => ['required', 'integer', 'min:1'], 'cycle_code' => ['required', 'string', 'regex:/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/D'], 'due_date' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:today'], 'apprentice_ids' => ['required', 'array', 'min:1', 'max:100'], 'apprentice_ids.*' => ['required', 'integer', 'distinct']]);
+        $d = $r->validate([
+            'form_id' => ['required', 'uuid'],
+            'version' => ['required', 'integer', 'min:1'],
+            'cycle_code' => ['required', 'string', 'regex:/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/D'],
+            'available_from' => ['nullable', 'date_format:Y-m-d'],
+            'due_date' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:today'],
+            'reminder_days_before' => ['nullable', 'integer', 'min:1', 'max:30'],
+            'apprentice_ids' => ['required', 'array', 'min:1', 'max:100'],
+            'apprentice_ids.*' => ['required', 'integer', 'distinct'],
+        ]);
         $result = Q::assign($r->user(), $this->authVersion($r), Form::findOrFail($d['form_id']), $d);
 
         return to_route('portal-questionnaires.index')->with('status', count($result['created']).' assignment(s) created; '.count($result['existing_apprentices']).' already recorded for this form series/cycle. No messages were sent.');
+    }
+
+    public function open(Request $r, Assignment $assignment)
+    {
+        abort_unless($r->user()->role === 'apprentice' && Q::visible($r->user(), $assignment), 403);
+        Q::open($r->user(), $this->authVersion($r), $assignment);
+
+        return to_route('portal-questionnaires.show', $assignment)->with('status', 'Questionnaire opened. Your unfinished answers stay private until you submit.');
     }
 
     public function show(Request $r, Assignment $assignment)

@@ -17,6 +17,59 @@ class PortalQuestionnaires
 {
     public const STATES = ['Assigned', 'In progress', 'Submitted', 'Checked', 'Cancelled'];
 
+    public const EVIDENCE_STATES = ['Scheduled', 'Available', 'Opened', 'Response received', 'Overdue', 'Unknown'];
+
+    public const STAGES = [
+        'induction' => [
+            'title' => 'Getting to know you',
+            'stage_label' => 'Induction (programme start)',
+            'help' => 'Complete during induction so the Inclusion Team can tailor learning and pastoral support. Speak directly to GTA staff if you need urgent help.',
+            'reminder_days' => 3,
+            'voluntary' => false,
+        ],
+        'sixweek' => [
+            'title' => 'New Apprentice Wellbeing and Support Survey',
+            'stage_label' => 'Final week of Foundation Skills (Block 1)',
+            'help' => 'Released for the final week of Foundation Skills so you can share early settling-in feedback and support needs.',
+            'reminder_days' => 5,
+            'voluntary' => false,
+        ],
+        'ongoing' => [
+            'title' => 'Apprentice Wellbeing and Support Survey',
+            'stage_label' => 'Ongoing throughout apprenticeship (voluntary)',
+            'help' => 'Voluntary and available whenever you want to share how you are getting on. There is no due date, overdue flag or automatic reminder.',
+            'reminder_days' => null,
+            'voluntary' => true,
+        ],
+    ];
+
+    public static function stageInfo(string $kind): array
+    {
+        return self::STAGES[$kind] ?? self::STAGES['ongoing'];
+    }
+
+    public static function evidenceStatus(Assignment $x): string
+    {
+        if ($x->state === 'Cancelled') {
+            return 'Cancelled';
+        }
+        if ($x->submitted_at !== null || in_array($x->state, ['Submitted', 'Checked'], true)) {
+            return 'Response received';
+        }
+        if ($x->available_from !== null && $x->available_from->gt(today())) {
+            return 'Scheduled';
+        }
+        $kind = $x->form?->kind ?? $x->stage_code ?? '';
+        if ($kind !== 'ongoing' && $x->due_date !== null && $x->due_date->lt(today())) {
+            return 'Overdue';
+        }
+        if ($x->opened_at !== null || $x->state === 'In progress') {
+            return 'Opened';
+        }
+
+        return 'Available';
+    }
+
     public static function author(User $u): bool
     {
         return $u->active && (LearningAccess::manager($u) || SupportAccess::lead($u));
@@ -206,6 +259,12 @@ class PortalQuestionnaires
             if ($f->kind === 'ongoing' && filled($data['due_date'] ?? null)) {
                 self::fail('Ongoing wellbeing is voluntary and has no due or overdue flag.');
             }
+            $availableFrom = $data['available_from'] ?? null;
+            if (filled($availableFrom) && filled($data['due_date'] ?? null) && $availableFrom > $data['due_date']) {
+                self::fail('The release date cannot be after the agreed due date.');
+            }
+            $stageInfo = self::stageInfo($f->kind);
+            $reminderDays = $f->kind === 'ongoing' ? null : (isset($data['reminder_days_before']) ? (int) $data['reminder_days_before'] : $stageInfo['reminder_days']);
             $made = [];
             $existing = [];
             foreach ($ids as $id) {
@@ -221,7 +280,18 @@ class PortalQuestionnaires
 
                     continue;
                 }
-                $x = Assignment::create(['id' => (string) Str::uuid(), 'form_id' => $f->id, 'apprentice_id' => $a->id, 'recipient_id' => $recipient->id, 'assigned_by' => $actor->id, 'cycle_code' => $data['cycle_code'], 'due_date' => $data['due_date'] ?? null]);
+                $x = Assignment::create([
+                    'id' => (string) Str::uuid(),
+                    'form_id' => $f->id,
+                    'apprentice_id' => $a->id,
+                    'recipient_id' => $recipient->id,
+                    'assigned_by' => $actor->id,
+                    'cycle_code' => $data['cycle_code'],
+                    'stage_code' => $f->kind,
+                    'available_from' => $availableFrom,
+                    'due_date' => $data['due_date'] ?? null,
+                    'reminder_days_before' => $reminderDays,
+                ]);
                 self::event($actor, $f, $x, 'assigned', $x->version);
                 $made[] = $x->id;
             }
@@ -292,6 +362,28 @@ class PortalQuestionnaires
         return $payload['answers'];
     }
 
+    public static function open(User $u, int $auth, Assignment $assignment): void
+    {
+        DB::transaction(function () use ($u, $auth, $assignment): void {
+            $f = self::lockedForm($assignment->form_id);
+            $a = Apprentice::whereKey($assignment->apprentice_id)->lockForUpdate()->firstOrFail();
+            $actor = self::actor($u, $auth);
+            $x = Assignment::whereKey($assignment->id)->lockForUpdate()->firstOrFail();
+            self::bound($actor, $x, $a);
+            if ($x->available_from !== null && $x->available_from->gt(today())) {
+                self::fail('This questionnaire is scheduled for release on '.$x->available_from->format('d M Y').' and cannot be opened yet.');
+            }
+            if (! in_array($x->state, ['Assigned', 'In progress'], true) || ! in_array($f->state, ['Published', 'Retired'], true) || ! self::intact($f)) {
+                return;
+            }
+            if ($x->opened_at === null) {
+                $x->opened_at = now();
+                $x->save();
+                self::event($actor, $f, $x, 'opened', $x->version);
+            }
+        });
+    }
+
     public static function respond(User $u, int $auth, Assignment $assignment, array $data, bool $submit): void
     {
         DB::transaction(function () use ($u, $auth, $assignment, $data, $submit): void {
@@ -301,9 +393,13 @@ class PortalQuestionnaires
             $x = Assignment::whereKey($assignment->id)->lockForUpdate()->firstOrFail();
             self::bound($actor, $x, $a);
             self::revision($x, (int) $data['version']);
+            if ($x->available_from !== null && $x->available_from->gt(today())) {
+                self::fail('This questionnaire is scheduled for release on '.$x->available_from->format('d M Y').' and is not yet open for responses.');
+            }
             if (! in_array($x->state, ['Assigned', 'In progress'], true) || ! in_array($f->state, ['Published', 'Retired'], true) || ! self::intact($f)) {
                 self::fail('This assignment is no longer editable or its form needs checking.');
             }
+            $x->opened_at ??= now();
             $answers = self::answers($f, $data['answers'] ?? [], $submit);
             if ($submit) {
                 if (! ($data['confirm'] ?? false)) {

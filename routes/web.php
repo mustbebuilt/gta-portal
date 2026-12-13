@@ -277,6 +277,8 @@ Route::middleware(['auth', ActiveAccount::class, RequireSecondFactor::class, Req
     Route::get('/leaver-followup', [LeaverDestinationController::class, 'index'])->name('destinations.index');
     Route::get('/leaver-followup.csv', [LeaverDestinationController::class, 'csv'])->name('destinations.csv');
     Route::get('/apprentices/{apprentice}/leaver-followup', [LeaverDestinationController::class, 'show'])->name('destinations.show');
+    Route::post('/apprentices/{apprentice}/leaver-followup/link-action', [LeaverDestinationController::class, 'linkAction'])->name('destinations.link-action');
+    Route::post('/apprentices/{apprentice}/leaver-followup/close-careers-item', [LeaverDestinationController::class, 'closeCareersItem'])->name('destinations.close-careers-item');
     Route::post('/apprentices/{apprentice}/destination-contacts', [LeaverDestinationController::class, 'contact'])->name('destinations.contact');
     Route::post('/destination-contacts/{contact}/void', [LeaverDestinationController::class, 'voidContact'])->name('destinations.contact.void');
     Route::post('/apprentices/{apprentice}/destination-proposals', [LeaverDestinationController::class, 'propose'])->name('destinations.propose');
@@ -403,6 +405,7 @@ Route::middleware(['auth', ActiveAccount::class, RequireSecondFactor::class, Req
     Route::post('/portal-questionnaires/assign', [PortalQuestionnaireController::class, 'assign'])->name('portal-questionnaires.assign');
     Route::get('/portal-questionnaires/status.csv', [PortalQuestionnaireController::class, 'export'])->name('portal-questionnaires.export');
     Route::get('/portal-questionnaires/{assignment}', [PortalQuestionnaireController::class, 'show'])->whereUuid('assignment')->name('portal-questionnaires.show');
+    Route::post('/portal-questionnaires/{assignment}/open', [PortalQuestionnaireController::class, 'open'])->whereUuid('assignment')->name('portal-questionnaires.open');
     Route::post('/portal-questionnaires/{assignment}', [PortalQuestionnaireController::class, 'respond'])->whereUuid('assignment')->name('portal-questionnaires.respond');
     Route::post('/portal-questionnaires/{assignment}/check', [PortalQuestionnaireController::class, 'review'])->whereUuid('assignment')->name('portal-questionnaires.review');
     Route::post('/portal-questionnaires/{assignment}/followup', [PortalQuestionnaireController::class, 'followup'])->whereUuid('assignment')->name('portal-questionnaires.followup');
@@ -417,6 +420,7 @@ Route::middleware(['auth', ActiveAccount::class, RequireSecondFactor::class, Req
     Route::post('/apprentices/{apprentice}/source-comparison/{record}', [CurriculumSourceController::class, 'review'])->name('curriculum-sources.review');
     Route::get('/evidence-recovery', [EvidenceRestoreController::class, 'index'])->name('evidence-restore.index');
     Route::get('/evidence-recovery/{run}', [EvidenceRestoreController::class, 'show'])->whereUuid('run')->name('evidence-restore.show');
+    Route::post('/evidence-recovery/{run}/verify-isolated', [EvidenceRestoreController::class, 'verifyIsolated'])->whereUuid('run')->name('evidence-restore.verify-isolated');
     Route::get('/reminder-mail', [ReminderDeliveryController::class, 'index'])->name('reminder-mail.index');
     Route::post('/reminder-mail', [ReminderDeliveryController::class, 'prepare'])->name('reminder-mail.prepare');
     Route::get('/reminder-mail/{delivery}', [ReminderDeliveryController::class, 'show'])->name('reminder-mail.show');
@@ -626,6 +630,7 @@ Route::middleware(['auth', ActiveAccount::class, RequireSecondFactor::class, Req
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard.index');
     Route::get('/reports/operational', [DashboardController::class, 'report'])->name('dashboard.report');
     Route::get('/reports/inspection', [DashboardController::class, 'inspection'])->name('inspection.index');
+    Route::get('/reports/inspection/field-audit', [DashboardController::class, 'inspectionFieldAudit'])->name('inspection.field-audit');
     Route::get('/apprentices/{apprentice}/journey', [DashboardController::class, 'journey'])->name('journey.show');
     Route::get('/review-signed-copies/{review}', [SignedReviewController::class, 'form'])->name('reviews.signed.form');
     Route::post('/review-signed-copies/{review}', [SignedReviewController::class, 'upload'])->name('reviews.signed.upload');
@@ -744,6 +749,7 @@ Route::middleware(['auth', ActiveAccount::class, RequireSecondFactor::class, Req
     require __DIR__.'/employer-resources65.php';
     require __DIR__.'/progress66.php';
     require __DIR__.'/setup68.php';
+    Route::post('/session/keep-alive', [SessionController::class, 'keepAlive'])->name('session.keep-alive');
     Route::post('/logout', [SessionController::class, 'destroy'])->name('logout');
     Route::get('/apprentices/{apprentice}/change-tutor', [ApprenticeController::class, 'changeTutorForm'])->whereNumber('apprentice')->name('apprentices.change-tutor');
     Route::post('/apprentices/{apprentice}/change-tutor', [ApprenticeController::class, 'changeTutorSave'])->whereNumber('apprentice')->name('apprentices.change-tutor.save');
