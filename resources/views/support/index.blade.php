@@ -74,14 +74,48 @@
 @endif
 
 @if(!$team || !$isRetention)
-<section class="panel" id="support-new-concern"><h2>Raise a concern</h2><p>Describe the support needed.</p><form method="post" action="{{ route('support.raise',$apprentice) }}">@csrf<label for="initial-note">Concern</label><textarea id="initial-note" name="initial_note" required>{{ old('initial_note') }}</textarea><div class="form-actions"><button class="primary">Raise concern</button></div></form></section>
-@forelse($concerns as $c)<section class="panel" id="concern-{{ $c->id }}"><header class="page-heading"><div><h2>Concern {{ $c->id }} · {{ $c->status }}</h2><p>Raised {{ $c->created_at->format('d M Y') }}</p></div><span class="status {{ $c->status!=='Closed'&&$c->action_due?->lt(today())?'red':'neutral' }}">{{ $c->status!=='Closed'&&$c->action_due?->lt(today())?'Overdue action':($c->acknowledged_at?'Acknowledged':'Awaiting acknowledgement') }}</span></header><p class="recorded-answer">{{ $c->initial_note }}</p>
+<section class="panel" id="support-new-concern"><h2>Raise a concern</h2><p>Prefilled apprentice context. Submitting assigns no marker automatically and prevents duplicate submissions on retry.</p>
+<dl class="details-grid">
+    <div><dt>Apprentice</dt><dd>{{ $apprentice->first_name }} {{ $apprentice->last_name }} ({{ $apprentice->reference }})</dd></div>
+    <div><dt>Employer</dt><dd>{{ $apprentice->employerLabel() ?? 'Not recorded' }}</dd></div>
+    <div><dt>Main tutor</dt><dd>{{ $apprentice->tutor?->name ?? 'Not assigned' }}</dd></div>
+    <div><dt>Programme</dt><dd>{{ $apprentice->programmeLabel() ?? 'Programme not recorded' }}</dd></div>
+    @if($fromSession ?? null)
+        <div><dt>Session register</dt><dd>{{ $fromSession->name }} ({{ $fromSession->session_date?->format('d M Y') }})</dd></div>
+    @endif
+</dl>
+<form method="post" action="{{ route('support.raise',$apprentice) }}">@csrf
+<input type="hidden" name="request_token" value="{{ old('request_token', (string) \Illuminate\Support\Str::uuid()) }}">
+@if($fromSession ?? null)<input type="hidden" name="training_session_id" value="{{ $fromSession->id }}">@endif
+<div class="form-grid">
+    <div>
+        <label for="referral-type">Concern type</label>
+        <select id="referral-type" name="referral_type">
+            <option value="">Choose type (optional)</option>
+            @foreach(($referralTypes ?? \App\Http\Controllers\SupportController::REFERRAL_TYPES) as $rKey => $rLabel)
+                <option value="{{ $rKey }}" @selected(old('referral_type') === $rKey)>{{ $rLabel }}</option>
+            @endforeach
+        </select>
+    </div>
+    <div>
+        <label for="referral-urgency">Urgency</label>
+        <select id="referral-urgency" name="urgency">
+            @foreach(($urgencyLevels ?? \App\Http\Controllers\SupportController::URGENCY_LEVELS) as $uKey => $uLabel)
+                <option value="{{ $uKey }}" @selected(old('urgency', 'standard') === $uKey)>{{ $uLabel }}</option>
+            @endforeach
+        </select>
+    </div>
+</div>
+<label for="initial-note">Description of concern</label><textarea id="initial-note" name="initial_note" required>{{ old('initial_note') }}</textarea>
+<label for="action-taken">Immediate action already taken (optional)</label><textarea id="action-taken" name="action_taken" maxlength="4000">{{ old('action_taken') }}</textarea>
+<div class="form-actions"><button class="primary">Raise concern</button></div></form></section>
+@forelse($concerns as $c)<section class="panel" id="concern-{{ $c->id }}"><header class="page-heading"><div><h2>Concern {{ $c->id }} · {{ $c->status }}</h2><p>Raised {{ $c->created_at->format('d M Y') }} @if($c->referral_type) · {{ $referralTypes[$c->referral_type] ?? $c->referral_type }} @endif @if($c->urgency) · {{ ucfirst($c->urgency) }} urgency @endif</p></div><span class="status {{ $c->status!=='Closed'&&$c->action_due?->lt(today())?'red':'neutral' }}">{{ $c->status!=='Closed'&&$c->action_due?->lt(today())?'Overdue action':($c->acknowledged_at?'Acknowledged':'Awaiting acknowledgement') }}</span></header><p class="recorded-answer">{{ $c->initial_note }}</p>@if(filled($c->action_taken))<p><strong>Initial action taken:</strong> {{ $c->action_taken }}</p>@endif
 @if($team)<dl class="details-grid"><div><dt>Marker</dt><dd>{{ $c->code?($c->code.' · '.($codes[$c->code] ?? 'Check marker code')):'Not classified' }}</dd></div><div><dt>Owner</dt><dd>{{ $c->owner?->name??'Not assigned' }}</dd></div><div><dt>Next action</dt><dd>{{ $c->next_action??'Not recorded' }}</dd></div><div><dt>Due</dt><dd>{{ $c->action_due?->format('d M Y')??'Not set' }}</dd></div></dl>
 @if($lead && $c->status!=='Closed')<details @if(!$c->code)open @endif><summary>Select marker, owner and next action</summary><form method="post" action="{{ route('support.classify',$c) }}">@csrf<input type="hidden" name="version" value="{{ $c->version }}"><div class="form-grid"><div><label for="code-{{ $c->id }}">Relevant marker</label><select id="code-{{ $c->id }}" name="code" required><option value="">Choose</option>@foreach($codes as $code=>$label)<option value="{{ $code }}" @selected($c->code===$code)>{{ $code }} · {{ $label }}</option>@endforeach</select></div><div><label for="other-{{ $c->id }}">Describe Other (IM40 only)</label><input id="other-{{ $c->id }}" name="other_code" value="{{ $c->other_code }}"></div><div><label for="area-{{ $c->id }}">Register for IM40 (Other)</label><select id="area-{{ $c->id }}" name="register_area"><option value="">Automatic (required for IM40)</option><option value="support" @selected($c->register_area === 'support')>Support Register</option><option value="retention" @selected($c->register_area === 'retention')>Retention Register</option></select></div><div><label for="owner-{{ $c->id }}">Concern owner</label><select id="owner-{{ $c->id }}" name="owner_id" required><option value="">Choose</option>@foreach($owners as $owner)<option value="{{ $owner->id }}" @selected($c->owner_id===$owner->id)>{{ $owner->name }}</option>@endforeach</select></div><div><label for="due-{{ $c->id }}">Next action due</label><input id="due-{{ $c->id }}" name="action_due" type="date" value="{{ $c->action_due?->format('Y-m-d') }}" required></div><div><label for="review-{{ $c->id }}">Next weekly team follow-up</label><input id="review-{{ $c->id }}" name="next_review" type="date" value="{{ $c->next_review?->format('Y-m-d') }}" required></div><div class="full"><label for="next-{{ $c->id }}">Next action</label><textarea id="next-{{ $c->id }}" name="next_action" required>{{ $c->next_action }}</textarea></div></div><button>Save concern details</button></form></details>@endif
 @if($c->status!=='Closed' && $c->acknowledged_at)<details><summary>Record weekly follow-up and target</summary><form method="post" action="{{ route('support.followup',$c) }}">@csrf<input type="hidden" name="version" value="{{ $c->version }}"><div class="form-grid"><div><label for="follow-date-{{ $c->id }}">Actual discussion date</label><input id="follow-date-{{ $c->id }}" name="date" type="date" max="{{ today()->toDateString() }}" required></div><div><label for="follow-outcome-{{ $c->id }}">Progress since last follow-up</label><select id="follow-outcome-{{ $c->id }}" name="outcome" required><option value="">Choose</option>@foreach(['Progress made','More support needed','No progress yet','Target completed'] as $v)<option>{{ $v }}</option>@endforeach</select></div>@foreach(['note'=>'What has changed? Include a practical example and the apprentice’s view','target'=>'Next agreed action: what needs to happen','measure'=>'How will we know the support or action is working?','owner'=>'Named person responsible'] as $key=>$label)<div class="full"><label for="follow-{{ $key }}-{{ $c->id }}">{{ $label }}</label><textarea id="follow-{{ $key }}-{{ $c->id }}" name="{{ $key }}" required></textarea></div>@endforeach<div><label for="follow-due-{{ $c->id }}">Agreed action deadline</label><input id="follow-due-{{ $c->id }}" name="due_date" type="date" required></div><div><label for="follow-review-{{ $c->id }}">Next weekly follow-up date</label><input id="follow-review-{{ $c->id }}" name="next_review" type="date" required></div></div><label class="check"><input name="agreed" value="1" type="checkbox" required>The target, completion check, support and deadline are agreed and realistic.</label><button>Save follow-up</button></form></details>@endif
 <details><summary>Follow-up history</summary>@forelse($c->followups??[] as $f)<article class="work-row"><div><strong>{{ $f['date'] }} · {{ $f['outcome'] }}</strong><p>{{ $f['note'] }}</p><p>Target: {{ $f['target'] }} · {{ $f['owner'] }} · Due {{ $f['due_date'] }}</p><p>Completion check: {{ $f['measure'] }}</p></div></article>@empty<p>No follow-up recorded.</p>@endforelse</details>
 @if($c->status==='Closed')<p><strong>Closure outcome:</strong> {{ $c->outcome }}</p>@elseif($lead)<details><summary>Close concern</summary><form method="post" action="{{ route('support.close',$c) }}">@csrf<input type="hidden" name="version" value="{{ $c->version }}"><label for="close-{{ $c->id }}">Why support is closing and what should continue afterwards</label><p class="muted">Include the outcome and any continuing support, owner and date.</p><textarea id="close-{{ $c->id }}" name="outcome" required></textarea><button>Close concern</button></form></details>@endif
-@else<p class="muted">Your concern has been received. Private inclusion-team records are not shown here.</p>@endif</section>
+@else<p><strong>Permitted referral status &amp; next step:</strong> {{ $c->referrer_status_note ?: ($c->status === 'Closed' ? 'Closed — resolved by Support & Retention team.' : ($c->acknowledged_at ? 'In progress — assigned to Support & Retention team.' : 'Awaiting acknowledgement — queued for Support & Retention review.')) }}</p><p class="muted">Private inclusion-team markers, case notes, and Support Plans are not shown here.</p>@endif</section>
 @empty<section class="panel"><h2>No concerns visible in this scope</h2></section>@endforelse
 @if($team)<section class="panel"><h2>Teaching instructions</h2><p>Approved instructions go to named linked tutors; private notes stay restricted.</p>
 @forelse($instructions as $i)<article class="staff-entry"><h3>Instruction {{ $i->id }} · Draft revision {{ $i->draft_revision }}</h3><p class="recorded-answer">{{ $i->draft_text }}</p><p><strong>Private note:</strong> {{ $i->private_note??'None recorded' }}</p><p>{{ $i->hasUnreleasedDraft()?'Draft awaits approval':'Draft version already approved' }}</p>
@@ -122,11 +156,43 @@
         </div>
         <a class="button" href="{{ route('rol.index') }}">RoL rules &amp; comparison</a>
     </header>
-    <p><strong>RoL score: {{ $latestRol ? $latestRol->displayLabel() : 'Not yet assessed' }}</strong>
+    <p><strong>RoL score: {{ ($retentionSignals['movement']['label'] ?? null) ?: ($latestRol ? $latestRol->displayLabel() : 'Not yet assessed') }}</strong>
         @if($latestRol)
             · Rule version {{ $latestRol->rule_version_code }} · Calculated {{ $latestRol->calculated_at?->timezone('Europe/London')->format('j M Y H:i') }} UK
         @endif
     </p>
+    @if(!empty($retentionSignals['otj_gap_alert']))
+        <p class="status amber">Separate OTJ gap alert: {{ number_format($retentionSignals['otj_shortfall_pct'], 2) }}% behind planned hours (&ge; 10% threshold, separate from RoL weighting and BRAG).</p>
+    @elseif(isset($retentionSignals['otj_shortfall_pct']))
+        <p class="muted">OTJ gap check: {{ number_format($retentionSignals['otj_shortfall_pct'], 2) }}% shortfall (below 10% trigger).</p>
+    @endif
+    @if(!empty($retentionSignals['flags']))
+        <p><strong>Active follow-up signals (next step: {{ $retentionSignals['next_step'] }}):</strong></p>
+        <ul>
+            @foreach($retentionSignals['flags'] as $sigFlag)
+                <li>{{ $sigFlag['label'] }}</li>
+            @endforeach
+        </ul>
+        <details>
+            <summary>Link or reuse Retention follow-up action</summary>
+            <form method="post" action="{{ route('support.retention-interventions.sync', $apprentice) }}">
+                @csrf
+                <label>Issue signal
+                    <select name="issue_key" required>
+                        @foreach($retentionSignals['flags'] as $sigFlag)
+                            <option value="{{ $sigFlag['issue_key'] }}">{{ $sigFlag['label'] }}</option>
+                        @endforeach
+                    </select>
+                </label>
+                <label>Action summary (reuses existing open action for same issue) <input name="summary" required maxlength="2000" value="{{ $retentionSignals['next_step'] }}"></label>
+                <div class="form-grid">
+                    <label>Owner <select name="owner_id" required>@foreach($owners as $owner)<option value="{{ $owner->id }}">{{ $owner->name }}</option>@endforeach</select></label>
+                    <label>Due date <input type="date" name="due_date" value="{{ today()->addDays(7)->toDateString() }}" required></label>
+                </div>
+                <button class="primary">Save / link Retention action</button>
+            </form>
+        </details>
+    @endif
     @if($latestRol && !empty($latestRol->reasons))
         <ul>
             @foreach($latestRol->reasons as $reason)
@@ -218,6 +284,21 @@
 </div>
 </details>
 @endif
+@endif
+@if(!empty($chronology))
+<section class="panel" id="support-case-chronology">
+    <h2>Ordered case chronology</h2>
+    @if($team && !empty($caseGuidance['escalated']))
+        <p class="status red">Escalation alert: {{ $caseGuidance['escalation_reason'] }}</p>
+    @elseif($team && !empty($caseGuidance['improvement_prompt']))
+        <p class="status green">{{ $caseGuidance['improvement_prompt']['message'] }}</p>
+    @endif
+    <ol>
+        @foreach($chronology as $ev)
+            <li><strong>{{ substr((string) $ev['at'], 0, 10) }}</strong> · {{ $ev['summary'] }}</li>
+        @endforeach
+    </ol>
+</section>
 @endif
 <script src="{{ asset('assets/support-workspace.js') }}?v=3" defer></script>
 @endsection

@@ -798,16 +798,32 @@ final class RiskOfLeaving
         $flagged = 0;
         $priority = 0;
         $notAssessed = 0;
+        $skippedDuplicates = 0;
 
-        $query->chunkById(100, function ($people) use ($rule, $runKey, $asOf, $actor, $fictionalOnly, &$processed, &$assessed, &$flagged, &$priority, &$notAssessed): void {
+        $query->chunkById(100, function ($people) use ($rule, $runKey, $asOf, $actor, $fictionalOnly, &$processed, &$assessed, &$flagged, &$priority, &$notAssessed, &$skippedDuplicates): void {
             if ($fictionalOnly) {
                 $people = $people->filter(fn (Apprentice $a) => self::isDesignatedFictional($a))->values();
                 if ($people->isEmpty()) {
                     return;
                 }
             }
-            $batch = self::preloadBatch($people->pluck('id')->all(), $asOf);
+            $ids = $people->pluck('id')->all();
+            $alreadyScheduledIds = [];
+            if ($actor === null && $ids !== []) {
+                $alreadyScheduledIds = RolScore::whereIn('apprentice_id', $ids)
+                    ->where('rule_version_id', $rule->id)
+                    ->where('run_key', $runKey)
+                    ->where('trigger_source', 'weekly_schedule')
+                    ->pluck('apprentice_id')
+                    ->flip()
+                    ->all();
+            }
+            $batch = self::preloadBatch($ids, $asOf);
             foreach ($people as $apprentice) {
+                if ($actor === null && isset($alreadyScheduledIds[$apprentice->id])) {
+                    $skippedDuplicates++;
+                    continue;
+                }
                 $score = self::calculateAndPersist(
                     $apprentice,
                     $rule,
@@ -838,6 +854,7 @@ final class RiskOfLeaving
             'fictional_only' => $fictionalOnly,
             'calculated_at' => $asOf->toIso8601String(),
             'processed' => $processed,
+            'skipped_duplicates' => $skippedDuplicates,
             'assessed' => $assessed,
             'not_assessed' => $notAssessed,
             'flagged_for_review' => $flagged,

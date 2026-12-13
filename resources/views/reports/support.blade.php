@@ -83,4 +83,36 @@
     @endif
     <p>The counts describe recorded work and decisions. Read the evidence in each private support record when assessing impact.</p>
 </details>
+@if(isset($improvement))
+<section class="panel" id="support-improvement-outcomes">
+    <h2>Observed improvement &amp; referral outcomes</h2>
+    <p>
+        Assessed improvement rate:
+        <strong>{{ $improvement['improvement_percent'] !== null ? number_format($improvement['improvement_percent'], 1).'%' : 'Insufficient assessed outcomes' }}</strong>
+        ({{ $improvement['improved_numerator'] }} of {{ $improvement['assessed_denominator'] }} assessed outcomes rated Effective or Improving; {{ $improvement['too_early_count'] }} rated Too early to assess).
+    </p>
+    <p class="muted">
+        Referral &amp; caseload funnel: {{ $improvement['funnel']['concerns_total'] }} total concern(s) · {{ $improvement['funnel']['pending_acknowledgement'] }} awaiting acknowledgement · {{ $improvement['funnel']['active_cases'] }} open · {{ $improvement['funnel']['escalated_cases'] }} escalated · {{ $improvement['funnel']['closed_cases'] }} closed. Private narratives and safeguarding records are excluded.
+    </p>
+    <div class="table-scroll" role="region" aria-label="Observed impact ratings" tabindex="0">
+        <table>
+            <thead>
+                <tr>
+                    <th scope="col">Impact rating</th>
+                    <th scope="col">Count</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach(\App\Support\SupportReviewLimits::IMPACT_RATINGS as $impKey => $impLabel)
+                    <tr>
+                        <th scope="row">{{ $impLabel }}</th>
+                        <td>{{ $improvement['impact_counts'][$impKey] ?? 0 }}</td>
+                    </tr>
+                @endforeach
+            </tbody>
+        </table>
+    </div>
+    <p><a class="button" href="{{ route('support.report', [...$filters, 'export' => 'csv']) }}">Export aggregate CSV (no private narratives)</a></p>
+</section>
+@endif
 @endsection

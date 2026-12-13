@@ -73,6 +73,14 @@
                     <input type="hidden" name="_support_form" value="{{ $action['route'] }}">
                     @isset($action['version'])<input type="hidden" name="version" value="{{ old('_support_form') === $action['route'] ? old('version') : $action['version'] }}">@endisset
                     <label>Outcome <textarea name="outcome" required maxlength="1000">{{ old('_support_form') === $action['route'] ? old('outcome') : '' }}</textarea></label>
+                    <label>Impact rating (recorded separately; does not auto-close concern)
+                        <select name="impact_rating">
+                            <option value="">Assess impact later</option>
+                            @foreach(\App\Support\SupportReviewLimits::IMPACT_RATINGS as $impKey => $impLabel)
+                                <option value="{{ $impKey }}">{{ $impLabel }}</option>
+                            @endforeach
+                        </select>
+                    </label>
                     <button class="primary">Save outcome</button>
                 </form>
             </details>
@@ -87,7 +95,28 @@
             @endforeach
         @endforeach
         @foreach($sharedActions->where('state','Completed') as $action)
-            <p><strong>{{ $action->details['summary'] ?? 'Follow-up action' }}</strong> · {{ \App\Support\SupportRegister71::leadTeam($concerns->firstWhere('id', $action->support_concern_id)?->code, $action->details['lead_team'] ?? null) ?? 'Lead team unrecorded' }} · {{ $action->owner?->name ?? 'Former staff member' }} · {{ $action->completed_at?->format('j M Y') }} · {{ $action->details['outcome'] ?? 'Completed' }}</p>
+            @php($impKey = $action->details['impact_rating'] ?? null)
+            @php($impLabel = $impKey ? (\App\Support\SupportReviewLimits::IMPACT_RATINGS[$impKey] ?? $impKey) : 'Not yet rated')
+            <article class="work-row">
+                <div>
+                    <p><strong>{{ $action->details['summary'] ?? 'Follow-up action' }}</strong> · {{ \App\Support\SupportRegister71::leadTeam($concerns->firstWhere('id', $action->support_concern_id)?->code, $action->details['lead_team'] ?? null) ?? 'Lead team unrecorded' }} · {{ $action->owner?->name ?? 'Former staff member' }} · {{ $action->completed_at?->format('j M Y') }} · {{ $action->details['outcome'] ?? 'Completed' }} · <strong>Impact: {{ $impLabel }}</strong></p>
+                    <details>
+                        <summary>Record or update impact rating</summary>
+                        <form method="post" action="{{ route('support-register71.action-impact', $action) }}">
+                            @csrf
+                            <label>Impact rating
+                                <select name="impact_rating" required>
+                                    @foreach(\App\Support\SupportReviewLimits::IMPACT_RATINGS as $rKey => $rLabel)
+                                        <option value="{{ $rKey }}" @selected($impKey === $rKey)>{{ $rLabel }}</option>
+                                    @endforeach
+                                </select>
+                            </label>
+                            <label>Impact observation (optional) <input type="text" name="impact_note" maxlength="1000" value="{{ $action->details['impact_note'] ?? '' }}"></label>
+                            <button>Save impact rating</button>
+                        </form>
+                    </details>
+                </div>
+            </article>
         @endforeach
         @foreach($plans as $plan)
             @foreach($plan->activities ?? [] as $activity)

@@ -10,7 +10,9 @@ use App\Models\SupportMarkerSchedule71;
 use App\Models\SupportSharedAction71;
 use App\Models\SupportPlan;
 use App\Models\SupportReferral;
+use App\Models\SupportWeeklyMeetingEntry;
 use App\Models\TeachingInstruction;
+use App\Models\TrainingSession;
 use App\Models\User;
 use App\Support\AttendanceSupportHandoff;
 use App\Support\EmployerAttendance;
@@ -19,11 +21,16 @@ use App\Support\LearningAccess as Access;
 use App\Support\MarkerHistory;
 use App\Support\PortalPdf;
 use App\Support\PrivateEvidence;
+use App\Support\RetentionFollowupSignals;
 use App\Support\RiskOfLeaving;
+use App\Support\SpreadsheetSafeExport;
 use App\Support\SupportAccess;
+use App\Support\SupportCaseHistoryService;
 use App\Support\SupportFollowup;
 use App\Support\SupportRegister71;
 use App\Support\SupportRegisterArea;
+use App\Support\SupportReviewLimits;
+use App\Support\SupportWeeklyMeetingService;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\RedirectResponse;
@@ -40,6 +47,21 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
 class SupportController extends Controller
 {
     public const MARKER_WITHOUT_REASON = 'Marker added to the Support and Retention Register.';
+
+    public const REFERRAL_TYPES = [
+        'attendance_engagement' => 'Attendance & engagement',
+        'learning_barrier' => 'Learning or assessment barrier',
+        'workplace_issue' => 'Workplace or employer issue',
+        'wellbeing_pastoral' => 'Wellbeing or pastoral concern',
+        'otj_progress' => 'OTJ hours or progress gap',
+        'other' => 'Other concern',
+    ];
+
+    public const URGENCY_LEVELS = [
+        'standard' => 'Standard',
+        'soon' => 'Soon (this week)',
+        'urgent' => 'Urgent',
+    ];
 
     private const PRIVATE_CACHE = ['Cache-Control'=>'private, no-store', 'Referrer-Policy'=>'same-origin'];
     private function team(Request $r, ?Apprentice $apprentice = null): bool
@@ -114,7 +136,14 @@ class SupportController extends Controller
                 $next=$position===false ? $register['meetingRows']->first() : $register['meetingRows']->get($position+1);
                 $remaining = $position === false ? null : $register['meetingRows']->count() - $position - 1;
                 $record=$selected ? $this->recordData($r,$selected['person'],$registerArea) : [];
-                return response()->view('support.meeting',$record+$register+['selected'=>$selected,'nextMeeting'=>$next,'remaining'=>$remaining,'search'=>$search],200,self::PRIVATE_CACHE);
+                $meetingDate = $r->query('meeting_date', today()->toDateString());
+                if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $meetingDate)) {
+                    $meetingDate = today()->toDateString();
+                }
+                $meetingEntries = $selected && \Illuminate\Support\Facades\Schema::hasTable('support_weekly_meeting_entries')
+                    ? SupportWeeklyMeetingEntry::with('owner:id,name')->where('apprentice_id', $selected['person']->id)->whereDate('meeting_date', $meetingDate)->orderBy('register_scope')->get()->keyBy('register_scope')
+                    : collect();
+                return response()->view('support.meeting',$record+$register+['selected'=>$selected,'nextMeeting'=>$next,'remaining'=>$remaining,'search'=>$search,'meetingDate'=>$meetingDate,'meetingEntries'=>$meetingEntries],200,self::PRIVATE_CACHE);
             }
 
             $allAllowedIds = SupportAccess::ids($r->user());
@@ -270,7 +299,17 @@ class SupportController extends Controller
             return SupportRegisterArea::forCode($code, $recordedArea) === $registerArea;
         };
 
-        $rows = $people->sortBy([['last_name','asc'], ['first_name','asc'], ['id','asc']])->map(function ($person) use ($concerns, $concernsById, $markers, $schedules, $shared, $plans, $by, $today, $markerChoice, $attendanceWarnings, $registerArea, $matchesArea, $latestRolScores, $openRolActions) {
+        $canSupportView = SupportAccess::hasSupport($request->user());
+        $canRetentionView = SupportAccess::hasRetention($request->user());
+        $weekEnd = \Carbon\CarbonImmutable::parse($today)->addDays(7)->toDateString();
+        $pendingReferralsByApp = \Illuminate\Support\Facades\Schema::hasTable('support_referrals')
+            ? SupportReferral::whereIn('apprentice_id', $ids)->where('status', SupportReferral::STATUS_PENDING)->get()->groupBy('apprentice_id')
+            : collect();
+        $recentMeetingEntriesByApp = \Illuminate\Support\Facades\Schema::hasTable('support_weekly_meeting_entries')
+            ? SupportWeeklyMeetingEntry::whereIn('apprentice_id', $ids)->orderByDesc('meeting_date')->orderByDesc('id')->get()->groupBy('apprentice_id')
+            : collect();
+
+        $rows = $people->sortBy([['last_name','asc'], ['first_name','asc'], ['id','asc']])->map(function ($person) use ($concerns, $concernsById, $markers, $schedules, $shared, $plans, $by, $today, $weekEnd, $markerChoice, $attendanceWarnings, $registerArea, $matchesArea, $latestRolScores, $openRolActions, $pendingReferralsByApp, $recentMeetingEntriesByApp, $canSupportView, $canRetentionView) {
             $allCases = $concerns->get($person->id, collect());
             $cases = $registerArea === null
                 ? $allCases
@@ -302,10 +341,12 @@ class SupportController extends Controller
             $reviewDate = fn ($marker) => ($schedules->get($marker->id)?->next_due_date ?? $marker->next_review)?->toDateString();
             $oldest = $due->map($reviewDate)->filter()->sort()->first();
             $overdue = $oldest !== null && $oldest < $today;
+            $dueThisWeek = $oldest !== null && $oldest >= $today && $oldest <= $weekEnd;
             $unlinked = $codes->diff($cases->pluck('code'))->reject(fn ($code) =>
                 in_array($code, ['IM18','IM19','IM27','IM28','IM32','IM33'], true))
                 ->when($markerChoice, fn ($codes) => $codes->filter(fn ($code) => $code === $markerChoice));
-            $personShared = $shared->get($person->id, collect())->filter(function (SupportSharedAction71 $action) use ($registerArea, $concernsById, $schedules): bool {
+            $allPersonShared = $shared->get($person->id, collect());
+            $personShared = $allPersonShared->filter(function (SupportSharedAction71 $action) use ($registerArea, $concernsById, $schedules): bool {
                 if ($registerArea === null) {
                     return true;
                 }
@@ -344,20 +385,47 @@ class SupportController extends Controller
             }
 
             $warning = $attendanceWarnings->get($person->id);
-            $rolScore = $registerArea !== SupportRegisterArea::SUPPORT ? $latestRolScores->get($person->id) : null;
-            $rolAction = ($registerArea !== SupportRegisterArea::SUPPORT && $markerChoice === null) ? $openRolActions->get($person->id) : null;
-            $hasActiveInArea = $open->isNotEmpty() || $unlinked->isNotEmpty() || $warning !== null || $rolAction !== null;
+            $rolScore = ($canRetentionView && $registerArea !== SupportRegisterArea::SUPPORT) ? $latestRolScores->get($person->id) : null;
+            $rolAction = ($canRetentionView && $registerArea !== SupportRegisterArea::SUPPORT && $markerChoice === null) ? $openRolActions->get($person->id) : null;
+            $personPendingReferrals = ($registerArea !== SupportRegisterArea::RETENTION) ? $pendingReferralsByApp->get($person->id, collect()) : collect();
+            $hasPendingConcernReferral = $open->contains(fn (SupportConcern $c) => $c->acknowledged_at === null);
+            $hasReferrals = $personPendingReferrals->isNotEmpty() || $hasPendingConcernReferral;
+            $activePlansForApp = ($canSupportView && $registerArea !== SupportRegisterArea::RETENTION)
+                ? $plans->get($person->id, collect())->where('status', '!=', 'Closed')
+                : collect();
+            $retentionActions = $allPersonShared->filter(fn (SupportSharedAction71 $a) => ($a->details['lead_team'] ?? null) === 'marketing' || ! empty($a->details['attendance_warning']));
+            $supportActionsList = $allPersonShared->reject(fn (SupportSharedAction71 $a) => ($a->details['lead_team'] ?? null) === 'marketing' || ! empty($a->details['attendance_warning']));
+            $guidance = SupportReviewLimits::caseGuidance(
+                $open,
+                $schedules,
+                $personShared,
+                $rolScore,
+                $rolAction,
+                $today,
+                $recentMeetingEntriesByApp->get($person->id, collect())
+            );
+            $isUrgent = ($rolAction?->priority === RolReviewAction::PRIORITY_URGENT)
+                || $open->contains(fn (SupportConcern $c) => ($c->urgency ?? null) === 'urgent' || $c->code === 'IM34')
+                || ! empty($guidance['escalated']);
+            $hasActiveInArea = $open->isNotEmpty() || $unlinked->isNotEmpty() || $warning !== null || $rolAction !== null || $activePlansForApp->isNotEmpty() || $personPendingReferrals->isNotEmpty() || $personShared->isNotEmpty();
 
-            return ['person' => $person, 'attendance_warning' => $warning, 'rol_score' => $rolScore, 'rol_action' => $rolAction, 'open' => $open, 'closed' => $closed, 'codes' => $codes, 'closed_codes' => $closedCodes, 'due' => $due, 'unlinked' => $unlinked,
+            $rowBase = ['person' => $person, 'attendance_warning' => $warning, 'rol_score' => $rolScore, 'rol_action' => $rolAction, 'open' => $open, 'closed' => $closed, 'codes' => $codes, 'closed_codes' => $closedCodes, 'due' => $due, 'unlinked' => $unlinked,
                 'next_action' => $actions->sortBy(fn ($action) => $action['due'] ?? '9999-12-31')->first(),
-                'needs_review' => $due->isNotEmpty() || $unlinked->isNotEmpty() || $warning !== null || $rolAction !== null, 'overdue' => $overdue,
+                'needs_review' => $due->isNotEmpty() || $unlinked->isNotEmpty() || $warning !== null || $rolAction !== null, 'overdue' => $overdue, 'due_this_week' => $dueThisWeek, 'urgent' => $isUrgent,
+                'has_referrals' => $hasReferrals, 'high_risk' => $rolScore && $rolScore->assessed && ($rolScore->score ?? 0) >= 30,
+                'support_plan_summary' => $canSupportView ? ['count' => $activePlansForApp->count(), 'open_actions' => $supportActionsList->count(), 'next_due' => $activePlansForApp->map(fn ($p) => $p->nextReview())->filter()->sort()->first()] : null,
+                'retention_plan_summary' => $canRetentionView ? ['open_actions' => $retentionActions->count(), 'next_due' => $retentionActions->map(fn ($a) => $a->due_date?->toDateString())->filter()->sort()->first(), 'rol_score' => $rolScore?->score] : null,
+                'case_guidance' => $guidance,
                 'first_review' => $first->isNotEmpty(), 'oldest_review' => $oldest,
                 'has_markers' => $reviewable->isNotEmpty() || $unlinked->isNotEmpty() || $warning !== null || $rolAction !== null,
                 'has_active_in_area' => $hasActiveInArea,
                 'has_closed' => $closed->isNotEmpty()];
+            $rowBase['agenda_reasons'] = SupportWeeklyMeetingService::agendaReasons($rowBase, $personPendingReferrals, null, $guidance, $today);
+
+            return $rowBase;
         })->when(isset($filters['marker']), fn ($rows) => $rows->filter(fn ($row) => $row['codes']->contains($filters['marker']) || $row['closed_codes']->contains($filters['marker'])));
 
-        $activeRows = $registerArea !== null ? $rows->where('has_active_in_area', true)->values() : $rows;
+        $activeRows = $rows->where('has_active_in_area', true)->values();
         $closedRows = $rows->where('has_closed', true)->values();
 
         $closedCount = $closedRows->count();
@@ -369,7 +437,7 @@ class SupportController extends Controller
             'all' => $activeRows->count(),
         ];
         $allCount = $activeRows->count();
-        $reportRows = $activeRows;
+        $reportRows = $rows;
         $actionRows = $activeRows->filter(fn ($row) => filled($row['next_action']['due'] ?? null) && $row['next_action']['due'] < $today)
             ->sortBy('next_action.due')->values();
         $overdueActions = $actionRows->count();
@@ -377,18 +445,35 @@ class SupportController extends Controller
         if ($registerArea !== null) {
             $statusCounts['closed'] = $closedCount;
         }
+        $c2Counts = [
+            'needs-review' => $dueCount,
+            'urgent' => $activeRows->where('urgent', true)->count(),
+            'overdue' => $statusCounts['overdue'],
+            'due-this-week' => $activeRows->where('due_this_week', true)->count(),
+            'first-review' => $statusCounts['first-review'],
+            'overdue-actions' => $overdueActions,
+            'high-risk' => $activeRows->where('high_risk', true)->count(),
+            'referrals' => $activeRows->where('has_referrals', true)->count(),
+            'all' => $allCount,
+            'closed' => $closedCount,
+        ];
         $view = $filters['view'] ?? 'all';
         $rows = match ($view) {
             'needs-review' => $activeRows->where('needs_review', true),
+            'urgent' => $activeRows->where('urgent', true),
             'overdue' => $activeRows->where('overdue', true),
+            'due-this-week' => $activeRows->where('due_this_week', true),
             'first-review' => $activeRows->where('first_review', true),
             'overdue-actions' => $actionRows,
+            'high-risk' => $activeRows->where('high_risk', true),
+            'referrals' => $activeRows->where('has_referrals', true),
             'closed' => $closedRows,
             default => $activeRows,
         };
         $meetingRows = $rows->where('has_markers', true)->sortBy(fn ($row) => [
             ($row['rol_action']?->priority === RolReviewAction::PRIORITY_URGENT) ? 0
                 : (($row['rol_action']?->priority === RolReviewAction::PRIORITY_HIGH) ? 1 : 2),
+            $row['urgent'] ? 0 : 1,
             $row['overdue'] ? 0 : ($row['first_review'] ? 1 : ($row['needs_review'] ? 2 : 3)),
             -($row['rol_score']?->score ?? -1),
             $row['oldest_review'] ?? '9999-12-31', $row['person']->last_name, $row['person']->first_name, $row['person']->id,
@@ -399,18 +484,19 @@ class SupportController extends Controller
             $rows = $meetingRows;
         }
 
-        return ['meetingRows'=>$meetingRows, 'statusCounts'=>$statusCounts, 'closedCount'=>$closedCount, 'rows' => SupportFollowup::paginate($rows->values(), $request, 'page'), 'allCount' => $allCount,
+        return ['meetingRows'=>$meetingRows, 'statusCounts'=>$statusCounts, 'c2Counts'=>$c2Counts, 'closedCount'=>$closedCount, 'rows' => SupportFollowup::paginate($rows->values(), $request, 'page'), 'allCount' => $allCount,
             'dueCount' => $dueCount, 'by' => $by, 'codes' => $this->codes(), 'view' => $filters['view'] ?? 'all',
             'overdueActions' => $overdueActions, 'reportRows' => $reportRows];
     }
 
-    public function registerReport(Request $request): Response
+    public function registerReport(Request $request): Response|StreamedResponse
     {
         abort_unless($this->team($request), 403);
         $filters = $request->validate([
             'group' => ['nullable', 'integer', 'min:1'],
             'tutor' => ['nullable', 'integer', 'min:1'],
             'by' => ['nullable', 'date_format:Y-m-d'],
+            'export' => ['nullable', Rule::in(['csv'])],
         ]);
         [$people, $groupOptions, $tutorOptions] = $this->registerPeople($request, $filters);
         $ids = $people->pluck('id');
@@ -430,10 +516,34 @@ class SupportController extends Controller
         $end = today()->toDateString();
         $start = today()->subDays(27)->toDateString();
         $delivery = \App\Support\SupportReportActivity::forPeriod($plans, $start, $end);
+        $improvement = SupportCaseHistoryService::improvementReport($people, null);
+        $codes = $data['codes'];
+
+        if (($filters['export'] ?? null) === 'csv') {
+            $slug = 'GTA-Support-Retention-Report-'.today()->toDateString().'.csv';
+
+            return SpreadsheetSafeExport::csvDownload($slug, function ($out) use ($registerCount, $data, $activeSupport, $markers, $codes, $improvement, $start, $end): void {
+                fputcsv($out, SpreadsheetSafeExport::row(['Report', 'GTA Support and Retention Report (Aggregate Only — Private Narratives Excluded)']), ',', '"', '');
+                fputcsv($out, SpreadsheetSafeExport::row(['Period', $start.' to '.$end, 'Reviews due by', $data['by']]), ',', '"', '');
+                fputcsv($out, SpreadsheetSafeExport::row(['Metric', 'Count', 'Notes']), ',', '"', '');
+                fputcsv($out, SpreadsheetSafeExport::row(['Current support and retention caseload', $registerCount, 'Distinct apprentices']), ',', '"', '');
+                fputcsv($out, SpreadsheetSafeExport::row(['Need review or marker check', $registerCount ? $data['statusCounts']['needs-review'] : 0, '']), ',', '"', '');
+                fputcsv($out, SpreadsheetSafeExport::row(['Overdue marker review', $registerCount ? $data['statusCounts']['overdue'] : 0, '']), ',', '"', '');
+                fputcsv($out, SpreadsheetSafeExport::row(['Overdue support action', $registerCount ? $data['statusCounts']['overdue-actions'] : 0, '']), ',', '"', '');
+                fputcsv($out, SpreadsheetSafeExport::row(['Active support plans', $activeSupport->count(), '']), ',', '"', '');
+                fputcsv($out, SpreadsheetSafeExport::row(['Observed improvement rate', ($improvement['improvement_percent'] !== null ? $improvement['improvement_percent'].'%' : 'Unavailable'), $improvement['improved_numerator'].' of '.$improvement['assessed_denominator'].' assessed (Too early: '.$improvement['too_early_count'].')']), ',', '"', '');
+                foreach (SupportReviewLimits::IMPACT_RATINGS as $rKey => $rLabel) {
+                    fputcsv($out, SpreadsheetSafeExport::row(['Impact rating: '.$rLabel, $improvement['impact_counts'][$rKey] ?? 0, '']), ',', '"', '');
+                }
+                foreach ($markers as $mCode => $mCount) {
+                    fputcsv($out, SpreadsheetSafeExport::row(['Open marker '.$mCode.' - '.($codes[$mCode] ?? 'Check'), $mCount, 'Distinct apprentices']), ',', '"', '');
+                }
+            });
+        }
 
         return response()->view('reports.support', [
-            'summary' => $data['statusCounts'], 'codes' => $data['codes'], 'by' => $data['by'],
-            ...compact('registerCount', 'markers', 'activeSupport', 'filters', 'groupOptions', 'tutorOptions', 'start', 'end', 'delivery'),
+            'summary' => $data['statusCounts'], 'codes' => $codes, 'by' => $data['by'],
+            ...compact('registerCount', 'markers', 'activeSupport', 'filters', 'groupOptions', 'tutorOptions', 'start', 'end', 'delivery', 'improvement'),
         ], 200, self::PRIVATE_CACHE);
     }
 
@@ -568,7 +678,11 @@ class SupportController extends Controller
     public function completeMarkerAction(Request $request, SupportConcern $concern): RedirectResponse
     {
         abort_unless(SupportAccess::canAccessRegister($request->user(), SupportRegisterArea::forConcern($concern), $concern->apprentice), 403);
-        $request->validate(['version'=>['required','integer'],'outcome'=>['required','string','max:1000']]);
+        $request->validate([
+            'version' => ['required', 'integer'],
+            'outcome' => ['required', 'string', 'max:1000'],
+            'impact_rating' => ['nullable', Rule::in(array_keys(SupportReviewLimits::IMPACT_RATINGS))],
+        ]);
         DB::transaction(function () use ($request, $concern): void {
             $marker = SupportConcern::whereKey($concern->id)->lockForUpdate()->firstOrFail();
             abort_unless(SupportAccess::canAccessRegister($request->user(), SupportRegisterArea::forConcern($marker), $marker->apprentice), 403);
@@ -576,8 +690,10 @@ class SupportController extends Controller
             if ($marker->status === 'Closed' || !filled($marker->next_action)) {
                 throw ValidationException::withMessages(['outcome' => 'Choose a marker with an open action.']);
             }
+            $impactRating = $request->input('impact_rating');
             $marker->history = [...($marker->history ?? []), ['event'=>'marker_action_completed',
                 'before'=>$marker->only('next_action','owner_id','action_due'), 'outcome'=>$request->input('outcome'),
+                ...($impactRating ? ['impact_rating' => $impactRating] : []),
                 'by'=>$request->user()->id,'at'=>now()->toIso8601String()]];
             $marker->next_action = null;
             $marker->action_due = null;
@@ -683,6 +799,21 @@ class SupportController extends Controller
         $rolActions = ($canRetention && $registerArea !== SupportRegisterArea::SUPPORT)
             ? RolReviewAction::with('closedByUser:id,name')->where('apprentice_id', $apprentice->id)->orderByRaw("CASE WHEN status = 'open' THEN 0 ELSE 1 END")->orderByDesc('opened_at')->get()
             : collect();
+        $apprentice->loadMissing(['employerRecord:id,name', 'tutor:id,name', 'programmeRecord:id,name,standard_code,version', 'groupRecord:id,name']);
+        $fromSessionId = $r->query('from_session');
+        $fromSession = ($fromSessionId && ctype_digit((string) $fromSessionId))
+            ? TrainingSession::with('group:id,name')->find((int) $fromSessionId)
+            : null;
+        if ($fromSession && ! in_array($apprentice->id, array_map('intval', $fromSession->members ?? []), true)) {
+            $fromSession = null;
+        }
+        $retentionSignals = ($canRetention && $registerArea !== SupportRegisterArea::SUPPORT)
+            ? RetentionFollowupSignals::forApprentice($apprentice, $rolHistory, $rolActions->firstWhere('status', RolReviewAction::STATUS_OPEN), $allSharedActions, $allConcerns)
+            : null;
+        $caseGuidance = $team
+            ? SupportReviewLimits::caseGuidance($concerns, $schedules, $sharedActions, $rolHistory->first(), $rolActions->firstWhere('status', RolReviewAction::STATUS_OPEN), today()->toDateString())
+            : null;
+        $chronology = SupportCaseHistoryService::chronology($apprentice, $r->user(), $registerArea);
 
         return [
             'apprentice' => $apprentice,
@@ -691,6 +822,12 @@ class SupportController extends Controller
             'canRetention' => $canRetention,
             'rolHistory' => $rolHistory,
             'rolActions' => $rolActions,
+            'retentionSignals' => $retentionSignals,
+            'caseGuidance' => $caseGuidance,
+            'chronology' => $chronology,
+            'fromSession' => $fromSession,
+            'referralTypes' => self::REFERRAL_TYPES,
+            'urgencyLevels' => self::URGENCY_LEVELS,
             'registerCodes' => SupportRegisterArea::codesForArea($registerArea, $this->codes()),
             'supportMarkerOptions' => collect(SupportRegisterArea::codesForArea(SupportRegisterArea::SUPPORT, $this->codes()))
                 ->except(['IM18', 'IM19', 'IM27', 'IM28', 'IM32', 'IM33'])
@@ -718,21 +855,150 @@ class SupportController extends Controller
     public function raise(Request $r, Apprentice $apprentice): RedirectResponse
     {
         abort_unless($this->raiseAllowed($r, $apprentice), 403);
-        $data = $r->validate(['initial_note' => ['required', 'string', 'max:10000'], 'code' => ['prohibited'], 'owner_id' => ['prohibited']]);
-        DB::transaction(function () use ($r, $apprentice, $data): void {
+        $data = $r->validate([
+            'initial_note' => ['required', 'string', 'max:10000'],
+            'referral_type' => ['nullable', Rule::in(array_keys(self::REFERRAL_TYPES))],
+            'urgency' => ['nullable', Rule::in(array_keys(self::URGENCY_LEVELS))],
+            'action_taken' => ['nullable', 'string', 'max:4000'],
+            'request_token' => ['nullable', 'string', 'max:64'],
+            'training_session_id' => ['nullable', 'integer', 'exists:training_sessions,id'],
+            'code' => ['prohibited'],
+            'owner_id' => ['prohibited'],
+        ]);
+        $result = DB::transaction(function () use ($r, $apprentice, $data): string {
             $fresh = Apprentice::whereKey($apprentice->id)->lockForUpdate()->firstOrFail();
             abort_unless($this->raiseAllowed($r, $fresh), 403);
-            $c = SupportConcern::create([...$data, 'apprentice_id' => $apprentice->id, 'raised_by' => $r->user()->id]);
-            $this->audit($r, $apprentice->id, $c->id, 'concern_raised');
+
+            $token = filled($data['request_token'] ?? null) ? trim((string) $data['request_token']) : null;
+            if ($token !== null && SupportConcern::where('apprentice_id', $fresh->id)->where('request_token', $token)->exists()) {
+                return 'duplicate';
+            }
+
+            $trimmedNote = trim((string) $data['initial_note']);
+            $duplicateOpen = SupportConcern::where('apprentice_id', $fresh->id)
+                ->where('raised_by', $r->user()->id)
+                ->whereNull('acknowledged_at')
+                ->where('status', '!=', 'Closed')
+                ->where('initial_note', $trimmedNote)
+                ->exists();
+            if ($duplicateOpen) {
+                return 'duplicate';
+            }
+
+            $sessionId = isset($data['training_session_id']) ? (int) $data['training_session_id'] : null;
+            if ($sessionId !== null) {
+                $sess = TrainingSession::find($sessionId);
+                if (! $sess || ! in_array($fresh->id, array_map('intval', $sess->members ?? []), true)) {
+                    $sessionId = null;
+                }
+            }
+
+            $c = SupportConcern::create([
+                'apprentice_id' => $fresh->id,
+                'raised_by' => $r->user()->id,
+                'initial_note' => $trimmedNote,
+                'referral_type' => $data['referral_type'] ?? null,
+                'urgency' => $data['urgency'] ?? 'standard',
+                'action_taken' => filled($data['action_taken'] ?? null) ? trim((string) $data['action_taken']) : null,
+                'request_token' => $token,
+                'training_session_id' => $sessionId,
+            ]);
+            $this->audit($r, $fresh->id, $c->id, 'concern_raised');
+
+            return 'created';
         });
 
-        return back()->with('status', 'Concern raised for acknowledgement. No marker was allocated automatically.');
+        return back()->with('status', $result === 'duplicate'
+            ? 'Referral already received and queued for review. No duplicate concern was created.'
+            : 'Concern raised for acknowledgement. No marker was allocated automatically.');
+    }
+
+    public function syncRetentionIntervention(Request $r, Apprentice $apprentice): RedirectResponse
+    {
+        abort_unless(SupportAccess::hasRetention($r->user(), $apprentice), 403);
+        $data = $r->validate([
+            'issue_key' => ['required', 'string', 'max:40'],
+            'summary' => ['required', 'string', 'max:2000'],
+            'owner_id' => ['required', 'integer', 'exists:users,id'],
+            'due_date' => ['required', 'date_format:Y-m-d'],
+        ]);
+
+        RetentionFollowupSignals::recordOrReuseIntervention(
+            $r->user(),
+            $apprentice,
+            $data['issue_key'],
+            $data['summary'],
+            (int) $data['owner_id'],
+            $data['due_date']
+        );
+
+        return back()->with('status', 'Linked Retention follow-up updated without creating a duplicate marker or action.');
+    }
+
+    public function saveWeeklyMeetingEntry(Request $r, Apprentice $apprentice): RedirectResponse
+    {
+        $data = $r->validate([
+            'meeting_date' => ['required', 'date_format:Y-m-d'],
+            'register_scope' => ['required', Rule::in([SupportRegisterArea::SUPPORT, SupportRegisterArea::RETENTION])],
+            'request_token' => ['nullable', 'string', 'max:64'],
+            'agenda_reasons' => ['nullable', 'array'],
+            'agenda_reasons.*' => ['string', 'max:80'],
+            'outcome_code' => ['required', Rule::in(array_keys(SupportWeeklyMeetingService::OUTCOMES))],
+            'impact_rating' => ['nullable', Rule::in(array_keys(SupportReviewLimits::IMPACT_RATINGS))],
+            'next_review_date' => ['nullable', 'date_format:Y-m-d'],
+            'owner_id' => ['nullable', 'integer', 'exists:users,id'],
+            'action_summary' => ['nullable', 'string', 'max:2000'],
+            'action_due_date' => ['nullable', 'required_with:action_summary', 'date_format:Y-m-d'],
+            'shareable_summary' => ['nullable', 'string', 'max:1000'],
+            'private_notes' => ['nullable', 'string', 'max:5000'],
+            'closure_reason' => ['nullable', 'string', 'max:2000'],
+            'after_save' => ['nullable', Rule::in(['stay', 'next'])],
+            'next_meeting' => ['nullable', 'integer', 'min:1'],
+            'meeting_filters' => ['nullable', 'array:'.implode(',', SupportRegister71::MEETING_FILTERS)],
+            'meeting_filters.register' => ['nullable', Rule::in([SupportRegisterArea::SUPPORT, SupportRegisterArea::RETENTION])],
+            'meeting_filters.view' => ['nullable', Rule::in(array_keys(SupportRegister71::MEETING_VIEWS))],
+            'meeting_filters.group' => ['nullable', 'integer', 'min:1'],
+            'meeting_filters.tutor' => ['nullable', 'integer', 'min:1'],
+            'meeting_filters.search' => ['nullable', 'string', 'max:100'],
+            'meeting_filters.by' => ['nullable', 'date_format:Y-m-d'],
+            'meeting_filters.marker' => ['nullable', 'string', 'max:8'],
+        ]);
+
+        SupportWeeklyMeetingService::saveEntry($r->user(), $apprentice, $data);
+
+        if (($data['after_save'] ?? 'stay') === 'next' && ! empty($data['next_meeting'])) {
+            return to_route('support.worklist', [
+                'meeting' => (int) $data['next_meeting'],
+                ...($data['meeting_filters'] ?? []),
+            ])->with('status', 'Weekly meeting entry saved. Opened next apprentice.');
+        }
+
+        return back()->with('status', 'Weekly meeting entry saved.');
+    }
+
+    public function remindWeeklyMeetingEntry(Request $r, SupportWeeklyMeetingEntry $entry): RedirectResponse
+    {
+        SupportWeeklyMeetingService::retryReminder($r->user(), $entry);
+
+        return back()->with('status', 'Owner reminder retry logged after checking reminder history.');
+    }
+
+    public function weeklyMeetingMinutes(Request $r): Response
+    {
+        $date = $r->query('meeting_date', today()->toDateString());
+        if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $date)) {
+            $date = today()->toDateString();
+        }
+        $minutes = SupportWeeklyMeetingService::scopedMinutes($r->user(), (string) $date);
+
+        return response()->view('support.meeting-minutes', ['minutes' => $minutes], 200, self::PRIVATE_CACHE);
     }
 
     public function classify(Request $r, SupportConcern $concern): RedirectResponse
     {
         abort_unless($this->lead($r, $concern->apprentice), 403);
-        $data = $r->validate(['version' => ['required', 'integer'], 'code' => ['required', Rule::in(array_keys($this->codes()))], 'other_code' => ['nullable', 'required_if:code,IM40', 'string', 'max:250'], 'register_area' => ['nullable', Rule::in([SupportRegisterArea::SUPPORT, SupportRegisterArea::RETENTION])], 'owner_id' => ['required', 'integer', Rule::in(SupportAccess::owners($concern->apprentice)->pluck('id')->all())], 'next_action' => ['required', 'string', 'max:5000'], 'action_due' => ['required', 'date_format:Y-m-d'], 'next_review' => ['required', 'date_format:Y-m-d']]);
+        $data = $r->validate(['version' => ['required', 'integer'], 'code' => ['required', Rule::in(array_keys($this->codes()))], 'other_code' => ['nullable', 'required_if:code,IM40', 'string', 'max:250'], 'register_area' => ['nullable', Rule::in([SupportRegisterArea::SUPPORT, SupportRegisterArea::RETENTION])], 'owner_id' => ['required', 'integer', Rule::in(SupportAccess::owners($concern->apprentice)->pluck('id')->all())], 'next_action' => ['required', 'string', 'max:5000'], 'action_due' => ['required', 'date_format:Y-m-d'], 'next_review' => ['required', 'date_format:Y-m-d'], 'referrer_status_note' => ['nullable', 'string', 'max:500']]);
+        SupportReviewLimits::assertWithinSixMonths(today()->toDateString(), $data['next_review'], 'next_review');
         $registerArea = SupportRegisterArea::resolveForAssignment($data['code'], $data['register_area'] ?? null);
         DB::transaction(function () use ($r, $concern, $data, $registerArea): void {
             $profile = Apprentice::whereKey($concern->apprentice_id)->lockForUpdate()->firstOrFail();
@@ -751,6 +1017,9 @@ class SupportController extends Controller
             $c->next_action = $data['next_action'];
             $c->action_due = $data['action_due'];
             $c->next_review = $data['next_review'];
+            if (filled($data['referrer_status_note'] ?? null)) {
+                $c->referrer_status_note = trim((string) $data['referrer_status_note']);
+            }
             $c->acknowledged_at ??= now();
             $c->acknowledged_by ??= $r->user()->id;
             $c->status = 'Monitoring';
@@ -777,7 +1046,8 @@ class SupportController extends Controller
     public function followup(Request $r, SupportConcern $concern): RedirectResponse
     {
         abort_unless($this->team($r, $concern->apprentice), 403);
-        $data = $r->validate(['version' => ['required', 'integer'], 'date' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'], 'note' => ['required', 'string', 'max:10000'], 'target' => ['required', 'string', 'max:5000'], 'measure' => ['required', 'string', 'max:5000'], 'owner' => ['required', 'string', 'max:150'], 'due_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:date'], 'next_review' => ['required', 'date_format:Y-m-d', 'after_or_equal:date'], 'outcome' => ['required', Rule::in(['Progress made', 'More support needed', 'No progress yet', 'Target completed'])], 'agreed' => ['accepted']]);
+        $data = $r->validate(['version' => ['required', 'integer'], 'date' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'], 'note' => ['required', 'string', 'max:10000'], 'target' => ['required', 'string', 'max:5000'], 'measure' => ['required', 'string', 'max:5000'], 'owner' => ['required', 'string', 'max:150'], 'due_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:date'], 'next_review' => ['required', 'date_format:Y-m-d', 'after_or_equal:date'], 'outcome' => ['required', Rule::in(['Progress made', 'More support needed', 'No progress yet', 'Target completed'])], 'impact_rating' => ['nullable', Rule::in(array_keys(SupportReviewLimits::IMPACT_RATINGS))], 'referrer_status_note' => ['nullable', 'string', 'max:500'], 'agreed' => ['accepted']]);
+        SupportReviewLimits::assertWithinSixMonths($data['date'], $data['next_review'], 'next_review');
         DB::transaction(function () use ($r, $concern, $data): void {
             $c = SupportConcern::whereKey($concern->id)->lockForUpdate()->firstOrFail();
             $this->version($r, $c);
@@ -786,10 +1056,13 @@ class SupportController extends Controller
             }$h = $c->followups ?? [];
             if ($data['date'] < $c->created_at->toDateString() || ($h && $data['date'] < end($h)['date'])) {
                 throw ValidationException::withMessages(['date' => 'Use a follow-up date within this concern, not before its previous follow-up.']);
-            }$h[] = [...collect($data)->except('version')->all(), 'by' => $r->user()->id, 'recorded_at' => now()->toIso8601String()];
+            }$h[] = [...collect($data)->except('version', 'referrer_status_note')->all(), 'by' => $r->user()->id, 'recorded_at' => now()->toIso8601String()];
             $c->followups = $h;
             $c->next_action = $data['target'];
             $c->action_due = $data['due_date'];
+            if (filled($data['referrer_status_note'] ?? null)) {
+                $c->referrer_status_note = trim((string) $data['referrer_status_note']);
+            }
             if (!collect($c->history ?? [])->contains('event', 'formal_marker_review')) {
                 $c->next_review = $data['next_review'];
             }
@@ -804,7 +1077,11 @@ class SupportController extends Controller
     public function close(Request $r, SupportConcern $concern): RedirectResponse
     {
         abort_unless($this->lead($r, $concern->apprentice), 403);
-        $r->validate(['version' => ['required', 'integer'], 'outcome' => ['required', 'string', 'max:10000']]);
+        $r->validate([
+            'version' => ['required', 'integer'],
+            'outcome' => ['required', 'string', 'max:10000'],
+            'referrer_status_note' => ['nullable', 'string', 'max:500'],
+        ]);
         DB::transaction(function () use ($r, $concern): void {
             $c = SupportConcern::whereKey($concern->id)->lockForUpdate()->firstOrFail();
             $this->version($r, $c);
@@ -812,6 +1089,9 @@ class SupportController extends Controller
                 throw ValidationException::withMessages(['outcome' => 'This concern is already closed.']);
             }$c->status = 'Closed';
             $c->outcome = $r->input('outcome');
+            if ($r->filled('referrer_status_note')) {
+                $c->referrer_status_note = trim((string) $r->input('referrer_status_note'));
+            }
             $c->closed_at = now();
             $c->version++;
             $c->save();
@@ -1221,6 +1501,7 @@ class SupportController extends Controller
     {
         abort_unless($this->team($r, $plan->apprentice), 403);
         $data = $r->validate(['version' => ['required', 'integer'], 'date' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'], 'baseline' => ['required', 'string', 'max:10000'], 'delivered' => ['required', 'string', 'max:10000'], 'impact' => ['required', 'string', 'max:10000'], 'evidence' => ['required', 'string', 'max:10000'], 'direction' => ['required', Rule::in(['continue', 'adjust_support', 'escalate', 'step_down_close'])], 'next' => ['required', 'date_format:Y-m-d', 'after_or_equal:date'], 'notes' => ['nullable', 'string', 'max:10000']]);
+        SupportReviewLimits::assertWithinSixMonths($data['date'], $data['next'], 'next');
         DB::transaction(function () use ($r, $plan, $data): void {
             $p = SupportPlan::whereKey($plan->id)->lockForUpdate()->firstOrFail();
             $this->version($r, $p);

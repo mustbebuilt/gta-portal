@@ -119,9 +119,11 @@ class ApprenticeController extends Controller
             ? \App\Support\RegisterTraining::coverage($apprentice, $receipts, $approvedPlan)
             : [];
         $canRetention = \App\Support\SupportAccess::hasRetention($request->user(), $apprentice);
-        $rolScore = $canRetention
-            ? \App\Models\RolScore::where('apprentice_id', $apprentice->id)->orderByDesc('calculated_at')->orderByDesc('id')->first()
-            : null;
+        $rolScores = $canRetention
+            ? \App\Models\RolScore::where('apprentice_id', $apprentice->id)->orderByDesc('calculated_at')->orderByDesc('id')->limit(5)->get()
+            : collect();
+        $rolScore = $rolScores->first();
+        $rolMovement = $canRetention ? \App\Support\RetentionFollowupSignals::scoreMovement($rolScores) : null;
         $rolAction = $canRetention
             ? \App\Models\RolReviewAction::where('apprentice_id', $apprentice->id)->where('status', \App\Models\RolReviewAction::STATUS_OPEN)->first()
             : null;
@@ -139,6 +141,7 @@ class ApprenticeController extends Controller
             'trainingReceipts' => $receipts,
             'canRetention' => $canRetention,
             'rolScore' => $rolScore,
+            'rolMovement' => $rolMovement,
             'rolAction' => $rolAction,
             'trainingCoverage' => $coverage,
             'latestDevelopment' => $monthly ? MonthlyDevelopment::read($monthly) : null,
