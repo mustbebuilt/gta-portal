@@ -16,7 +16,9 @@ class OtjLedgerController extends Controller
     {
         abort_unless(LearningAccess::training($r->user(),$apprentice),403);
 
-        $ledger = OtjPosition::forApprentice($apprentice);
+        $validated = $r->validate(['as_of' => ['nullable', 'date_format:Y-m-d']]);
+        $asOf = $validated['as_of'] ?? null;
+        $ledger = OtjPosition::forApprentice($apprentice, $asOf);
         $staff = LearningAccess::manager($r->user()) || LearningAccess::tutor($r->user(), $apprentice);
         $needsAttention = $staff ? collect($ledger['rows'])->filter(static fn (array $row): bool => match ($row['kind']) {
             'session' => in_array($row['state'], ['Register not marked', 'OTJ not confirmed', 'Minutes need checking'], true) || ! empty($row['subjects_missing']),
@@ -30,6 +32,7 @@ class OtjLedgerController extends Controller
 
         return view('attendance.otj-ledger', [
             'apprentice' => $apprentice,
+            'asOf' => $asOf,
             'importedRecords' => \App\Models\HistoricalOtjRecord::where('apprentice_id', $apprentice->id)->get(),
             'manage' => LearningAccess::manager($r->user()),
             'needsAttention' => $needsAttention,
@@ -42,6 +45,9 @@ class OtjLedgerController extends Controller
     {
         abort_unless(LearningAccess::training($r->user(),$apprentice),403);
 
-        return PortalPdf::response('pdf.otj-ledger',['apprentice'=>$apprentice,...OtjPosition::forApprentice($apprentice)],'GTA-Recorded-OTJ-'.$apprentice->reference);
+        $validated = $r->validate(['as_of' => ['nullable', 'date_format:Y-m-d']]);
+        $asOf = $validated['as_of'] ?? null;
+
+        return PortalPdf::response('pdf.otj-ledger',['apprentice'=>$apprentice,...OtjPosition::forApprentice($apprentice, $asOf)],'GTA-Recorded-OTJ-'.$apprentice->reference);
     }
 }

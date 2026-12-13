@@ -479,7 +479,7 @@ class Patch07ExtendedInsights
                 }
 
                 $plan = DeliveryPlan::approved($a);
-                $otj = OtjPosition::forApprentice($a)['summary'];
+                $otj = OtjPosition::forApprentice($a, $cutoffStr)['summary'];
                 $tasks = $tasksByApprentice->get($a->id, collect());
                 $dueTasks = $tasks->filter(fn ($t) => $t->due_date && substr((string) $t->due_date, 0, 10) <= $cutoffStr);
                 $approvedDue = $dueTasks->where('status', 'Approved')->count();
@@ -490,7 +490,7 @@ class Patch07ExtendedInsights
 
                 $elapsedWeeks = $a->start_date ? (int) floor(CarbonImmutable::parse($a->start_date)->diffInDays($cutoff) / 7) : null;
                 $onBreak = $outcome['status'] === 'Break in learning';
-                $plannedStage = CohortInsights::stage($plan);
+                $plannedStage = CohortInsights::stage($plan, $cutoffStr);
 
                 $confirmedHours = round(($otj['recorded_minutes'] ?? 0) / 60, 2);
                 $plannedDueHours = null;

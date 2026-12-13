@@ -8,9 +8,13 @@
 @include('learning.errors')
 <p>Counts come from training registers. Employer attribution uses confirmed entry information and dated employment records. Missing or conflicting dates are listed under Employer needs checking.</p>
 <form method="get" class="panel search">
+    @if($selected !== null)<input type="hidden" name="employer" value="{{ $selected }}">@endif
     <div><label for="attendance-from">Session dates from</label><input id="attendance-from" type="date" name="from" value="{{ $from }}" required></div>
     <div><label for="attendance-to">Session dates to</label><input id="attendance-to" type="date" name="to" value="{{ $through }}" required></div>
     <button>Apply dates</button>
+    @if($selected !== null || request()->hasAny(['from', 'to']))
+        <a class="button" href="{{ route('retention.employer-attendance') }}">Clear</a>
+    @endif
 </form>
 @include('reports.headline', [
     'title' => 'Recorded kept-at-work sessions',

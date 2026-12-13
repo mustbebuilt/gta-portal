@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Employer;
 use App\Support\EmployerAttendance;
 use App\Support\LearningAccess;
 use Illuminate\Http\Request;
@@ -23,7 +24,13 @@ class EmployerAttendanceReportController extends Controller
         [$rows, $employers] = EmployerAttendance::keptAtWork($from, $through);
         $groups = EmployerAttendance::groups($rows, $employers);
         $selected = $filters['employer'] ?? null;
-        abort_if($selected !== null && $selected !== 'unknown' && !$employers->has($selected), 404);
+        if ($selected !== null && $selected !== 'unknown') {
+            $selectedEmployer = $employers->get($selected) ?? Employer::find((int) $selected);
+            abort_if(! $selectedEmployer, 404);
+            if (! $employers->has($selected)) {
+                $employers->put($selected, $selectedEmployer);
+            }
+        }
         $filtered = $rows->when($selected, fn ($all) => $all->filter(fn ($row) => (string) $row['employer'] === $selected))
             ->sortBy([['date', 'desc'], ['session', 'desc'], ['apprentice.id', 'asc']])->values();
         $page = (int) ($filters['page'] ?? 1);

@@ -99,12 +99,15 @@ class SmartAction extends Model
             return 'To do';
         }
 
-        if (! $this->learning_task_id || $this->method !== 'linked-task') {
+        if (! $this->learning_task_id) {
+            return $this->status;
+        }
+        if ($this->method !== 'linked-task' && in_array($this->status, ['Completed', 'With tutor'], true)) {
             return $this->status;
         }
 
         return match ($this->task?->status) {
-            'Approved' => 'Completed', 'Awaiting marking' => 'With tutor', default => 'To do'
+            'Approved' => 'Completed', 'Awaiting marking' => 'With tutor', default => $this->status
         };
     }
 
@@ -130,11 +133,13 @@ class SmartAction extends Model
             return $dates->sort()->last() ?: $this->completion_date;
         }
 
-        if (! $this->learning_task_id || $this->method !== 'linked-task') {
+        if (! $this->learning_task_id) {
             return $this->completion_date;
         }
         if ($this->task?->status !== 'Approved') {
-            return null;
+            return ($this->method !== 'linked-task' && $this->status === 'Completed')
+                ? $this->completion_date
+                : null;
         }
 
         $latest = collect($this->task->submissions ?? [])->last();

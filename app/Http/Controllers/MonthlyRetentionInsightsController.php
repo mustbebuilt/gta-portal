@@ -11,6 +11,7 @@ use App\Support\LearningAccess;
 use App\Support\LeaverDestinations;
 use App\Support\MonthlyRetentionInsights;
 use App\Support\Patch07ExtendedInsights;
+use App\Support\SpreadsheetSafeExport;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -55,8 +56,9 @@ class MonthlyRetentionInsightsController extends Controller
 
         if (($data['export'] ?? null) === 'csv') {
             $contextData = Patch07ExtendedInsights::learnerContext($apprentices, $outcomes, $concerns, $report['selected_month'], $report['compare_month']);
+            $progressData = Patch07ExtendedInsights::apprenticeProgress($apprentices, $outcomes, $report['selected_month'], $data['progress_status'] ?? null);
 
-            return $this->exportCsv($request->user(), $report, $contextData);
+            return $this->exportCsv($request->user(), $report, $contextData, $progressData);
         }
 
         $extra = [
@@ -268,13 +270,12 @@ class MonthlyRetentionInsightsController extends Controller
         ]);
     }
 
-    private function exportCsv(User $actor, array $report, array $contextData)
+    private function exportCsv(User $actor, array $report, array $contextData, array $progressData = [])
     {
         $filename = 'GTA-Monthly-Retention-Insights-'.$report['selected_month'].'.csv';
 
-        return response()->streamDownload(function () use ($report, $contextData): void {
-            $out = fopen('php://output', 'w');
-            fputcsv($out, ['Section', 'Measure / Category', $report['compare_label'], $report['selected_label'], 'Change', 'Scope', 'Captured UTC'], ',', '"', '');
+        return SpreadsheetSafeExport::csvDownload($filename, function ($out) use ($report, $contextData, $progressData): void {
+            fputcsv($out, SpreadsheetSafeExport::row(['Section', 'Measure / Category', $report['compare_label'], $report['selected_label'], 'Change', 'Scope', 'Captured UTC']), ',', '"', '');
             $s = $report['selected'];
             $c = $report['compare'];
             $d = $report['deltas'];
@@ -293,37 +294,47 @@ class MonthlyRetentionInsightsController extends Controller
                 ['Summary', 'Distinct apprentices with overdue Retention actions', $c['overdue_apprentices'], $s['overdue_apprentices'], $d['overdue_apprentices']],
             ];
             foreach ($summaryRows as $row) {
-                fputcsv($out, array_map([LeaverDestinations::class, 'csvCell'], [...$row, $scope, $cap]), ',', '"', '');
+                fputcsv($out, SpreadsheetSafeExport::row([...$row, $scope, $cap]), ',', '"', '');
             }
             foreach ($report['reasons'] as $r) {
-                fputcsv($out, array_map([LeaverDestinations::class, 'csvCell'], ['Primary reason', $r['label'], $r['previous'], $r['current'], $r['delta'], $scope, $cap]), ',', '"', '');
+                fputcsv($out, SpreadsheetSafeExport::row(['Primary reason', $r['label'], $r['previous'], $r['current'], $r['delta'], $scope, $cap]), ',', '"', '');
             }
             foreach ($report['factors'] as $f) {
-                fputcsv($out, array_map([LeaverDestinations::class, 'csvCell'], ['Contributing factor (separate)', $f['label'], $f['previous'], $f['current'], $f['delta'], $scope, $cap]), ',', '"', '');
+                fputcsv($out, SpreadsheetSafeExport::row(['Contributing factor (separate)', $f['label'], $f['previous'], $f['current'], $f['delta'], $scope, $cap]), ',', '"', '');
             }
             foreach (Patch07ExtendedInsights::EMPLOYMENT_STATUSES as $k => $lbl) {
                 $prev = $contextData['compare']['emp'][$k] ?? 0;
                 $curr = $contextData['selected']['emp'][$k] ?? 0;
-                fputcsv($out, array_map([LeaverDestinations::class, 'csvCell'], ['Learner context · Employment', $lbl, $prev, $curr, $curr - $prev, $scope, $cap]), ',', '"', '');
+                fputcsv($out, SpreadsheetSafeExport::row(['Learner context · Employment', $lbl, $prev, $curr, $curr - $prev, $scope, $cap]), ',', '"', '');
             }
             foreach (Patch07ExtendedInsights::AGE_BANDS as $k => $lbl) {
                 $prev = $contextData['compare']['age'][$k] ?? 0;
                 $curr = $contextData['selected']['age'][$k] ?? 0;
-                fputcsv($out, array_map([LeaverDestinations::class, 'csvCell'], ['Learner context · Age band', $lbl, $prev, $curr, $curr - $prev, $scope, $cap]), ',', '"', '');
+                fputcsv($out, SpreadsheetSafeExport::row(['Learner context · Age band', $lbl, $prev, $curr, $curr - $prev, $scope, $cap]), ',', '"', '');
             }
             foreach (Patch07ExtendedInsights::IMD_BANDS as $k => $lbl) {
                 $prev = $contextData['compare']['imd'][$k] ?? 0;
                 $curr = $contextData['selected']['imd'][$k] ?? 0;
-                fputcsv($out, array_map([LeaverDestinations::class, 'csvCell'], ['Learner context · IMD 2025', $lbl, $prev, $curr, $curr - $prev, $scope, $cap]), ',', '"', '');
+                fputcsv($out, SpreadsheetSafeExport::row(['Learner context · IMD 2025', $lbl, $prev, $curr, $curr - $prev, $scope, $cap]), ',', '"', '');
             }
-            fputcsv($out, array_map([LeaverDestinations::class, 'csvCell'], ['RoL pre-exit coverage (aggregate)', 'Flagged >= '.$report['rol_threshold'].'% ('.$report['rol_rule_version'].')', $c['rol_coverage']['flagged'], $s['rol_coverage']['flagged'], $s['rol_coverage']['flagged'] - $c['rol_coverage']['flagged'], $scope, $cap]), ',', '"', '');
-            fputcsv($out, array_map([LeaverDestinations::class, 'csvCell'], ['RoL pre-exit coverage (aggregate)', 'Assessed below threshold', $c['rol_coverage']['below_threshold'], $s['rol_coverage']['below_threshold'], $s['rol_coverage']['below_threshold'] - $c['rol_coverage']['below_threshold'], $scope, $cap]), ',', '"', '');
-            fputcsv($out, array_map([LeaverDestinations::class, 'csvCell'], ['RoL pre-exit coverage (aggregate)', 'No pre-exit score in '.$report['rol_window_days'].'-day window', $c['rol_coverage']['no_score'], $s['rol_coverage']['no_score'], $s['rol_coverage']['no_score'] - $c['rol_coverage']['no_score'], $scope, $cap]), ',', '"', '');
-            fclose($out);
-        }, $filename, [
-            'Content-Type' => 'text/csv',
-            'Cache-Control' => 'no-store, private',
-            'Referrer-Policy' => 'no-referrer',
-        ]);
+            fputcsv($out, SpreadsheetSafeExport::row(['RoL pre-exit coverage (aggregate)', 'Flagged >= '.$report['rol_threshold'].'% ('.$report['rol_rule_version'].')', $c['rol_coverage']['flagged'], $s['rol_coverage']['flagged'], $s['rol_coverage']['flagged'] - $c['rol_coverage']['flagged'], $scope, $cap]), ',', '"', '');
+            fputcsv($out, SpreadsheetSafeExport::row(['RoL pre-exit coverage (aggregate)', 'Assessed below threshold', $c['rol_coverage']['below_threshold'], $s['rol_coverage']['below_threshold'], $s['rol_coverage']['below_threshold'] - $c['rol_coverage']['below_threshold'], $scope, $cap]), ',', '"', '');
+            fputcsv($out, SpreadsheetSafeExport::row(['RoL pre-exit coverage (aggregate)', 'No pre-exit score in '.$report['rol_window_days'].'-day window', $c['rol_coverage']['no_score'], $s['rol_coverage']['no_score'], $s['rol_coverage']['no_score'] - $c['rol_coverage']['no_score'], $scope, $cap]), ',', '"', '');
+
+            if (! empty($progressData['rows'])) {
+                fputcsv($out, SpreadsheetSafeExport::row(['Apprentice progress (month-end '.$report['selected_month'].')', 'Reference', 'Programme', 'Confirmed OTJ hours', 'Planned due OTJ hours', 'Planned stage', 'Overall status']), ',', '"', '');
+                foreach ($progressData['rows'] as $row) {
+                    fputcsv($out, SpreadsheetSafeExport::row([
+                        'Apprentice progress',
+                        $row['reference'],
+                        $row['programme'],
+                        $row['confirmed_hours'],
+                        $row['planned_due_hours'] ?? 'Unavailable',
+                        $row['planned_stage'],
+                        ucfirst(str_replace('_', ' ', (string) ($row['status'] ?? ''))),
+                    ]), ',', '"', '');
+                }
+            }
+        });
     }
 }

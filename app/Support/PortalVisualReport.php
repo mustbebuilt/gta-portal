@@ -9,7 +9,7 @@ class PortalVisualReport
  {
   $u=PortalActions::actor($r->user());abort_unless(in_array($u->role,['admin','ceo','tutor','apprentice'],true),403);
   if($u->role==='apprentice'){abort_unless(ApprenticeExperience::profile($u),409,'Ask GTA to check your single linked apprentice profile.');}
-  $data=$r->validate(['group'=>['nullable','integer','min:1'],'apprentice'=>['nullable','integer','min:1'],'reference'=>['nullable','string','max:40'],'from'=>['nullable','date_format:Y-m-d','before_or_equal:today'],'to'=>['nullable','date_format:Y-m-d','before_or_equal:today']]);
+  $data=$r->validate(['group'=>['nullable','integer','min:1'],'apprentice'=>['nullable','integer','min:1'],'reference'=>['nullable','string','max:40'],'from'=>['nullable','date_format:Y-m-d','before_or_equal:today'],'to'=>['nullable','date_format:Y-m-d','before_or_equal:today'],'page'=>['nullable','integer','min:1','max:10000']]);
   $from=$data['from']??today()->subWeeks(11)->startOfWeek()->toDateString();$to=$data['to']??today()->toDateString();
   abort_unless($from<=$to&&Carbon::parse($from)->diffInDays(Carbon::parse($to))<=366,422,'Choose an attendance interval of up to one year.');
   $scope=Apprentice::visibleTo($u)->when($data['group']??null,fn($q,$id)=>$q->where('tutor_group_id',$id))->when($data['apprentice']??null,fn($q,$id)=>$q->whereKey($id));
@@ -22,14 +22,19 @@ class PortalVisualReport
   }
   if($data['apprentice']??null){abort_unless((clone$scope)->exists(),404);}
   $count = (clone $scope)->count();
-  if ($count > 200) {
+  $requestedPage = isset($data['page']) ? (int) $data['page'] : null;
+  if ($count > 200 && $requestedPage === null) {
    abort_unless($offerNarrowing, 422, 'Narrow the report to at most 200 apprentices.');
    $groups = \App\Models\TutorGroup::query()->whereIn('id', Apprentice::visibleTo($u)
     ->whereNotNull('tutor_group_id')->select('tutor_group_id'))->orderBy('name')->get(['id', 'name']);
    return ['narrowing' => true, 'count' => $count, 'groups' => $groups,
     'group' => $data['group'] ?? null, 'from' => $from, 'to' => $to];
   }
-  $people = $scope->with('programmeRecord')->orderBy('last_name')->get();
+  $page = $requestedPage ?? 1;
+  $perPage = 200;
+  $totalPages = max(1, (int) ceil($count / $perPage));
+  $page = min($page, $totalPages);
+  $people = $scope->with('programmeRecord')->orderBy('last_name')->orderBy('id')->skip(($page - 1) * $perPage)->take($perPage)->get();
   $ids = $people->pluck('id')->all();
   $tasks = LearningTask::whereIn('apprentice_id', $ids)
    ->get(['id', 'apprentice_id', 'status', 'template->kind as summary_kind'])
@@ -74,7 +79,7 @@ class PortalVisualReport
   $peopleById = $people->keyBy('id');
   $quals=Qualification::whereIn('apprentice_id',$ids)->get()->map(fn($q)=>['reference'=>$peopleById->get($q->apprentice_id)?->reference,'subject'=>$q->subject,'title'=>$q->title,'status'=>$q->status,'result'=>$q->result??'Not recorded'])->values()->all();
   $attendanceTotal = $ledger === null ? null : AttendanceMath::report($attendanceRows);
-  return ['attendance_total' => $attendanceTotal,'attendance_blocked'=>$ledger===null,'title'=>$u->role==='apprentice'?'My report':(LearningAccess::manager($u)?'Full portal report':'My caseload report'),'captured_at'=>now()->toIso8601String(),'scope_label'=>$u->role==='apprentice'?'Your linked apprentice record':(LearningAccess::manager($u)?'Selected authorised management scope':'Current assigned main-tutor scope'),'filters'=>['group'=>$data['group']??null,'apprentice'=>$data['apprentice']??null,'from'=>$from,'to'=>$to],'attendance_from'=>$from,'attendance_to'=>$to,'record_count'=>count($details),'charts'=>$charts,'details'=>$details,'otj_followup'=>$otjFollowup,'qualifications'=>$quals,'attendance_weekly'=>$weekly,'definitions'=>[
+  return ['attendance_total' => $attendanceTotal,'attendance_blocked'=>$ledger===null,'title'=>$u->role==='apprentice'?'My report':(LearningAccess::manager($u)?'Full portal report':'My caseload report'),'captured_at'=>now()->toIso8601String(),'scope_label'=>$u->role==='apprentice'?'Your linked apprentice record':(LearningAccess::manager($u)?'Selected authorised management scope':'Current assigned main-tutor scope'),'filters'=>['group'=>$data['group']??null,'apprentice'=>$data['apprentice']??null,'from'=>$from,'to'=>$to,'page'=>$requestedPage],'attendance_from'=>$from,'attendance_to'=>$to,'record_count'=>$count,'page_record_count'=>count($details),'pagination'=>['overall_count'=>$count,'page_count'=>count($details),'current_page'=>$page,'last_page'=>$totalPages,'per_page'=>$perPage],'charts'=>$charts,'details'=>$details,'otj_followup'=>$otjFollowup,'qualifications'=>$quals,'attendance_weekly'=>$weekly,'definitions'=>[
    'Task decisions are current allocated records. Source-pending content is separate; task approval is not full apprenticeship or KSB achievement.',
    'Attendance uses the existing portal rules: O/T attended; A/H/S/W missed; C/B/E excluded; missing/unknown marks prevent a final percentage. Cancelled sessions are excluded. The unit is an apprentice-session record, not a unique apprentice.',
    'Maths/English positive-hour topic completion and qualification results are separate; topic hours are not added to main-aim OTJ.',

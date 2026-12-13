@@ -56,6 +56,30 @@ class EnglishMathsController extends Controller
         return view('em.caseload', ['followupRows' => $paginator, 'followupCounts' => $summary['counts'], 'selectedSubject' => $subject, 'selectedView' => $view, 'search' => $search, 'canMarkSubjects' => (bool) SubjectMarkingQueue::allowedSubjects($u)]);
     }
 
+    /**
+     * Extract validated Maths/English list filter parameters so drill-downs preserve context until explicitly cleared.
+     *
+     * @return array<string, string>
+     */
+    private function emContext(Request $r): array
+    {
+        $out = [];
+        $subject = $r->input('return_subject', $r->query('subject'));
+        if (is_string($subject) && in_array($subject, ['maths', 'english'], true)) {
+            $out['subject'] = $subject;
+        }
+        $show = $r->input('return_show', $r->query('show'));
+        if (is_string($show) && in_array($show, ['working', 'achieved', 'overdue', 'today', 'checks'], true)) {
+            $out['show'] = $show;
+        }
+        $topics = $r->input('return_topics', $r->query('topics'));
+        if (is_string($topics) && in_array($topics, ['awaiting', 'referred'], true)) {
+            $out['topics'] = $topics;
+        }
+
+        return $out;
+    }
+
     private function subjects(Request $r, Apprentice $a): array
     {
         return EnglishMathsFollowup::subjects($r->user(), $a);
@@ -93,7 +117,7 @@ class EnglishMathsController extends Controller
                     ->contains(fn ($name) => $assignedTopics->has(implode('|', [strtolower($subject), $level, $name])));
         });
 
-        return view('em.index', ['apprentice' => $apprentice, 'learner' => Access::learner($r->user(), $apprentice), 'subjects' => $subjects, 'topics' => $topics, 'topicRows' => $topics->filter(fn ($t) => match ($data['topics'] ?? '') { 'awaiting' => $t->evidence_stage === 'Awaiting review', 'referred' => $t->evidence_stage === 'Referred', default => true }), 'qualifications' => $quals, 'catalogue' => $unassignedCatalogue, 'assignedTopics' => $assignedTopics, 'availableSubjects' => $availableSubjects, 'subjectsWithFunctionalSkillsRecord' => $subjectsWithFunctionalSkillsRecord, 'canManage' => Access::manager($r->user()), 'entryRequirements' => $entryRequirements, 'editableSubjects' => $editableSubjects, 'fsStatus' => $fsStatus]);
+        return view('em.index', ['apprentice' => $apprentice, 'learner' => Access::learner($r->user(), $apprentice), 'subjects' => $subjects, 'topics' => $topics, 'topicRows' => $topics->filter(fn ($t) => match ($data['topics'] ?? '') { 'awaiting' => $t->evidence_stage === 'Awaiting review', 'referred' => $t->evidence_stage === 'Referred', default => true }), 'qualifications' => $quals, 'catalogue' => $unassignedCatalogue, 'assignedTopics' => $assignedTopics, 'availableSubjects' => $availableSubjects, 'subjectsWithFunctionalSkillsRecord' => $subjectsWithFunctionalSkillsRecord, 'canManage' => Access::manager($r->user()), 'entryRequirements' => $entryRequirements, 'editableSubjects' => $editableSubjects, 'fsStatus' => $fsStatus, 'emContext' => $this->emContext($r)]);
     }
 
     public function saveSetupAssessments(Request $request, Apprentice $apprentice): RedirectResponse
@@ -189,7 +213,7 @@ class EnglishMathsController extends Controller
             ? SubjectMarkingQueue::pendingSubmission($topic)
             : null;
 
-        return view('em.topic', ['queue' => $queue, 'submission' => $submission, 'topic' => $topic, 'apprentice' => $topic->apprentice, 'canReview' => $canReview, 'learner' => Access::learner($r->user(), $topic->apprentice)]);
+        return view('em.topic', ['queue' => $queue, 'submission' => $submission, 'topic' => $topic, 'apprentice' => $topic->apprentice, 'canReview' => $canReview, 'learner' => Access::learner($r->user(), $topic->apprentice), 'emContext' => $this->emContext($r)]);
     }
 
     public function evidence(Request $r, TrainingTopic $topic): RedirectResponse
@@ -239,7 +263,10 @@ class EnglishMathsController extends Controller
             throw $exception;
         }
 
-        return back()->with('status', 'Topic evidence saved. Training completion and qualification results remain separate.');
+        $returnContext = $this->emContext($r);
+
+        return redirect(route('topics.show', ['topic' => $topic, ...$returnContext]))
+            ->with('status', 'Topic evidence saved. Training completion and qualification results remain separate.');
     }
 
     public function updateTopic(Request $r, TrainingTopic $topic): RedirectResponse
@@ -304,7 +331,22 @@ class EnglishMathsController extends Controller
                 ->with('status', $next ? 'Evidence decision saved.' : 'Evidence decision saved. No further submissions ready to review.');
         }
 
-        return back()->with('status', $evidenceOnly ? 'Evidence decision saved.' : 'Topic update saved.');
+        $returnContext = $this->emContext($r);
+        $message = $evidenceOnly ? 'Evidence decision saved.' : 'Topic update saved.';
+        if ($r->filled('topic_row')) {
+            return redirect(route('em.index', ['apprentice' => $topic->apprentice_id, ...$returnContext]))
+                ->with('status', $message);
+        }
+        if ($returnContext !== []) {
+            $referer = (string) $r->headers->get('referer', '');
+            $targetRoute = str_contains($referer, '/maths-english')
+                ? route('em.index', ['apprentice' => $topic->apprentice_id, ...$returnContext])
+                : route('topics.show', ['topic' => $topic, ...$returnContext]);
+
+            return redirect($targetRoute)->with('status', $message);
+        }
+
+        return back()->with('status', $message);
     }
 
     public function upload(Request $r, TrainingTopic $topic): RedirectResponse
@@ -332,7 +374,10 @@ class EnglishMathsController extends Controller
             }throw $e;
         }
 
-        return back()->with('status', 'Topic evidence uploaded privately.');
+        $returnContext = $this->emContext($r);
+
+        return redirect(route('topics.show', ['topic' => $topic, ...$returnContext]))
+            ->with('status', 'Topic evidence uploaded privately.');
     }
 
     private function attachTopicEvidence(Request $request, TrainingTopic $topic): array
