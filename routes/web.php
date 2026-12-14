@@ -137,6 +137,9 @@ Route::middleware(['auth', ActiveAccount::class, RequireSecondFactor::class, Req
     Route::post('/terms/reconsider', [PortalTermsController::class, 'reconsider'])->name('terms.reconsider');
     Route::post('/terms/reopen/{user}', [PortalTermsController::class, 'reopen'])->whereNumber('user')->name('terms.reopen');
     Route::get('/home', [\App\Http\Controllers\PortalHomeController::class, 'index'])->name('home.index');
+    Route::get('/my-week', [\App\Http\Controllers\MondaySummaryController::class, 'show'])->name('my-week.show');
+    Route::get('/my-week/{summary}', [\App\Http\Controllers\MondaySummaryController::class, 'show'])->whereNumber('summary')->name('my-week.version');
+    Route::get('/staff-priorities', [\App\Http\Controllers\StaffPriorityDigestController::class, 'show'])->name('staff-priorities.show');
     Route::get('/visual-reports', [PortalVisualReportController::class, 'index'])->name('visual-reports.index');
     Route::get('/visual-reports.pdf', [PortalVisualReportController::class, 'pdf'])->name('visual-reports.pdf');
     Route::get('/visual-reports.csv', [PortalVisualReportController::class, 'csv'])->name('visual-reports.csv');

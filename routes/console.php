@@ -699,6 +699,7 @@ Schedule::command('gta:weekly-retention --record --send')
 Artisan::command('gta:rol-weekly {--run-key= : Optional run key} {--fictional-only : Restrict to designated fictional learners}', function () {
     $fictionalOnly = (bool) $this->option('fictional-only') || ! config('rol.production_enabled', false);
     $summary = \App\Support\RiskOfLeaving::runWeekly(null, $this->option('run-key') ?: null, null, null, $fictionalOnly);
+    \App\Support\MondayApprenticeSummaryService::recordRefreshCompleted(now(), 'rol_weekly');
     $this->line(json_encode($summary, JSON_THROW_ON_ERROR));
 
     return 0;
@@ -753,3 +754,36 @@ Schedule::command('gta:invitation-reminders')
     ->timezone('Europe/London')
     ->withoutOverlapping(30)
     ->when(fn () => config('communications.enabled') === true && config('communications.access_reminders') === true);
+
+Artisan::command('gta:monday-summary', function () {
+    $result = \App\Support\MondayApprenticeSummaryService::run();
+    $this->line(json_encode($result, JSON_UNESCAPED_SLASHES));
+
+    return 0;
+})->purpose('Prepare and send Monday 09:30 UK apprentice summary (shifts bank holidays to next working day, CN-08)');
+
+Schedule::command('gta:monday-summary')
+    ->dailyAt('09:30')
+    ->timezone('Europe/London')
+    ->withoutOverlapping(30)
+    ->when(fn () => config('communications.enabled') === true && config('communications.monday_summary') === true);
+
+Artisan::command('gta:staff-priorities', function () {
+    $result = \App\Support\StaffPriorityDigestService::run();
+    $this->line(json_encode($result, JSON_UNESCAPED_SLASHES));
+
+    return 0;
+})->purpose('Prepare and send weekday 09:00 UK deduplicated staff priorities summary (CN-09)');
+
+Schedule::command('gta:staff-priorities')
+    ->weekdays()
+    ->at('09:00')
+    ->timezone('Europe/London')
+    ->withoutOverlapping(30)
+    ->when(fn () => config('communications.enabled') === true && config('communications.staff_priorities') === true);
+
+Schedule::command('gta:electronic-reviews-remind')
+    ->dailyAt('09:00')
+    ->timezone('Europe/London')
+    ->withoutOverlapping(30)
+    ->when(fn () => config('communications.enabled') === true && config('communications.review_reminders') === true);
