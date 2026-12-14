@@ -23,8 +23,9 @@ class SessionController extends Controller
     public function create(Request $request): View
     {
         if ($request->filled('intended')) {
-            $safe = \App\Support\RecentPortalRecords::safeReturnUrl($request, $request->query('intended'));
-            if ($safe !== null) {
+            // Only same-site paths or this portal's own URLs are kept; anything else is ignored.
+            $safe = \App\Support\RecentPortalRecords::safeReturnUrl((string) $request->query('intended'), '');
+            if ($safe !== '') {
                 $request->session()->put('url.intended', $safe);
             }
         }

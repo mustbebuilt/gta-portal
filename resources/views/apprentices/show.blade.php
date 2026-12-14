@@ -59,7 +59,7 @@
         <a class="button" href="{{ route('support.index', $apprentice) }}#support-new-concern">{{ \App\Support\SupportAccess::anyRegister(auth()->user(), $apprentice) ? 'Support &amp; retention' : 'Raise a concern' }}</a>
     @endif
     @if(\App\Support\LearningAccess::manager(auth()->user()) && !$archived)
-        <a class="button" href="{{ route('apprentices.edit', $apprentice) }}">Edit details</a>
+        <a class="button" href="{{ route('apprentices.edit', $apprentice) }}">Edit apprentice</a>
         <a class="button" href="{{ route('apprentices.change-tutor', $apprentice) }}" data-profile-change-tutor>Change Tutor</a>
         <a class="button" href="{{ route('apprentices.edit', $apprentice) }}#tutor_group_id">Change teaching group</a>
         <a class="button" href="{{ route('employer68.show', ['apprentice' => $apprentice->id]) }}" data-profile-transfer-employer>{{ $apprentice->employerLabel() ? 'Transfer employer' : 'Link employer' }}</a>

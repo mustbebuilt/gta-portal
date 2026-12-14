@@ -150,7 +150,10 @@ class Patch05FoundationSkillsOtjAndNavTest extends TestCase
         $ttGroup = collect($nav['groups'])->firstWhere('id', 'timetable-registers');
         $this->assertNotNull($ttGroup);
         $labels = array_column($ttGroup['links'], 'label');
-        $this->assertContains('Tutor groups', $labels);
+        // Patch 08.1 C3.1: the duplicate Tutor groups link left Timetable; it now appears once, under Administration.
+        $this->assertNotContains('Tutor groups', $labels);
+        $adminLabels = array_column(collect($nav['groups'])->firstWhere('id', 'administration')['links'] ?? [], 'label');
+        $this->assertSame(1, count(array_keys($adminLabels, 'Tutor groups', true)));
         $this->assertContains('Timetable', $labels);
         // WS-06: the duplicate "Weekly registers" shortcut is removed; the main register entry remains.
         $this->assertNotContains('Weekly registers', $labels);

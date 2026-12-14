@@ -175,12 +175,14 @@ class PortalCohort100Test extends TestCase
                 foreach ($people as $i => $a) {
                     $admin = in_array($u->role, ['admin', 'ceo'], true);
                     $training = $admin || ($u->role === 'tutor' && $a->tutor_id === $u->id);
+                    // Patch 08.1 C3.2 (C3-T04): an employer with an active workplace grant may open the authorised Journey view only.
+                    $employerJourney = $u->role === 'employer' && isset($grants[$a->id]) && $grants[$a->id]->user_id === $u->id;
                     $mentor = $u->role === 'mentor' && $a->mentor_id === $u->id;
                     $careers = $u->role === 'careers_adviser' && $a->careers_adviser_id === $u->id;
                     $private = $admin || $u->role === 'inclusion_lead' || ($u->role === 'inclusion_member' && $i < 50);
                     $fs = $u->role === 'functional_skills_tutor' && (($u->subject_scope === 'maths' && $a->maths_tutor_id === $u->id) || ($u->subject_scope === 'english' && $a->english_tutor_id === $u->id));
-                    $expected = ['tasks' => $training, 'journey' => $training, 'otj' => $training, 'review' => $training || $mentor, 'gateway' => $training, 'maths_english' => $training || $fs, 'careers' => $admin || $careers, 'private_support' => $private];
-                    $actual = ['tasks' => LearningAccess::training($u, $a), 'journey' => LearningAccess::training($u, $a), 'otj' => LearningAccess::training($u, $a), 'review' => SignedReviews::allowed($u, $a), 'gateway' => GatewayReadiness::allowed($u, $a), 'maths_english' => LearningAccess::training($u, $a) || LearningAccess::subject($u, $a, 'maths') || LearningAccess::subject($u, $a, 'english'), 'careers' => LearningAccess::manager($u) || StaffDuties::assigned($u, $a, 'careers_adviser'), 'private_support' => SupportAccess::team($u, $a)];
+                    $expected = ['tasks' => $training, 'journey' => $training || $employerJourney, 'otj' => $training, 'review' => $training || $mentor, 'gateway' => $training, 'maths_english' => $training || $fs, 'careers' => $admin || $careers, 'private_support' => $private];
+                    $actual = ['tasks' => LearningAccess::training($u, $a), 'journey' => \App\Support\JourneyOverview::allowed($u, $a), 'otj' => LearningAccess::training($u, $a), 'review' => SignedReviews::allowed($u, $a), 'gateway' => GatewayReadiness::allowed($u, $a), 'maths_english' => LearningAccess::training($u, $a) || LearningAccess::subject($u, $a, 'maths') || LearningAccess::subject($u, $a, 'english'), 'careers' => LearningAccess::manager($u) || StaffDuties::assigned($u, $a, 'careers_adviser'), 'private_support' => SupportAccess::team($u, $a)];
                     foreach ($expected as $module => $allow) {
                         $this->assertSame($allow, $actual[$module], $u->name.' '.$a->reference.' '.$module);
                         $eligible[$module][$allow ? 'allow' : 'deny'][] = $a;

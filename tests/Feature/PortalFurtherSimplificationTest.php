@@ -28,7 +28,8 @@ class PortalFurtherSimplificationTest extends TestCase
         $xpath = $this->document($html);
         foreach (['learning.index','attendance.apprentice','reviews.create','apprentices.edit','apprentices.close-down'] as $route) {
             $href = route($route, $person);
-            $this->assertSame(1, $xpath->query('//main//a[@href="'.$href.'"]')->length, $route.' repeats on the record');
+            // Patch 08.1 C3.4: the persistent profile shortcuts bar is agreed navigation; count body links only.
+            $this->assertSame(1, $xpath->query('//main//a[@href="'.$href.'"][not(ancestor::*[contains(@class,"apprentice-profile-shortcuts")])]')->length, $route.' repeats on the record');
         }
         $this->assertSame(0, $xpath->query('//details[contains(@class,"action-disclosure64")]//details[contains(@class,"action-disclosure64")]')->length);
         $this->assertSame($version, $person->fresh()->version);

@@ -75,7 +75,9 @@ class ApprenticeCloseDownTest extends TestCase
         $this->get(route('apprentices.archive'))->assertOk()->assertDontSee($apprentice->reference);
         $this->get(route('apprentices.index'))->assertOk()->assertSee($apprentice->reference);
         $report = route('achievers-leavers.index', ['from' => '2026-11-01', 'to' => '2026-11-21']);
-        $this->get($report)->assertOk()->assertDontSee($apprentice->reference);
+        // Patch 08.1 C3.1: the topbar "Recent" bar may list this open apprentice; only the report body must exclude them.
+        $reportBody = fn (): string => (string) preg_replace('~<nav class="topbar-recent-records".*?</nav>~s', '', $this->get($report)->assertOk()->getContent());
+        $this->assertStringNotContainsString($apprentice->reference, $reportBody());
 
         for ($attempt = 1; $attempt < $number; $attempt++) {
             $this->post($url, [
@@ -85,7 +87,7 @@ class ApprenticeCloseDownTest extends TestCase
             ])->assertRedirect($url)->assertSessionHasNoErrors();
         }
         $this->assertArrayNotHasKey('status', $outcome->fresh()->context);
-        $this->get($report)->assertOk()->assertDontSee($apprentice->reference);
+        $this->assertStringNotContainsString($apprentice->reference, $reportBody());
 
         $success = [
             'version' => $outcome->fresh()->version, 'result' => $grade, 'action' => 'archive', 'exit_employment' => 'Employed',

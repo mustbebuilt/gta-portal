@@ -17,7 +17,7 @@
 @if(auth()->user()->role==='apprentice')<li><a href="{{ route('alerts.index') }}">Change my alert preferences</a></li>@endif
 </ul></section>
 @if(\App\Support\LearningAccess::manager(auth()->user()))<section><h2>Administration</h2><ul>
-<li><a href="{{ route('apprentices.edit', $apprentice) }}">Edit apprentice</a></li>
+@if($archived)<li><a href="{{ route('apprentices.edit', $apprentice) }}">Edit apprentice</a></li>@endif{{-- Open records already show "Edit details" in the profile actions. --}}
 @unless($archived)
     <li><a href="{{ route('employer68.show', ['apprentice'=>$apprentice->id]) }}">{{ $apprentice->employerLabel() ? 'Change employer' : 'Link employer' }}</a></li>
 @endunless

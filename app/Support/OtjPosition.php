@@ -226,9 +226,9 @@ class OtjPosition
         }
         unset($row);
         $plan = DeliveryPlan::approved($a);
-        $target = $plan ? (float) $plan['details']['target_hours'] : null;
+        $target = $plan && is_numeric($plan['details']['target_hours'] ?? null) ? (float) $plan['details']['target_hours'] : null;
         // No daily interpolation: planned hours become due only after a whole block has ended.
-        $due = $plan ? array_sum(array_column(array_filter($plan['blocks'], fn ($b) => $b['number'] < 12 && $b['end'] < $effectiveDate), 'hours')) : null;
+        $due = $plan ? array_sum(array_column(array_filter($plan['blocks'] ?? [], fn ($b) => ($b['number'] ?? 0) < 12 && ($b['end'] ?? '9999-12-31') < $effectiveDate), 'hours')) : null;
         $summary = ['captured_at' => now()->toIso8601String(), 'date' => $effectiveDate, 'session_minutes' => array_sum(array_column(array_filter($rows, fn ($r) => $r['kind'] === 'session'), 'minutes')), 'historical_minutes' => array_sum(array_column($historical, 'minutes')), 'extra_minutes' => array_sum(array_column(array_filter($rows, fn ($r) => $r['kind'] === 'extra'), 'minutes')), 'recorded_minutes' => $cumulative, 'pending_sources' => $pending, 'invalid_sources' => $invalid, 'target_hours' => $target, 'plan_hash' => $plan['hash'] ?? null, 'plan_source' => $plan['details']['source_ref'] ?? null, 'planned_due_hours' => $due, 'recorded_percent' => $target > 0 ? $cumulative / 60 / $target * 100 : null, 'loaded_record_gap_hours' => $due !== null ? max(0, $due - $cumulative / 60) : null, 'historical_completeness' => 'Not verified; loaded source records only', 'pace_basis' => 'Planned hours in blocks ending before '.$effectiveDate.'; no assumed daily distribution or historic target reconstruction'];
 
         $expected = self::progressiveHours($plan, $effectiveDate);
