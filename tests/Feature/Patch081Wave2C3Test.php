@@ -1086,14 +1086,56 @@ class Patch081Wave2C3Test extends TestCase
             'template' => ['kind' => 'source-pending', 'filename' => 'pending.json'],
         ]);
 
-        // 1. Inspection overview visibly surfaces missing & unconnected sources
+        // 1. Inspection overview visibly surfaces missing & unconnected sources (including empty rehearsal index copy & S3/legacy disk safety)
+        $this->actingAs($techLead)->get('https://staging.example.test/evidence-recovery')
+            ->assertOk()
+            ->assertSee('recovery log alone cannot count as a successful restore');
+
+        config([
+            'evidence.private_disks' => ['local', 'copy_target', 'restore_target', 'r2_remote'],
+            'filesystems.disks.r2_remote' => [
+                'driver' => 's3',
+                'bucket' => 'fictional-private-r2',
+                'endpoint' => 'https://r2.example.test',
+                'visibility' => 'private',
+                'throw' => true,
+            ],
+        ]);
+        $remoteEv = TaskEvidence::create([
+            'learning_task_id' => $pendingTask->id,
+            'uploaded_by' => $techLead->id,
+            'disk' => 'r2_remote',
+            'path' => 'task-evidence/remote-object.pdf',
+            'name' => 'remote-object.pdf',
+            'mime' => 'application/pdf',
+            'sha256' => str_repeat('b', 64),
+            'bytes' => 1024,
+            'kind' => 'supporting-evidence',
+        ]);
+        $legacyUnapprovedEv = TaskEvidence::create([
+            'learning_task_id' => $pendingTask->id,
+            'uploaded_by' => $techLead->id,
+            'disk' => 'unmounted_legacy_disk',
+            'path' => 'task-evidence/legacy.pdf',
+            'name' => 'legacy.pdf',
+            'mime' => 'application/pdf',
+            'sha256' => str_repeat('c', 64),
+            'bytes' => 512,
+            'kind' => 'supporting-evidence',
+        ]);
+
         $this->actingAs($techLead)->get('https://staging.example.test/reports/inspection')
             ->assertOk()
             ->assertSee('data-inspection-missing-sources', false)
             ->assertSee('Apprentices missing active programme/standard link')
             ->assertSee('Apprentices missing approved Individual Delivery Plan')
             ->assertSee('Training tasks awaiting programme curriculum source')
+            ->assertSee('1 referenced private evidence object(s) could not be found on local storage or have unverified disk/metadata bindings.')
             ->assertSee('Safeguarding &amp; governance external assurance references', false);
+
+        $remoteEv->delete();
+        $legacyUnapprovedEv->delete();
+        config(['evidence.private_disks' => ['local', 'copy_target', 'restore_target']]);
 
         // 2. Prepare a recovery rehearsal and record restored bytes + rehearsal completion log
         $entry = PrivateEvidence::store(

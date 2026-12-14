@@ -224,6 +224,9 @@ body.gta-blueprint.signin-page .signin-submit:hover { background: var(--gta-butt
     text-decoration: underline;
     opacity: .92;
 }
+.gta-blueprint .topbar-recent-records .muted {
+    color: #cbd5e1;
+}
 .gta-blueprint .apprentice-profile-header {
     border-inline-start: 4px solid var(--gta-brand-accent, #006e68);
 }
