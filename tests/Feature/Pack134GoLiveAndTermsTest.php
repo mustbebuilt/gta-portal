@@ -74,7 +74,7 @@ class Pack134GoLiveAndTermsTest extends TestCase
             ->assertSee('Version 1.0')
             ->assertSee('5 December 2026')
             ->assertSee(PortalPrivacy::STATEMENT_URL, false)
-            ->assertSee('Accept terms and continue')
+            ->assertSee('Accept and continue')
             ->assertSee('Decline terms');
 
         // Viewing public privacy/terms does not record acceptance

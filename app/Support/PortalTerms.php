@@ -231,6 +231,75 @@ TERMS;
                 'version' => $current->version,
             ]);
 
+            if (Schema::hasTable('communication_deliveries')) {
+                $admins = User::where('active', true)->whereIn('role', ['admin', 'ceo'])->orderBy('id')->get();
+                foreach ($admins as $admin) {
+                    $alert = CommunicationDispatcher::queue(
+                        'CN-03',
+                        'access_reminders',
+                        'portal_terms_decision',
+                        $decision->id,
+                        1,
+                        $admin,
+                        'terms_declined_user_'.$user->id,
+                        'portal',
+                        [
+                            'subject' => 'Terms of Use declined — access restricted',
+                            'action_url' => route('onboarding.index', ['state' => 'all'], false),
+                            'payload' => [
+                                'recipient_first_name' => strtok(trim($admin->name), ' ') ?: 'Admin',
+                                'declined_user_id' => $user->id,
+                                'declined_user_role' => $user->role,
+                                'terms_version' => $current->version,
+                            ],
+                        ]
+                    );
+                    CommunicationDispatcher::dispatch($alert);
+                }
+            }
+
+            return $decision;
+        }, 3);
+    }
+
+    public static function reconsider(Request $request, User $actor): PortalTermsDecision
+    {
+        return DB::transaction(function () use ($request, $actor): PortalTermsDecision {
+            $user = User::whereKey($actor->id)->lockForUpdate()->firstOrFail();
+            abort_unless($user->active, 403);
+
+            $version = $user->terms_locked_version_id
+                ? PortalTermsVersion::find($user->terms_locked_version_id)
+                : self::current();
+
+            if (! $version) {
+                throw ValidationException::withMessages(['terms' => 'No published Terms of Use version is available to review.']);
+            }
+
+            $now = now()->utc();
+            $user->forceFill([
+                'terms_locked_at' => null,
+                'terms_locked_version_id' => null,
+            ])->save();
+
+            $decision = PortalTermsDecision::create([
+                'user_id' => $user->id,
+                'terms_version_id' => $version->id,
+                'version' => $version->version,
+                'body_hash' => $version->body_hash,
+                'decision' => 'reopened',
+                'actor_id' => $user->id,
+                'reason' => 'User requested reconsideration of Terms of Use without a new invitation.',
+                'decided_at' => $now,
+                'created_at' => $now,
+            ]);
+
+            SecurityAudit85::record($request, 'terms_decision_reconsidered', [
+                'target_user_id' => $user->id,
+                'terms_version_id' => $version->id,
+                'version' => $version->version,
+            ]);
+
             return $decision;
         }, 3);
     }

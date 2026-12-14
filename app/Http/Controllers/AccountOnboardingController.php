@@ -77,6 +77,7 @@ class AccountOnboardingController extends Controller
                 AccountOnboarding::issue($target, 'invite', $actor);
             });
         } catch (TransportExceptionInterface) {
+            AccountOnboarding::recordDeliveryFailure($user, 'invite', $request->user()?->id);
             return back()->withErrors(['onboarding' => 'The invitation could not be prepared. No new link was saved.']);
         }
         return back()->with('status', 'Invitation sent. Any previous invitation link has been replaced.');
@@ -89,7 +90,10 @@ class AccountOnboardingController extends Controller
             $actor = $rows[$request->user()->id]; $target = $rows[$user->id];
             abort_unless($actor->active && in_array($actor->role, ['admin', 'ceo'], true) && $actor->auth_version === $request->session()->get('auth_version') && in_array($target->role, DirectoryCatalog::MANAGED_STAFF_ROLES, true), 403);
             $count = DB::table('account_onboarding_tokens')->where('user_id', $target->id)->where('purpose', 'invite')->delete();
-            if ($count) { AccountOnboarding::audit($target, $actor->id, 'invite_revoked'); }
+            if ($count) {
+                AccountOnboarding::markRevoked($target, 'invite');
+                AccountOnboarding::audit($target, $actor->id, 'invite_revoked');
+            }
         });
         return back()->with('status', 'Any outstanding invitation has been revoked. Account status and role are unchanged.');
     }
@@ -113,6 +117,7 @@ class AccountOnboardingController extends Controller
             abort_unless($target && AccountOnboarding::valid($target, 'invite', $token, true), 403);
             $target->email_verified_at = now();
             AccountAccess::setPassword($target, $data['password'], null, 'staff_invitation');
+            AccountOnboarding::markActivated($target, 'invite');
             AccountOnboarding::audit($target, null, 'invite_accepted');
         });
         $request->session()->invalidate(); $request->session()->regenerateToken();

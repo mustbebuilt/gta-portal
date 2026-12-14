@@ -134,6 +134,7 @@ Route::middleware(['auth', ActiveAccount::class, RequireSecondFactor::class, Req
     Route::post('/terms/accept', [PortalTermsController::class, 'accept'])->name('terms.accept');
     Route::get('/terms/decline', [PortalTermsController::class, 'declineConfirm'])->name('terms.decline.confirm');
     Route::post('/terms/decline', [PortalTermsController::class, 'decline'])->name('terms.decline');
+    Route::post('/terms/reconsider', [PortalTermsController::class, 'reconsider'])->name('terms.reconsider');
     Route::post('/terms/reopen/{user}', [PortalTermsController::class, 'reopen'])->whereNumber('user')->name('terms.reopen');
     Route::get('/home', [\App\Http\Controllers\PortalHomeController::class, 'index'])->name('home.index');
     Route::get('/visual-reports', [PortalVisualReportController::class, 'index'])->name('visual-reports.index');
