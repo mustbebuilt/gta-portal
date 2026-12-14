@@ -37,7 +37,7 @@
 <section class="panel" id="review-3"><h2>3. Progress against the training plan</h2>
 @if(\App\Support\LearningAccess::training(auth()->user(), $apprentice))
 @php($reviewBrag = \App\Support\BragAssessmentService::forApprentice($apprentice))
-<p>@include('shared.brag-badge', ['brag' => $reviewBrag]) <a class="button" href="{{ route('recognition-stretch.show', $apprentice) }}">Recognition &amp; stretch</a></p>
+<p>@include('shared.brag-badge', ['brag' => $reviewBrag]) <a class="button" href="{{ route('recognition-stretch.show', $apprentice) }}">Recognition &amp; stretch</a></p>@include('reviews.blue-reconsider', ['reviewBrag' => $reviewBrag])
 @endif
 <p><strong>{{ $snapshot['whole_plan'] }}</strong></p><p class="muted">{{ $snapshot['scope_note']??'' }} · Captured {{ $snapshot['captured_at'] }}</p>
 @if(isset($snapshot['review_summary']))

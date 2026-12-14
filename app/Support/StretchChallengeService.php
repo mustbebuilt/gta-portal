@@ -24,7 +24,7 @@ final class StretchChallengeService
             'title' => 'Vehicle health check: prioritise two findings and justify customer advice',
             'prompt' => 'From a supervised vehicle health check, prioritise two findings in order of safety/roadworthiness urgency and justify in plain language the technical advice given to the customer.',
             'ksb_codes' => ['K12', 'K13', 'S8', 'S14', 'B2'],
-            'higher_grade_criteria' => 'ST0499 v1.3 Distinction practice: clear safety/regulatory risk triage, structured root-cause reasoning, and justified customer communication.',
+            'higher_grade_criteria' => 'ST0499 v1.3 higher-standard practice (not an EPA grade): clear safety/regulatory risk triage, structured root-cause reasoning, and justified customer communication.',
         ],
         [
             'programme_key' => 'autocare',
@@ -34,7 +34,7 @@ final class StretchChallengeService
             'title' => 'Compare two diagnostic pathways on an electrical or braking fault',
             'prompt' => 'Document an alternative structured test sequence for a recent workshop fault, explaining which measurements eliminate false positives fastest.',
             'ksb_codes' => ['K10', 'S11', 'B3'],
-            'higher_grade_criteria' => 'ST0499 v1.3 Distinction practice: methodical diagnostic validation beyond standard pass steps.',
+            'higher_grade_criteria' => 'ST0499 v1.3 higher-standard practice (not an EPA grade): methodical diagnostic validation beyond standard pass steps.',
         ],
         [
             'programme_key' => 'heavy-vehicle',
@@ -44,7 +44,7 @@ final class StretchChallengeService
             'title' => 'Heavy vehicle air-brake inspection triage and DVSA compliance rationale',
             'prompt' => 'Evaluate two defects found on an inspection pit check, rank prohibition risk, and explain the repair-versus-monitor recommendation for the fleet operator.',
             'ksb_codes' => ['K6', 'S5', 'B1'],
-            'higher_grade_criteria' => 'ST0068 v1.5 Distinction practice: justified compliance reasoning and commercial fleet communication.',
+            'higher_grade_criteria' => 'ST0068 v1.5 higher-standard practice (not an EPA grade): justified compliance reasoning and commercial fleet communication.',
         ],
         [
             'programme_key' => 'panel',
@@ -54,7 +54,7 @@ final class StretchChallengeService
             'title' => 'Justify panel repair-versus-replace method against OEM tolerance data',
             'prompt' => 'Compare structural alignment readings against manufacturer tolerances and justify why repair or sectioning preserves crashworthiness without unnecessary waste.',
             'ksb_codes' => ['K9', 'S7', 'B2'],
-            'higher_grade_criteria' => 'ST0403 v1.3 Distinction practice: evidence-led OEM methodology justification.',
+            'higher_grade_criteria' => 'ST0403 v1.3 higher-standard practice (not an EPA grade): evidence-led OEM methodology justification.',
         ],
         [
             'programme_key' => 'paint',
@@ -64,7 +64,7 @@ final class StretchChallengeService
             'title' => 'Rectify colour variance and justify booth/blend strategy across adjacent panels',
             'prompt' => 'Analyse let-down panel variance under daylight and booth inspection lamps and justify spray-out adjustment decisions.',
             'ksb_codes' => ['K8', 'S6', 'B2'],
-            'higher_grade_criteria' => 'ST0448 v1.2 Distinction practice: critical colour-matching evaluation and process control.',
+            'higher_grade_criteria' => 'ST0448 v1.2 higher-standard practice (not an EPA grade): critical colour-matching evaluation and process control.',
         ],
     ];
 
@@ -119,6 +119,12 @@ final class StretchChallengeService
         }
 
         $eval = BragAssessmentService::forApprentice($apprentice);
+        // GTA final instructions: stretch is an optional extra for apprentices who are Green or Blue.
+        if (! in_array($eval['rating'], ['Green', 'Blue'], true)) {
+            throw ValidationException::withMessages([
+                'challenge_id' => 'Optional stretch challenges are offered to apprentices whose current rating is Green or Blue. Focus first on the core training gaps shown.',
+            ]);
+        }
 
         return DB::transaction(function () use ($actor, $apprentice, $challenge, $suggestedDueDate, $eval): ApprenticeStretchAssignment {
             return ApprenticeStretchAssignment::create([

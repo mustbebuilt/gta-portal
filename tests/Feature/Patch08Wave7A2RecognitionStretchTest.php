@@ -7,6 +7,7 @@ use App\Models\ApprenticeBragRecognition;
 use App\Models\ApprenticeExperienceEntry;
 use App\Models\ApprenticeStretchAssignment;
 use App\Models\AttendanceMark;
+use App\Models\BragBlueNomination;
 use App\Models\Employer;
 use App\Models\LearningBlockControl;
 use App\Models\LearningTask;
@@ -16,10 +17,12 @@ use App\Models\ProgrammeStretchChallenge;
 use App\Models\RolRuleVersion;
 use App\Models\RolScore;
 use App\Models\TrainingSession;
+use App\Models\TrainingTopic;
 use App\Models\TutorGroup;
 use App\Models\User;
 use App\Support\ApprenticeExperience;
 use App\Support\BragAssessmentService;
+use App\Support\CentreManagerAccess;
 use App\Support\GatewayReadiness;
 use App\Support\RiskOfLeaving;
 use App\Support\StretchChallengeService;
@@ -40,16 +43,24 @@ class Patch08Wave7A2RecognitionStretchTest extends TestCase
         // Running up() again must be a clean no-op when tables already exist.
         $migration->up();
 
-        foreach (['apprentice_brag_recognitions', 'programme_stretch_challenges', 'apprentice_stretch_assignments'] as $table) {
+        foreach (['apprentice_brag_recognitions', 'programme_stretch_challenges', 'apprentice_stretch_assignments', 'brag_blue_nominations'] as $table) {
             $this->assertTrue(Schema::hasTable($table), "Missing Wave 7 table {$table}");
         }
 
-        // Verify all index names on the three new tables fit inside MySQL's 64-character identifier limit.
-        $source = file_get_contents(database_path('migrations/2026_12_13_000012_create_wave7_brag_recognition_and_stretch_tables.php'));
-        preg_match_all("/'([a-z0-9_]+(?:_idx|_uq|_fk))'/i", (string) $source, $matches);
-        $this->assertNotEmpty($matches[1]);
-        foreach ($matches[1] as $identifier) {
-            $this->assertLessThanOrEqual(64, strlen($identifier), "Identifier {$identifier} exceeds 64 chars");
+        $nomMigration = require database_path('migrations/2026_12_14_000016_create_brag_blue_nominations_table.php');
+        $nomMigration->up();
+
+        // Verify all index/FK names across both migrations fit inside MySQL's 64-character identifier limit.
+        foreach ([
+            database_path('migrations/2026_12_13_000012_create_wave7_brag_recognition_and_stretch_tables.php'),
+            database_path('migrations/2026_12_14_000016_create_brag_blue_nominations_table.php'),
+        ] as $path) {
+            $source = file_get_contents($path);
+            preg_match_all("/'([a-z0-9_]+(?:_idx|_uq|_fk))'/i", (string) $source, $matches);
+            $this->assertNotEmpty($matches[1]);
+            foreach ($matches[1] as $identifier) {
+                $this->assertLessThanOrEqual(64, strlen($identifier), "Identifier {$identifier} exceeds 64 chars");
+            }
         }
     }
 
@@ -102,6 +113,7 @@ class Patch08Wave7A2RecognitionStretchTest extends TestCase
             ->post(route('recognition-stretch.blue.confirm', $apprentice), [
                 'evidence_refs' => ['fake:1', 'fake:2'],
                 'effective_date' => '2026-12-10',
+                'date_confirmed' => 1,
                 'reason' => 'High attendance only should be refused',
             ])
             ->assertSessionHasErrors('rating');
@@ -160,14 +172,15 @@ class Patch08Wave7A2RecognitionStretchTest extends TestCase
         $this->assertSame(1, $evalEligible['excluded_marking_delay_count']);
         $this->assertGreaterThanOrEqual(2, count($evalEligible['candidates']));
 
-        // Role enforcement: learner, unassigned tutor, employer cannot confirm Blue (403).
+        // Role enforcement: learner, unassigned tutor, employer AND Manager/Admin cannot confirm Blue directly (403).
         $candidateRefs = array_slice(array_column($evalEligible['candidates'], 'ref'), 0, 2);
-        foreach ([$learnerUser, $otherTutor, $employer] as $forbiddenActor) {
+        foreach ([$learnerUser, $otherTutor, $employer, $admin] as $forbiddenActor) {
             $this->actingAs($forbiddenActor)
                 ->post(route('recognition-stretch.blue.confirm', $apprentice), [
                     'evidence_refs' => $candidateRefs,
                     'effective_date' => '2026-12-10',
-                    'reason' => 'Unauthorised attempt',
+                    'date_confirmed' => 1,
+                    'reason' => 'Unauthorised attempt to confirm Blue directly',
                 ])
                 ->assertForbidden();
         }
@@ -177,24 +190,55 @@ class Patch08Wave7A2RecognitionStretchTest extends TestCase
             ->post(route('recognition-stretch.blue.confirm', $apprentice), [
                 'evidence_refs' => [$candidateRefs[0], $candidateRefs[0]],
                 'effective_date' => '2026-12-10',
-                'reason' => 'Only one unique example',
+                'date_confirmed' => 1,
+                'reason' => 'Only one unique example provided here for testing',
             ])
             ->assertSessionHasErrors('evidence_refs');
 
-        // Tutor confirms Blue with 2 distinct assessed examples and non-EPA disclaimer.
+        // Validation: missing date_confirmed or too-short generic reason must be rejected.
         $this->actingAs($tutor)
             ->post(route('recognition-stretch.blue.confirm', $apprentice), [
                 'evidence_refs' => $candidateRefs,
                 'effective_date' => '2026-12-10',
-                'reason' => 'Consistently exceeds diagnostic depth across Block 1 and workplace log.',
-                'revisit_at_next_review' => 1,
+                'reason' => 'Too short',
+            ])
+            ->assertSessionHasErrors(['date_confirmed']);
+
+        // Manager may nominate for Tutor review without changing the rating.
+        $this->actingAs($admin)
+            ->post(route('recognition-stretch.blue.nominate', $apprentice), [
+                'evidence_refs' => $candidateRefs,
+                'note' => 'Strong practical fault finding in workshop review.',
+            ])
+            ->assertRedirect(route('recognition-stretch.show', $apprentice))
+            ->assertSessionHasNoErrors();
+        $this->assertSame('Green', BragAssessmentService::forApprentice($apprentice)['rating']);
+        $nomination = BragBlueNomination::where('apprentice_id', $apprentice->id)->firstOrFail();
+
+        // Tutor confirms Blue with 2 distinct assessed examples (linked on screen), date confirmation, and default reconsideration.
+        $this->actingAs($tutor)
+            ->post(route('recognition-stretch.blue.confirm', $apprentice), [
+                'evidence_refs' => $candidateRefs,
+                'effective_date' => '2026-12-10',
+                'date_confirmed' => 1,
+                'nomination_id' => $nomination->id,
+                'reason' => 'Consistently exceeds diagnostic depth across Block 1 and independent hybrid safety checks.',
             ])
             ->assertRedirect(route('recognition-stretch.show', $apprentice))
             ->assertSessionHasNoErrors();
 
         $afterBlue = BragAssessmentService::forApprentice($apprentice);
         $this->assertSame('Blue', $afterBlue['rating']);
+        $this->assertTrue($afterBlue['revisit_flagged']);
         $this->assertCount(1, $afterBlue['preserved_milestones']);
+        $this->assertSame('Accepted', $nomination->fresh()->status);
+
+        // Both linked records appear as links on recognition-stretch.show
+        $this->actingAs($tutor)->get(route('recognition-stretch.show', $apprentice))
+            ->assertOk()
+            ->assertSee('data-blue-evidence-links', false)
+            ->assertSee($evalEligible['candidates'][0]['url'], false)
+            ->assertSee($evalEligible['candidates'][1]['url'], false);
 
         // Seed RoL >= 30 score so we verify BRAG badge is displayed SEPARATELY from RoL badge on profile!
         $rule = RiskOfLeaving::ensureActiveRuleVersion($admin->id);
@@ -396,17 +440,24 @@ class Patch08Wave7A2RecognitionStretchTest extends TestCase
                 'sourceRef' => 'T12-EPA-1',
             ],
         ]);
-        foreach (['AT01', 'AT02'] as $ref) {
-            LearningTask::factory()->create([
-                'apprentice_id' => $a1->id,
-                'block' => 1,
-                'reference' => $ref,
-                'status' => 'Approved',
-                'due_date' => '2026-11-10',
-                'template' => ['kind' => 'task', 'catalogueId' => 'autocare'],
-                'submissions' => [['submitted_at' => '2026-11-05T09:00:00Z', 'decision' => ['status' => 'Pass', 'date' => '2026-11-08']]],
-            ]);
-        }
+        LearningTask::factory()->create([
+            'apprentice_id' => $a1->id,
+            'block' => 1,
+            'reference' => 'AT01',
+            'status' => 'Approved',
+            'due_date' => '2026-11-10',
+            'template' => ['kind' => 'practical', 'catalogueId' => 'autocare'],
+            'submissions' => [['submitted_at' => '2026-11-05T09:00:00Z', 'decision' => ['status' => 'Pass', 'date' => '2026-11-08']]],
+        ]);
+        LearningTask::factory()->create([
+            'apprentice_id' => $a1->id,
+            'block' => 1,
+            'reference' => 'AT02',
+            'status' => 'Approved',
+            'due_date' => '2026-11-10',
+            'template' => ['kind' => 'knowledge', 'catalogueId' => 'autocare'],
+            'submissions' => [['submitted_at' => '2026-11-05T09:00:00Z', 'decision' => ['status' => 'Pass', 'date' => '2026-11-08']]],
+        ]);
 
         $eval1 = BragAssessmentService::forApprentice($a1);
         $this->assertTrue($eval1['blue_eligible']);
@@ -414,8 +465,9 @@ class Patch08Wave7A2RecognitionStretchTest extends TestCase
             $tutorA,
             $a1,
             array_slice(array_column($eval1['candidates'], 'ref'), 0, 2),
-            'PRIVATE-BLUE-NARRATIVE-712 Outstanding early progress',
-            '2026-11-25'
+            'PRIVATE-BLUE-NARRATIVE-712 Outstanding early practical progress beyond stage',
+            '2026-11-25',
+            true
         );
         BragAssessmentService::changeRating(
             $tutorA,
@@ -574,6 +626,173 @@ class Patch08Wave7A2RecognitionStretchTest extends TestCase
             ->assertOk()
             ->getContent();
         $this->assertStringStartsWith('%PDF', $pdf);
+    }
+
+    public function test_strengthened_blue_rules_topics_practical_recency_attendance_nomination_reconsideration_and_stretch_gates(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-10 10:00:00', 'Europe/London'));
+
+        $adminA = $this->newActor('admin');
+        $adminB = $this->newActor('admin');
+        $tutor = $this->newActor('tutor');
+        $centreManager = $this->newActor('manager');
+        $programme = Programme::factory()->create(['standard_code' => 'ST0499', 'version' => '1.3', 'name' => 'Autocare L2', 'active' => true]);
+        $group = TutorGroup::factory()->create(['name' => 'A2 Group', 'programme_id' => $programme->id, 'tutor_id' => $tutor->id, 'active' => true]);
+
+        // Grant Centre Manager 'training' remit for $group
+        $preview = CentreManagerAccess::preview($adminA, $centreManager, [$group->id], ['training'], '2027-06-01', false);
+        $cmReq = CentreManagerAccess::prepare($adminA, 1, $centreManager, [$group->id], ['training'], '2027-06-01', false, $preview['source_hash'], (string) Str::uuid(), 'A2 training remit');
+        CentreManagerAccess::review($adminB, 1, $cmReq, 1, true, 'Independent remit check');
+        CentreManagerAccess::apply($adminA, 1, $cmReq->fresh(), 2);
+
+        $a = Apprentice::factory()->create([
+            'reference' => 'P08-A2-RULES-01',
+            'programme_id' => $programme->id,
+            'tutor_group_id' => $group->id,
+            'tutor_id' => $tutor->id,
+            'start_date' => '2026-04-01',
+        ]);
+        $outcome = ProgrammeOutcome::create(['apprentice_id' => $a->id, 'version' => 1, 'context' => ['status' => 'Active', 'sourceRef' => 'A2-ACT']]);
+
+        // 1. Two routine TrainingTopic completions yield Green core rating, NOT Blue!
+        TrainingTopic::forceCreate(['apprentice_id' => $a->id, 'subject' => 'maths', 'level' => 2, 'topic' => 'Fractions', 'area' => 'Number', 'planned_hours' => 4, 'status' => 'Completed', 'completion_date' => '2026-12-01']);
+        TrainingTopic::forceCreate(['apprentice_id' => $a->id, 'subject' => 'english', 'level' => 2, 'topic' => 'Reading', 'area' => 'Comprehension', 'planned_hours' => 4, 'status' => 'Completed', 'completion_date' => '2026-12-02']);
+
+        $afterTopics = BragAssessmentService::forApprentice($a);
+        $this->assertSame('Green', $afterTopics['rating']);
+        $this->assertFalse($afterTopics['blue_eligible']);
+        $this->assertSame([], $afterTopics['candidates']);
+
+        // 2. Referred task cannot be a Blue candidate; two knowledge-only tasks cannot earn Blue without practical/workplace.
+        LearningTask::factory()->create([
+            'apprentice_id' => $a->id, 'block' => 1, 'reference' => 'REF-01', 'status' => 'Referred',
+            'due_date' => '2026-12-20', 'template' => ['kind' => 'practical', 'catalogueId' => 'autocare'],
+            'submissions' => [['submitted_at' => '2026-12-03T10:00:00Z', 'decision' => ['status' => 'Referred', 'date' => '2026-12-04']]],
+        ]);
+        $k1 = LearningTask::factory()->create([
+            'apprentice_id' => $a->id, 'block' => 1, 'reference' => 'KN-01', 'status' => 'Approved',
+            'due_date' => '2026-12-20', 'template' => ['kind' => 'knowledge', 'catalogueId' => 'autocare'],
+            'submissions' => [['submitted_at' => '2026-12-03T10:00:00Z', 'decision' => ['status' => 'Pass', 'date' => '2026-12-05']]],
+        ]);
+        $k2 = LearningTask::factory()->create([
+            'apprentice_id' => $a->id, 'block' => 1, 'reference' => 'KN-02', 'status' => 'Approved',
+            'due_date' => '2026-12-20', 'template' => ['kind' => 'knowledge', 'catalogueId' => 'autocare'],
+            'submissions' => [['submitted_at' => '2026-12-04T10:00:00Z', 'decision' => ['status' => 'Pass', 'date' => '2026-12-06']]],
+        ]);
+        $afterKnowledge = BragAssessmentService::forApprentice($a);
+        $this->assertFalse($afterKnowledge['blue_eligible']);
+        $this->assertCount(2, $afterKnowledge['candidates']); // REF-01 excluded
+        $this->actingAs($tutor)->post(route('recognition-stretch.blue.confirm', $a), [
+            'evidence_refs' => ['task:'.$k1->id, 'task:'.$k2->id],
+            'effective_date' => '2026-12-10',
+            'date_confirmed' => 1,
+            'reason' => 'Knowledge only should not qualify for Blue without practical work.',
+        ])->assertSessionHasErrors('rating');
+
+        // 3. Stale practical task (> 120 days old) does NOT satisfy recent practical requirement.
+        $stale = LearningTask::factory()->create([
+            'apprentice_id' => $a->id, 'block' => 1, 'reference' => 'PR-OLD', 'status' => 'Approved',
+            'due_date' => '2026-07-10', 'template' => ['kind' => 'practical', 'catalogueId' => 'autocare'],
+            'submissions' => [['submitted_at' => '2026-07-01T10:00:00Z', 'decision' => ['status' => 'Pass', 'date' => '2026-07-05']]],
+        ]);
+        $this->assertFalse(BragAssessmentService::forApprentice($a)['blue_eligible']);
+
+        // 4. Add recent practical task AND low attendance (50%) -> attendance stays separate and does NOT block Blue!
+        $recentPractical = LearningTask::factory()->create([
+            'apprentice_id' => $a->id, 'block' => 1, 'reference' => 'PR-REC', 'status' => 'Approved',
+            'due_date' => '2026-12-20', 'template' => ['kind' => 'practical', 'catalogueId' => 'autocare'],
+            'submissions' => [['submitted_at' => '2026-12-06T10:00:00Z', 'decision' => ['status' => 'Pass', 'date' => '2026-12-08']]],
+        ]);
+        foreach (['2026-11-10' => 'O', '2026-11-17' => 'A'] as $sDate => $code) {
+            $sess = TrainingSession::factory()->create([
+                'created_by' => $tutor->id, 'tutor_group_id' => $group->id,
+                'session_date' => $sDate, 'start_time' => '09:00', 'end_time' => '10:00', 'members' => [$a->id],
+            ]);
+            AttendanceMark::create(['training_session_id' => $sess->id, 'apprentice_id' => $a->id, 'recorded_by' => $tutor->id, 'code' => $code]);
+        }
+
+        $withLowAtt = BragAssessmentService::forApprentice($a);
+        $this->assertSame('Green', $withLowAtt['rating']);
+        $this->assertTrue($withLowAtt['blue_eligible']);
+        $this->assertNotNull($withLowAtt['attendance_warning']);
+
+        $this->actingAs($tutor)->get(route('recognition-stretch.show', $a))
+            ->assertOk()
+            ->assertSee('data-attendance-warning', false);
+
+        // Stale practical + recent knowledge still rejected even when overall eligible = true
+        $this->actingAs($tutor)->post(route('recognition-stretch.blue.confirm', $a), [
+            'evidence_refs' => ['task:'.$stale->id, 'task:'.$k1->id],
+            'effective_date' => '2026-12-10',
+            'date_confirmed' => 1,
+            'reason' => 'Attempting to use an old task outside the recency window.',
+        ])->assertSessionHasErrors('evidence_refs');
+
+        // 5. Scoped Centre Manager can nominate (403 on confirm), rating unchanged until Tutor confirms or declines.
+        $this->actingAs($centreManager)->post(route('recognition-stretch.blue.confirm', $a), [
+            'evidence_refs' => ['task:'.$recentPractical->id, 'task:'.$k1->id],
+            'effective_date' => '2026-12-10',
+            'date_confirmed' => 1,
+            'reason' => 'Centre manager cannot confirm directly.',
+        ])->assertForbidden();
+
+        $this->actingAs($centreManager)->withSession(['auth_version' => $centreManager->auth_version])
+            ->post(route('recognition-stretch.blue.nominate', $a), [
+                'evidence_refs' => ['task:'.$recentPractical->id, 'task:'.$k1->id],
+                'note' => 'Recommend Tutor review of Block 1 diagnostic excellence.',
+            ])->assertRedirect(route('recognition-stretch.show', $a))->assertSessionHasNoErrors();
+        $this->assertSame('Green', BragAssessmentService::forApprentice($a)['rating']);
+
+        // Tutor confirms Blue -> rating becomes Blue, revisit_flagged = true, prompt appears on review form, Tutor reconsiders.
+        $nom = BragBlueNomination::where('apprentice_id', $a->id)->firstOrFail();
+        $this->actingAs($tutor)->post(route('recognition-stretch.blue.confirm', $a), [
+            'evidence_refs' => ['task:'.$recentPractical->id, 'task:'.$k1->id],
+            'effective_date' => '2026-12-10',
+            'date_confirmed' => 1,
+            'nomination_id' => $nom->id,
+            'reason' => 'Independently diagnosed hybrid fault systematically, exceeding expected Block 1 depth.',
+        ])->assertRedirect(route('recognition-stretch.show', $a))->assertSessionHasNoErrors();
+
+        $this->actingAs($tutor)->get(route('reviews.create', $a))
+            ->assertOk()
+            ->assertSee('data-blue-reconsider-due', false);
+
+        // Stretch challenge is permitted on Blue; check disclaimer text & no "Distinction practice".
+        $challenge = StretchChallengeService::libraryForApprentice($a)->firstOrFail();
+        $this->actingAs($tutor)->post(route('recognition-stretch.offer', $a), [
+            'challenge_id' => $challenge->id,
+        ])->assertRedirect(route('recognition-stretch.show', $a))->assertSessionHasNoErrors();
+        foreach (StretchChallengeService::SEED_CATALOGUE as $seed) {
+            $this->assertStringNotContainsString('Distinction practice', $seed['higher_grade_criteria']);
+        }
+
+        // Tutor reconsiders and keeps Blue
+        $this->actingAs($tutor)->post(route('recognition-stretch.blue.reconsider', $a), [
+            'decision' => 'keep',
+            'note' => 'Continues to exceed expectations at formal progress review.',
+        ])->assertRedirect(route('recognition-stretch.show', $a))->assertSessionHasNoErrors();
+        $this->assertSame('Blue', BragAssessmentService::forApprentice($a)['rating']);
+
+        // Unexplained overdue task puts core rating Red & suspends active Blue (preserving milestone); Break in learning explains it.
+        $overdueTask = LearningTask::factory()->create([
+            'apprentice_id' => $a->id, 'block' => 1, 'reference' => 'OV-01', 'status' => 'Draft',
+            'due_date' => '2026-12-01', 'template' => ['kind' => 'practical', 'catalogueId' => 'autocare'],
+        ]);
+        $whenOverdue = BragAssessmentService::forApprentice($a);
+        $this->assertSame('Red', $whenOverdue['rating']);
+        $this->assertTrue($whenOverdue['blue_suspended']);
+        $this->assertCount(1, $whenOverdue['preserved_milestones']);
+
+        // Stretch rejected while Red
+        $this->actingAs($tutor)->post(route('recognition-stretch.offer', $a), [
+            'challenge_id' => $challenge->id,
+        ])->assertSessionHasErrors('challenge_id');
+
+        // Explained overdue via Break in learning does not force Red
+        $outcome->update(['context' => ['status' => 'Break in learning', 'sourceRef' => 'A2-BIL']]);
+        $whenBreak = BragAssessmentService::forApprentice($a);
+        $this->assertNotSame('Red', $whenBreak['rating']);
+        $overdueTask->delete();
     }
 
     private function newActor(string $role): User

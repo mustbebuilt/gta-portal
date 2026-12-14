@@ -419,15 +419,17 @@ class Patch08Wave8C2Test extends TestCase
         $a = Apprentice::factory()->create(['tutor_id' => $tutor->id, 'start_date' => '2026-09-01']);
         ProgrammeOutcome::create(['apprentice_id' => $a->id, 'version' => 1, 'context' => ['status' => 'Active']]);
 
-        // Apprentice has 2 Approved tasks + high RoL score (75%) -> Blue BRAG confirmed by tutor remains Blue!
-        foreach (['AT01', 'AT02'] as $ref) {
-            LearningTask::factory()->create([
-                'apprentice_id' => $a->id, 'block' => 1, 'reference' => $ref, 'status' => 'Approved',
-                'due_date' => '2026-12-20', 'template' => ['kind' => 'task', 'catalogueId' => 'autocare'],
-            ]);
-        }
+        // Apprentice has 2 Approved tasks (1 practical + 1 knowledge) + high RoL score (75%) -> Blue BRAG confirmed by tutor remains Blue!
+        LearningTask::factory()->create([
+            'apprentice_id' => $a->id, 'block' => 1, 'reference' => 'AT01', 'status' => 'Approved',
+            'due_date' => '2026-12-20', 'template' => ['kind' => 'practical', 'catalogueId' => 'autocare'],
+        ]);
+        LearningTask::factory()->create([
+            'apprentice_id' => $a->id, 'block' => 1, 'reference' => 'AT02', 'status' => 'Approved',
+            'due_date' => '2026-12-20', 'template' => ['kind' => 'knowledge', 'catalogueId' => 'autocare'],
+        ]);
         $eval = BragAssessmentService::forApprentice($a);
-        BragAssessmentService::confirmBlue($tutor, $a, array_column($eval['candidates'], 'ref'), 'Exceeding workshop standard', '2026-12-10');
+        BragAssessmentService::confirmBlue($tutor, $a, array_column($eval['candidates'], 'ref'), 'Exceeding workshop practical and diagnostic standard for stage.', '2026-12-10', true);
 
         $rule = RiskOfLeaving::ensureActiveRuleVersion($admin->id);
         RolScore::create([

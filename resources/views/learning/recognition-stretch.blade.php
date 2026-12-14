@@ -25,7 +25,10 @@
     <h2>Current BRAG status &amp; recognition check</h2>
     <p>@include('shared.brag-badge', ['brag' => $brag])</p>
     <p>{{ $brag['meta']['summary'] }}</p>
-    <p class="test-notice">BRAG recognition highlights current performance and exceeding work alongside core training. It does not predict an EPA grade, alter Gateway readiness criteria, or change mandatory task completion totals.</p>
+    <p class="test-notice">Blue means exceeding expectations for the apprentice's current stage. It is confirmed only by the apprentice's Tutor, is reconsidered at the next progress review, and does not predict an EPA grade, alter Gateway readiness or change mandatory task totals.</p>
+    @if(!empty($brag['attendance_warning']))
+        <p class="muted" data-attendance-warning>Attendance (shown separately; it does not change BRAG or Blue): {{ $brag['attendance_warning'] }}</p>
+    @endif
     @if(($brag['excluded_unreleased_count'] ?? 0) > 0 || ($brag['excluded_marking_delay_count'] ?? 0) > 0)
         <p class="muted">
             Fairness exclusions applied:
@@ -46,69 +49,135 @@
         </ul>
     @endif
     @if($brag['blue_suggested'] ?? false)
-        <p class="status achieved">Blue recognition candidate: core progress is on track and at least two assessed examples are available for tutor confirmation.</p>
+        <p class="status achieved">Blue recognition candidate: core progress is on track and recent qualifying examples are available for the Tutor to consider.</p>
+    @endif
+    @if(($brag['current_record']?->rating ?? null) === 'Blue' && ($brag['revisit_flagged'] ?? false) && !($brag['blue_suspended'] ?? false))
+        <p class="notice" data-blue-reconsider-due>Blue recognition (confirmed {{ $brag['current_record']->effective_date?->format('d M Y') }}) is to be reconsidered at the next progress review.</p>
     @endif
 </section>
 
-@if($canManage)
+@php($pendingNomination = $nominations->firstWhere('status', 'Pending'))
+@if($nominations->isNotEmpty() && ($canManage || $canNominate))
+    <section class="panel" id="blue-nominations">
+        <h2>Blue nominations</h2>
+        @foreach($nominations as $nomination)
+            <article class="record">
+                <p><strong>{{ $nomination->status }}</strong> · Nominated by {{ $nomination->nominator?->name ?? 'recorded account' }} on {{ $nomination->created_at?->format('d M Y') }}</p>
+                <p class="recorded-answer">{{ $nomination->note }}</p>
+                <ul>@foreach($nomination->evidence_items ?? [] as $item)<li><a href="{{ $item['url'] ?? '#' }}">{{ $item['label'] ?? $item['ref'] }}</a></li>@endforeach</ul>
+                @if($nomination->status !== 'Pending')<p class="muted">Decided by {{ $nomination->decider?->name ?? 'recorded account' }} on {{ $nomination->decided_at?->format('d M Y') }}{{ $nomination->decision_note ? ' · '.$nomination->decision_note : '' }}</p>@endif
+                @if($canConfirmBlue && $nomination->status === 'Pending')
+                    <p class="muted">Review the nomination below. Confirming Blue still needs your own explanation and two recent qualifying examples.</p>
+                    <form method="post" action="{{ route('recognition-stretch.blue.decline', [$apprentice, $nomination]) }}">
+                        @csrf
+                        <label for="decline-note-{{ $nomination->id }}">Reason for not confirming Blue now</label>
+                        <textarea id="decline-note-{{ $nomination->id }}" name="note" required></textarea>
+                        <button type="submit">Decline nomination</button>
+                    </form>
+                @endif
+            </article>
+        @endforeach
+    </section>
+@endif
+
+@if($canManage || $canNominate)
     <section class="panel" id="brag-tutor-controls">
-        <h2>Confirm Blue recognition or update BRAG status</h2>
+        <h2>Blue recognition and BRAG status</h2>
         <div class="form-grid">
             <div>
-                <h3>Confirm Blue — Exceeding expectations</h3>
-                @if(!$brag['blue_eligible'])
-                    <p class="notice">Blue confirmation is currently locked until core training is on track (no unexplained overdue released work, OTJ/attendance not in Red, and at least two distinct assessed examples). Attendance alone is insufficient.</p>
-                @endif
-                <form method="post" action="{{ route('recognition-stretch.blue.confirm', $apprentice) }}">
-                    @csrf
-                    <p><strong>Select at least two distinct assessed examples:</strong></p>
-                    @forelse($brag['candidates'] as $candidate)
+                @if($canConfirmBlue)
+                    <h3>Confirm Blue — Exceeding expectations</h3>
+                    @if(!$brag['blue_eligible'])
+                        <div class="notice"><p>Blue confirmation is not available yet:</p><ul>@foreach($brag['blue_requirements'] ?? [] as $requirement)<li>{{ $requirement }}</li>@endforeach</ul><p>Routine topic completions, perfect attendance or the same evidence twice cannot earn Blue.</p></div>
+                    @endif
+                    @if(($brag['current_record']?->rating ?? null) === 'Blue' && !($brag['blue_suspended'] ?? false))
+                        <form method="post" action="{{ route('recognition-stretch.blue.reconsider', $apprentice) }}" data-blue-reconsider-form>
+                            @csrf
+                            <h4>Reconsider at this review</h4>
+                            <label for="reconsider-decision">Decision</label>
+                            <select id="reconsider-decision" name="decision" required>
+                                <option value="keep">Keep Blue (criteria still met)</option>
+                                <option value="step_down">Step down to the current core rating</option>
+                            </select>
+                            <label for="reconsider-note">Review discussion</label>
+                            <textarea id="reconsider-note" name="note" required></textarea>
+                            <button type="submit">Record reconsideration</button>
+                        </form>
+                        <hr>
+                    @endif
+                    <form method="post" action="{{ route('recognition-stretch.blue.confirm', $apprentice) }}">
+                        @csrf
+                        @if($pendingNomination)<input type="hidden" name="nomination_id" value="{{ $pendingNomination->id }}">@endif
+                        <p><strong>Select two distinct assessed examples from the last {{ $brag['recent_days'] ?? 120 }} days, including at least one practical or workplace example:</strong></p>
+                        @forelse($brag['candidates'] as $candidate)
+                            <label class="check">
+                                <input type="checkbox" name="evidence_refs[]" value="{{ $candidate['ref'] }}" @checked(in_array($candidate['ref'], old('evidence_refs', collect($pendingNomination?->evidence_items ?? [])->pluck('ref')->all()), true)) @disabled(!$candidate['recent'])>
+                                <span><strong>{{ $candidate['kind'] }}</strong> · <a href="{{ $candidate['url'] }}">{{ $candidate['label'] }}</a> ({{ $candidate['outcome'] }}{{ $candidate['date'] ? ', '.$candidate['date'] : '' }}){{ $candidate['recent'] ? '' : ' · older than '.($brag['recent_days'] ?? 120).' days' }}</span>
+                            </label>
+                        @empty
+                            <p class="muted">No Tutor-approved tasks, approved workplace achievements or completed stretch challenges are available yet.</p>
+                        @endforelse
+                        <label for="blue-effective-date">Recognition date</label>
+                        <input id="blue-effective-date" type="date" name="effective_date" value="{{ old('effective_date', today()->toDateString()) }}" max="{{ today()->toDateString() }}" required>
+                        <label for="blue-reason">What exceeded the expected standard for this apprentice's current stage?</label>
+                        <textarea id="blue-reason" name="reason" minlength="20" required>{{ old('reason') }}</textarea>
                         <label class="check">
-                            <input type="checkbox" name="evidence_refs[]" value="{{ $candidate['ref'] }}" @checked(in_array($candidate['ref'], old('evidence_refs', []), true))>
-                            <span><strong>{{ $candidate['kind'] }}</strong> · {{ $candidate['label'] }} ({{ $candidate['outcome'] }}{{ $candidate['date'] ? ', '.$candidate['date'] : '' }})</span>
+                            <input type="checkbox" name="date_confirmed" value="1" required>
+                            <span>I confirm the recognition date and that both examples were assessed in the last {{ $brag['recent_days'] ?? 120 }} days.</span>
                         </label>
-                    @empty
-                        <p class="muted">No assessed tasks, approved workplace achievements, completed English/Maths topics, or completed stretch challenges are available yet.</p>
-                    @endforelse
-                    <label for="blue-effective-date">Effective recognition date</label>
-                    <input id="blue-effective-date" type="date" name="effective_date" value="{{ old('effective_date', today()->toDateString()) }}" max="{{ today()->toDateString() }}" required>
-                    <label for="blue-reason">Tutor confirmation note</label>
-                    <textarea id="blue-reason" name="reason" required>{{ old('reason') }}</textarea>
-                    <label class="check">
-                        <input type="checkbox" name="revisit_at_next_review" value="1" @checked(old('revisit_at_next_review'))>
-                        <span>Flag to revisit Blue recognition at the next formal progress review</span>
-                    </label>
-                    <button type="submit" class="primary" @disabled(!$brag['blue_eligible'] || count($brag['candidates']) < 2)>Confirm Blue recognition</button>
-                </form>
+                        <p class="muted">Blue is reconsidered at the next progress review.</p>
+                        <button type="submit" class="primary" @disabled(!$brag['blue_eligible'])>Confirm Blue recognition</button>
+                    </form>
 
-                <hr>
-                <h3>Defer Blue decision to next progress review</h3>
-                <form method="post" action="{{ route('recognition-stretch.blue.defer', $apprentice) }}">
-                    @csrf
-                    <label for="defer-reason">Note for next review</label>
-                    <textarea id="defer-reason" name="reason" required placeholder="Record what additional assessed evidence will be checked at the next review."></textarea>
-                    <button type="submit">Flag revisit at next review</button>
-                </form>
+                    <hr>
+                    <h3>Defer Blue decision to next progress review</h3>
+                    <form method="post" action="{{ route('recognition-stretch.blue.defer', $apprentice) }}">
+                        @csrf
+                        <label for="defer-reason">Note for next review</label>
+                        <textarea id="defer-reason" name="reason" required placeholder="Record what additional assessed evidence will be checked at the next review."></textarea>
+                        <button type="submit">Flag revisit at next review</button>
+                    </form>
+                @elseif($canNominate)
+                    <h3>Nominate for Tutor review</h3>
+                    <p class="muted">Only the apprentice's Tutor can confirm Blue. A nomination asks the Tutor to consider it and does not change the rating.</p>
+                    @if($pendingNomination)
+                        <p class="notice">A nomination is already waiting for the Tutor's decision.</p>
+                    @else
+                        <form method="post" action="{{ route('recognition-stretch.blue.nominate', $apprentice) }}">
+                            @csrf
+                            @forelse($brag['candidates'] as $candidate)
+                                <label class="check"><input type="checkbox" name="evidence_refs[]" value="{{ $candidate['ref'] }}"><span><strong>{{ $candidate['kind'] }}</strong> · <a href="{{ $candidate['url'] }}">{{ $candidate['label'] }}</a> ({{ $candidate['date'] ?? 'date not recorded' }})</span></label>
+                            @empty
+                                <p class="muted">No assessed examples are available to nominate yet.</p>
+                            @endforelse
+                            <label for="nominate-note">Why should the Tutor consider Blue?</label>
+                            <textarea id="nominate-note" name="note" required></textarea>
+                            <button type="submit" @disabled(count($brag['candidates']) === 0)>Nominate for Tutor review</button>
+                        </form>
+                    @endif
+                @endif
             </div>
 
-            <div>
-                <h3>Record BRAG rating change</h3>
-                <p class="muted">Updating status to Green, Amber, Red, or Grey preserves any earlier Blue recognition milestone on the Apprentice Journey timeline.</p>
-                <form method="post" action="{{ route('recognition-stretch.rating', $apprentice) }}">
-                    @csrf
-                    <label for="rating-select">New BRAG rating</label>
-                    <select id="rating-select" name="rating" required>
-                        @foreach(['Green', 'Amber', 'Red', 'Grey'] as $opt)
-                            <option value="{{ $opt }}" @selected(old('rating', $brag['base_rating']) === $opt)>{{ $opt }}</option>
-                        @endforeach
-                    </select>
-                    <label for="rating-date">Effective date</label>
-                    <input id="rating-date" type="date" name="effective_date" value="{{ old('effective_date', today()->toDateString()) }}" max="{{ today()->toDateString() }}" required>
-                    <label for="rating-reason">Reason for update</label>
-                    <textarea id="rating-reason" name="reason" required></textarea>
-                    <button type="submit">Update BRAG rating</button>
-                </form>
-            </div>
+            @if($canManage)
+                <div>
+                    <h3>Record BRAG rating change</h3>
+                    <p class="muted">Updating status to Green, Amber, Red, or Grey preserves any earlier Blue recognition milestone on the Apprentice Journey timeline.</p>
+                    <form method="post" action="{{ route('recognition-stretch.rating', $apprentice) }}">
+                        @csrf
+                        <label for="rating-select">New BRAG rating</label>
+                        <select id="rating-select" name="rating" required>
+                            @foreach(['Green', 'Amber', 'Red', 'Grey'] as $opt)
+                                <option value="{{ $opt }}" @selected(old('rating', $brag['base_rating']) === $opt)>{{ $opt }}</option>
+                            @endforeach
+                        </select>
+                        <label for="rating-date">Effective date</label>
+                        <input id="rating-date" type="date" name="effective_date" value="{{ old('effective_date', today()->toDateString()) }}" max="{{ today()->toDateString() }}" required>
+                        <label for="rating-reason">Reason for update</label>
+                        <textarea id="rating-reason" name="reason" required></textarea>
+                        <button type="submit">Update BRAG rating</button>
+                    </form>
+                </div>
+            @endif
         </div>
     </section>
 @endif
@@ -122,7 +191,7 @@
                 <li>
                     <strong>★ Blue recognition confirmed · {{ $milestone->effective_date?->format('d M Y') }}</strong>
                     — {{ $milestone->reason }}
-                    ({{ count($milestone->evidence_items ?? []) }} assessed examples cited)
+                    <ul data-blue-evidence-links>@foreach($milestone->evidence_items ?? [] as $item)<li><a href="{{ $item['url'] ?? '#' }}">{{ $item['label'] ?? $item['ref'] ?? 'Assessed example' }}</a>{{ !empty($item['date']) ? ' ('.$item['date'].')' : '' }}</li>@endforeach</ul>
                 </li>
             @endforeach
         </ul>
@@ -167,8 +236,8 @@
     <p class="test-notice">{{ $practiceDisclaimer }}</p>
 
     @if($canManage)
-        @if(($brag['rating'] ?? null) === 'Green' && $assignments->isEmpty())
-            <p class="status green">On-track Green progress: consider offering an optional programme stretch challenge below.</p>
+        @if(in_array($brag['rating'] ?? null, ['Green', 'Blue'], true) && $assignments->isEmpty())
+            <p class="status green">On-track {{ $brag['rating'] }} progress: consider offering an optional programme stretch challenge below.</p>
         @endif
         @if($library->isNotEmpty())
             <form method="post" action="{{ route('recognition-stretch.offer', $apprentice) }}">

@@ -6,6 +6,7 @@ use App\Models\Apprentice;
 use App\Models\ApprenticeBragRecognition;
 use App\Models\ApprenticeExperienceEntry;
 use App\Models\ApprenticeStretchAssignment;
+use App\Models\BragBlueNomination;
 use App\Models\LearningTask;
 use App\Models\ProgrammeOutcome;
 use App\Models\TrainingTopic;
@@ -45,7 +46,7 @@ final class BragAssessmentService
             'icon' => '▲',
             'badge_text' => '▲ Amber · Requires attention',
             'css' => 'amber',
-            'summary' => 'Core training shows emerging gaps or attendance below target.',
+            'summary' => 'Core training shows emerging gaps: released due work not yet submitted. Attendance is shown separately.',
         ],
         'Red' => [
             'rating' => 'Red',
@@ -54,7 +55,7 @@ final class BragAssessmentService
             'icon' => '◆',
             'badge_text' => '◆ Red · Requires intervention',
             'css' => 'red',
-            'summary' => 'Unexplained overdue released mandatory work, significant OTJ gap, or low attendance.',
+            'summary' => 'Unexplained overdue released mandatory work or a significant OTJ gap. Attendance is shown separately.',
         ],
         'Grey' => [
             'rating' => 'Grey',
@@ -66,6 +67,14 @@ final class BragAssessmentService
             'summary' => 'Insufficient assessed evidence to confirm on-track or exceeding status. Attendance alone is insufficient.',
         ],
     ];
+
+    /** Template kinds that count as practical or workplace examples for Blue recognition. */
+    public const PRACTICAL_KINDS = ['practical', 'jobcard', 'workplace'];
+
+    public static function recentDays(): int
+    {
+        return max(1, (int) config('portal.blue_recent_days', 120));
+    }
 
     public static function meta(string $rating): array
     {
@@ -154,6 +163,7 @@ final class BragAssessmentService
             : collect();
 
         $todayStr = today()->toDateString();
+        $recentFrom = today()->subDays(self::recentDays())->toDateString();
         $fromAttendance = today()->subWeeks(11)->startOfWeek()->toDateString();
         $out = [];
 
@@ -171,6 +181,7 @@ final class BragAssessmentService
             $attAmberFloor,
             $otjFlagThreshold,
             $todayStr,
+            $recentFrom,
             $fromAttendance,
             &$out
         ): void {
@@ -183,7 +194,10 @@ final class BragAssessmentService
                 $overdueReleasedCount = 0;
                 $dueReleasedCount = 0;
                 $approvedReleasedCount = 0;
+                // Core assessed evidence (decides Green vs Grey) and, separately, Blue-qualifying examples.
+                $evidence = [];
                 $candidates = [];
+                $recency = fn (?string $date): bool => $date !== null && $date !== '' && $date >= $recentFrom && $date <= $todayStr;
 
                 foreach ($knownTasks as $t) {
                     $isOpen = $releaseStates[$t->id]['open'] ?? true;
@@ -206,54 +220,61 @@ final class BragAssessmentService
                         }
                     }
 
-                    // Candidate assessed examples: Approved tasks OR tasks with a recorded tutor assessment decision (Pass/Approved/Refer).
                     $hasAssessedDecision = $t->status === 'Approved'
                         || collect($t->submissions ?? [])->contains(fn ($s) => filled($s['decision'] ?? null));
                     if ($hasAssessedDecision) {
+                        $evidence['task:'.$t->id] = true;
+                    }
+                    // Blue examples: only work the Tutor has assessed as achieved (never referred or unmarked work).
+                    if ($t->status === 'Approved') {
                         $latest = collect($t->submissions ?? [])->last();
-                        $resultOutcome = $latest['decision']['status']
-                            ?? $latest['decision']['outcome']
-                            ?? ($t->status === 'Approved' ? 'Pass' : $t->status);
+                        $kind = (string) ($t->template['kind'] ?? '');
+                        $date = substr((string) ($latest['decision']['date'] ?? ($latest['submitted_at'] ?? $t->updated_at)), 0, 10);
                         $candidates['task:'.$t->id] = [
                             'ref' => 'task:'.$t->id,
-                            'kind' => 'Assessed task',
+                            'kind' => in_array($kind, self::PRACTICAL_KINDS, true) ? 'Practical or workplace task' : 'Assessed task',
+                            'category' => in_array($kind, self::PRACTICAL_KINDS, true) ? 'practical' : ($kind === 'knowledge' ? 'knowledge' : 'other'),
                             'label' => BlockTitleResolver::format($a, (int) $t->block).' · '.$t->reference.' · '.$t->title,
-                            'outcome' => (string) $resultOutcome,
-                            'date' => substr((string) ($latest['decision']['date'] ?? ($latest['submitted_at'] ?? $t->updated_at)), 0, 10),
+                            'outcome' => (string) ($latest['decision']['status'] ?? $latest['decision']['outcome'] ?? 'Approved'),
+                            'date' => $date,
+                            'recent' => $recency($date),
                             'url' => route('tasks.show', $t),
                         ];
                     }
                 }
 
                 foreach ($experiencesByApprentice->get($a->id, collect()) as $exp) {
+                    $date = $exp->happened_on?->toDateString();
+                    $evidence['experience:'.$exp->id] = true;
                     $candidates['experience:'.$exp->id] = [
                         'ref' => 'experience:'.$exp->id,
                         'kind' => 'Workplace evidence',
+                        'category' => 'workplace',
                         'label' => 'Workplace achievement: '.$exp->title,
                         'outcome' => 'Approved',
-                        'date' => $exp->happened_on?->toDateString(),
+                        'date' => $date,
+                        'recent' => $recency($date),
                         'url' => route('experience.index', ['filter' => 'achievement']),
                     ];
                 }
 
+                // Routine Maths/English topic completions count as core assessed evidence, never as Blue examples.
                 foreach ($topicsByApprentice->get($a->id, collect()) as $topic) {
-                    $candidates['topic:'.$topic->id] = [
-                        'ref' => 'topic:'.$topic->id,
-                        'kind' => ucfirst($topic->subject).' training',
-                        'label' => ucfirst($topic->subject).' topic: '.$topic->topic,
-                        'outcome' => 'Completed',
-                        'date' => $topic->completion_date?->toDateString(),
-                        'url' => route('topics.show', $topic),
-                    ];
+                    $evidence['topic:'.$topic->id] = true;
                 }
 
+                // Optional stretch stays outside core evidence and mandatory totals; a completed challenge may be cited
+                // as one Blue example, but never as the required practical or workplace example.
                 foreach ($completedStretchByApprentice->get($a->id, collect()) as $stretch) {
+                    $date = $stretch->completed_at?->toDateString();
                     $candidates['stretch:'.$stretch->id] = [
                         'ref' => 'stretch:'.$stretch->id,
-                        'kind' => 'Stretch & challenge',
+                        'kind' => 'Optional stretch challenge',
+                        'category' => 'stretch',
                         'label' => 'Challenge completed: '.($stretch->challenge?->title ?? '#'.$stretch->id),
-                        'outcome' => 'Completed practice challenge',
-                        'date' => $stretch->completed_at?->toDateString(),
+                        'outcome' => 'Completed with tutor feedback',
+                        'date' => $date,
+                        'recent' => $recency($date),
                         'url' => route('recognition-stretch.show', $a),
                     ];
                 }
@@ -264,6 +285,10 @@ final class BragAssessmentService
                 ));
                 $attReport = AttendanceMath::report($attRows);
                 $attPct = $attReport['percent'];
+                // Attendance is reported as a separate warning and never changes BRAG or Blue.
+                $attendanceWarning = $attPct === null ? null : ($attPct < $attAmberFloor
+                    ? 'Attendance is '.number_format($attPct, 1).'% (below '.$attAmberFloor.'%).'
+                    : ($attPct < $attTarget ? 'Attendance is '.number_format($attPct, 1).'% (below the '.$attTarget.'% target).' : null));
 
                 $otj = OtjPosition::forApprentice($a)['summary'];
                 $otjRecordedHours = round((float) ($otj['recorded_minutes'] ?? 0) / 60, 2);
@@ -273,42 +298,32 @@ final class BragAssessmentService
                     : null;
                 $otjBehindFlag = $otjShortfallPct !== null && $otjShortfallPct >= $otjFlagThreshold;
 
-                $outcomeStatus = $outcomesByApprentice->get($a->id)?->context['status'] ?? 'Unknown';
-                $assessedEvidenceCount = count($candidates);
+                $outcomeStatus = (string) ($outcomesByApprentice->get($a->id)?->context['status'] ?? 'Unknown');
+                // A recorded break in learning explains overdue work; it is not counted as unexplained.
+                $overdueExplained = $overdueReleasedCount > 0 && in_array(strtolower($outcomeStatus), ['break in learning', 'break'], true);
+                $assessedEvidenceCount = count($evidence);
 
                 $blockers = [];
-                if (
-                    $overdueReleasedCount > 0
-                    || $otjBehindFlag
-                    || ($attPct !== null && $attPct < $attAmberFloor)
-                ) {
+                if (($overdueReleasedCount > 0 && ! $overdueExplained) || $otjBehindFlag) {
                     $baseRating = 'Red';
-                    if ($overdueReleasedCount > 0) {
+                    if ($overdueReleasedCount > 0 && ! $overdueExplained) {
                         $blockers[] = $overdueReleasedCount.' released mandatory task(s) are overdue without completion or tutor submission.';
                     }
                     if ($otjBehindFlag) {
                         $blockers[] = 'OTJ hours are '.number_format($otjShortfallPct, 1).'% behind the approved plan reference.';
                     }
-                    if ($attPct !== null && $attPct < $attAmberFloor) {
-                        $blockers[] = 'Attendance is '.number_format($attPct, 1).'% (below '.$attAmberFloor.'%).';
-                    }
-                } elseif (
-                    ($attPct !== null && $attPct < $attTarget)
-                    || ($dueReleasedCount > 0 && ($approvedReleasedCount + $excludedMarkingDelays) < $dueReleasedCount)
-                ) {
+                } elseif (! $overdueExplained && $dueReleasedCount > 0 && ($approvedReleasedCount + $excludedMarkingDelays) < $dueReleasedCount) {
                     $baseRating = 'Amber';
-                    if ($attPct !== null && $attPct < $attTarget) {
-                        $blockers[] = 'Attendance is '.number_format($attPct, 1).'% (below '.$attTarget.'% target).';
-                    }
-                    if ($dueReleasedCount > 0 && ($approvedReleasedCount + $excludedMarkingDelays) < $dueReleasedCount) {
-                        $blockers[] = 'Some released due tasks remain unsubmitted.';
-                    }
+                    $blockers[] = 'Some released due tasks remain unsubmitted.';
                 } elseif ($assessedEvidenceCount === 0) {
                     // Attendance alone is NEVER sufficient: 0 assessed examples yields Grey.
                     $baseRating = 'Grey';
                     $blockers[] = 'No assessed task or workplace evidence is recorded yet (attendance alone is insufficient).';
                 } else {
                     $baseRating = 'Green';
+                }
+                if ($overdueExplained) {
+                    $blockers[] = $overdueReleasedCount.' overdue task(s) are explained by a recorded break in learning.';
                 }
 
                 $historyRows = $recognitionsByApprentice->get($a->id, collect());
@@ -317,8 +332,28 @@ final class BragAssessmentService
                     ->filter(fn ($row) => $row->milestone_preserved && $row->rating === 'Blue')
                     ->values();
 
-                $effectiveRating = $currentRecord ? $currentRecord->rating : $baseRating;
-                $blueEligible = $baseRating === 'Green' && $assessedEvidenceCount >= 2;
+                // A deferral note never freezes the rating. A confirmed Blue is held only while core progress stays on track.
+                $blueSuspended = $currentRecord?->rating === 'Blue' && $baseRating !== 'Green';
+                $effectiveRating = (! $currentRecord || $currentRecord->source === 'revisit_deferred' || $blueSuspended)
+                    ? $baseRating
+                    : $currentRecord->rating;
+                if ($blueSuspended) {
+                    $blockers[] = 'Blue recognition is on hold because core progress is no longer on track. The earlier Blue milestone is preserved.';
+                }
+
+                $recentCandidates = array_filter($candidates, fn ($c) => $c['recent']);
+                $hasPracticalOrWorkplace = collect($recentCandidates)->contains(fn ($c) => in_array($c['category'], ['practical', 'workplace'], true));
+                $blueRequirements = [];
+                if ($baseRating !== 'Green') {
+                    $blueRequirements[] = 'Core occupational progress must be on track (Green) with no unexplained overdue mandatory work.';
+                }
+                if (count($recentCandidates) < 2) {
+                    $blueRequirements[] = 'Two distinct assessed examples from the last '.self::recentDays().' days are needed.';
+                }
+                if (! $hasPracticalOrWorkplace) {
+                    $blueRequirements[] = 'At least one recent example must be a practical or workplace example.';
+                }
+                $blueEligible = $blueRequirements === [];
                 $blueSuggested = $blueEligible && $effectiveRating !== 'Blue';
 
                 $previousRating = $currentRecord?->previous_rating;
@@ -336,7 +371,13 @@ final class BragAssessmentService
                     'meta' => self::meta($effectiveRating),
                     'blue_eligible' => $blueEligible,
                     'blue_suggested' => $blueSuggested,
+                    'blue_requirements' => $blueRequirements,
+                    'blue_suspended' => $blueSuspended,
+                    'recent_days' => self::recentDays(),
                     'candidates' => array_values($candidates),
+                    'assessed_evidence_count' => $assessedEvidenceCount,
+                    'attendance_percent' => $attPct,
+                    'attendance_warning' => $attendanceWarning,
                     'current_record' => $currentRecord,
                     'preserved_milestones' => $preservedMilestones,
                     'history_rows' => $historyRows,
@@ -353,45 +394,69 @@ final class BragAssessmentService
         return $out;
     }
 
+    /**
+     * GTA final instructions (A2): only the apprentice's Tutor confirms Blue. Two recent, distinct assessed examples,
+     * at least one practical or workplace example; the Tutor explains what exceeded the expected standard for the
+     * current stage and confirms the date. Blue is always reconsidered at the next review.
+     */
     public static function confirmBlue(
         User $actor,
         Apprentice $apprentice,
         array $selectedRefs,
         string $reason,
         string $effectiveDate,
-        bool $revisitNextReview = false
+        bool $dateConfirmed = false,
+        ?int $nominationId = null
     ): ApprenticeBragRecognition {
-        abort_unless(LearningAccess::manager($actor) || LearningAccess::tutor($actor, $apprentice), 403);
+        // Manager status alone never confirms Blue; a Manager may nominate for Tutor review instead.
+        abort_unless(LearningAccess::tutor($actor, $apprentice), 403);
 
         if ($effectiveDate > today()->toDateString()) {
             throw ValidationException::withMessages(['effective_date' => 'Recognition effective date cannot be in the future.']);
         }
+        if (! $dateConfirmed) {
+            throw ValidationException::withMessages(['date_confirmed' => 'Confirm the recognition date and that both examples were assessed recently.']);
+        }
         $trimmedReason = trim($reason);
-        if ($trimmedReason === '') {
-            throw ValidationException::withMessages(['reason' => 'Record a clear reason supporting Blue recognition.']);
+        if (mb_strlen($trimmedReason) < 20) {
+            throw ValidationException::withMessages(['reason' => 'Explain what exceeded the expected standard for this apprentice’s current stage (at least 20 characters).']);
         }
 
         $eval = self::forApprentice($apprentice);
         if (! $eval['blue_eligible']) {
             throw ValidationException::withMessages([
-                'rating' => 'This apprentice does not currently meet Blue criteria (requires on-track core progress with no unexplained overdue released work, and at least two distinct assessed examples; attendance alone is insufficient).',
+                'rating' => 'This apprentice does not currently meet the Blue criteria: '.implode(' ', $eval['blue_requirements'] ?? []),
             ]);
         }
 
         $byRef = collect($eval['candidates'])->keyBy('ref');
         $chosen = [];
-        foreach (array_unique($selectedRefs) as $ref) {
+        foreach (array_values(array_unique(array_map('strval', $selectedRefs))) as $ref) {
             if ($byRef->has($ref)) {
                 $chosen[] = $byRef->get($ref);
             }
         }
         if (count($chosen) < 2) {
             throw ValidationException::withMessages([
-                'evidence_refs' => 'Select at least two distinct assessed examples belonging to this apprentice.',
+                'evidence_refs' => 'Select two distinct assessed examples belonging to this apprentice. The same evidence cannot be used twice.',
+            ]);
+        }
+        if (collect($chosen)->contains(fn ($c) => ! $c['recent'])) {
+            throw ValidationException::withMessages([
+                'evidence_refs' => 'Each example must have been assessed in the last '.self::recentDays().' days.',
+            ]);
+        }
+        if (! collect($chosen)->contains(fn ($c) => in_array($c['category'], ['practical', 'workplace'], true))) {
+            throw ValidationException::withMessages([
+                'evidence_refs' => 'At least one example must be a practical or workplace example.',
             ]);
         }
 
-        return DB::transaction(function () use ($actor, $apprentice, $eval, $chosen, $trimmedReason, $effectiveDate, $revisitNextReview): ApprenticeBragRecognition {
+        return DB::transaction(function () use ($actor, $apprentice, $eval, $chosen, $trimmedReason, $effectiveDate, $nominationId): ApprenticeBragRecognition {
+            $nomination = $nominationId ? BragBlueNomination::where('apprentice_id', $apprentice->id)->whereKey($nominationId)->lockForUpdate()->first() : null;
+            if ($nominationId && (! $nomination || $nomination->status !== 'Pending')) {
+                throw ValidationException::withMessages(['nomination_id' => 'This nomination has already been decided. Reopen the page.']);
+            }
             $priorCurrent = ApprenticeBragRecognition::where('apprentice_id', $apprentice->id)
                 ->where('is_current', true)
                 ->lockForUpdate()
@@ -403,7 +468,7 @@ final class BragAssessmentService
 
             $previousRating = $eval['rating'];
 
-            return ApprenticeBragRecognition::create([
+            $record = ApprenticeBragRecognition::create([
                 'apprentice_id' => $apprentice->id,
                 'rating' => 'Blue',
                 'previous_rating' => $previousRating,
@@ -413,7 +478,7 @@ final class BragAssessmentService
                 'reason' => $trimmedReason,
                 'evidence_items' => $chosen,
                 'milestone_preserved' => true,
-                'revisit_at_next_review' => $revisitNextReview,
+                'revisit_at_next_review' => true,
                 'is_current' => true,
                 'version' => 1,
                 'history' => [[
@@ -422,10 +487,96 @@ final class BragAssessmentService
                     'to' => 'Blue',
                     'by' => $actor->id,
                     'effective_date' => $effectiveDate,
+                    'date_confirmed' => true,
                     'evidence_count' => count($chosen),
+                    'nominated_by' => $nomination?->nominated_by,
                     'at' => now()->utc()->toIso8601String(),
                 ]],
             ]);
+            if ($nomination) {
+                $nomination->forceFill(['status' => 'Accepted', 'decided_by' => $actor->id, 'decided_at' => now(), 'recognition_id' => $record->id])->save();
+            }
+
+            return $record;
+        });
+    }
+
+    /** Managers (Admin, CEO, or active Centre Manager with training remit) may nominate an apprentice for Tutor Blue review. */
+    public static function canNominate(User $actor, Apprentice $apprentice): bool
+    {
+        return $actor->active && (LearningAccess::manager($actor) || CentreManagerAccess::allows($actor, $apprentice, 'training'));
+    }
+
+    /** A Manager (Admin, CEO, or scoped Centre Manager) may nominate an apprentice for the Tutor to consider. Never changes the rating. */
+    public static function nominateBlue(User $actor, Apprentice $apprentice, array $selectedRefs, string $note): BragBlueNomination
+    {
+        abort_unless(self::canNominate($actor, $apprentice), 403);
+        $trimmed = trim($note);
+        if ($trimmed === '') {
+            throw ValidationException::withMessages(['note' => 'Explain why the Tutor should consider Blue recognition.']);
+        }
+        $byRef = collect(self::forApprentice($apprentice)['candidates'])->keyBy('ref');
+        $chosen = collect(array_unique(array_map('strval', $selectedRefs)))->filter(fn ($r) => $byRef->has($r))->map(fn ($r) => $byRef->get($r))->values()->all();
+        if ($chosen === []) {
+            throw ValidationException::withMessages(['evidence_refs' => 'Select at least one assessed example for the Tutor to consider.']);
+        }
+        if (BragBlueNomination::where('apprentice_id', $apprentice->id)->where('status', 'Pending')->exists()) {
+            throw ValidationException::withMessages(['note' => 'A nomination is already waiting for the Tutor’s decision.']);
+        }
+
+        return BragBlueNomination::create([
+            'apprentice_id' => $apprentice->id,
+            'nominated_by' => $actor->id,
+            'evidence_items' => $chosen,
+            'note' => $trimmed,
+            'status' => 'Pending',
+        ]);
+    }
+
+    public static function declineNomination(User $actor, Apprentice $apprentice, BragBlueNomination $nomination, string $note): void
+    {
+        abort_unless(LearningAccess::tutor($actor, $apprentice) && $nomination->apprentice_id === $apprentice->id, 403);
+        $trimmed = trim($note);
+        if ($trimmed === '') {
+            throw ValidationException::withMessages(['note' => 'Record why Blue is not confirmed now.']);
+        }
+        DB::transaction(function () use ($actor, $nomination, $trimmed): void {
+            $row = BragBlueNomination::whereKey($nomination->id)->lockForUpdate()->firstOrFail();
+            if ($row->status !== 'Pending') {
+                throw ValidationException::withMessages(['note' => 'This nomination has already been decided.']);
+            }
+            $row->forceFill(['status' => 'Declined', 'decided_by' => $actor->id, 'decided_at' => now(), 'decision_note' => $trimmed])->save();
+        });
+    }
+
+    /** Reconsider a current Blue at a progress review: keep it (still meeting the criteria) or step down to the core rating. */
+    public static function reconsiderBlue(User $actor, Apprentice $apprentice, string $decision, string $note): ApprenticeBragRecognition
+    {
+        abort_unless(LearningAccess::tutor($actor, $apprentice), 403);
+        $trimmed = trim($note);
+        if ($trimmed === '') {
+            throw ValidationException::withMessages(['note' => 'Record the review discussion behind this decision.']);
+        }
+        $eval = self::forApprentice($apprentice);
+        $current = $eval['current_record'];
+        if (! $current || $current->rating !== 'Blue' || ! $current->is_current) {
+            throw ValidationException::withMessages(['decision' => 'There is no current Blue recognition to reconsider.']);
+        }
+        if ($decision === 'step_down') {
+            return self::changeRating($actor, $apprentice, $eval['base_rating'] === 'Blue' ? 'Green' : $eval['base_rating'], 'Reconsidered at progress review: '.$trimmed, today()->toDateString());
+        }
+        if (! $eval['blue_eligible'] || $eval['blue_suspended']) {
+            throw ValidationException::withMessages(['decision' => 'Blue can only be kept while the criteria are still met: '.implode(' ', $eval['blue_requirements'] ?? [])]);
+        }
+
+        return DB::transaction(function () use ($actor, $current, $trimmed): ApprenticeBragRecognition {
+            $row = ApprenticeBragRecognition::whereKey($current->id)->lockForUpdate()->firstOrFail();
+            $row->history = [...($row->history ?? []), ['event' => 'blue_reconsidered_kept', 'by' => $actor->id, 'note' => $trimmed, 'at' => now()->utc()->toIso8601String()]];
+            $row->revisit_at_next_review = true;
+            $row->version = (int) $row->version + 1;
+            $row->save();
+
+            return $row;
         });
     }
 

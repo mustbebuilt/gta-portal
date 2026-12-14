@@ -391,10 +391,10 @@ final class ManagementPerformanceReportService
                     $stretchSubmittedCount = $appStretch->whereIn('status', ['Submitted', 'Completed'])->count();
                     $stretchCompletedCount = $appStretch->where('status', 'Completed')->count();
 
+                    // Optional stretch stays outside core/mandatory assessment counts.
                     $assessedCount = $taskAssessedCount
                         + (int) ($completedTopicCounts[$a->id] ?? 0)
-                        + (int) ($approvedAchievementCounts[$a->id] ?? 0)
-                        + $stretchCompletedCount;
+                        + (int) ($approvedAchievementCounts[$a->id] ?? 0);
 
                     $cycle = $reviewCycles[$a->id] ?? ['next_due' => null, 'status' => 'History to check'];
                     $reviewDue = $cycle['next_due'] ?? null;
@@ -417,19 +417,17 @@ final class ManagementPerformanceReportService
                         ->filter(fn ($r) => $r->milestone_preserved && $r->rating === 'Blue')
                         ->count();
 
-                    if ($statusNorm === 'Unknown' || ($attReport['percent'] === null && $releasedTasks->isEmpty() && $otjDueHours === null && $assessedCount === 0)) {
+                    // Attendance warnings, risk scores and work awaiting Tutor marking stay separate from BRAG.
+                    if ($statusNorm === 'Unknown' || ($attReport['percent'] === null && $releasedTasks->isEmpty() && $otjDueHours === null && $assessedCount === 0 && ! $reviewOverdue)) {
                         $baseBrag = 'Unknown';
                     } elseif (
-                        $overdueMarkingCount > 0
-                        || $overdueReleasedUnsubmittedCount > 0
-                        || ($attReport['percent'] !== null && $attReport['percent'] < $attAmberFloor)
+                        $overdueReleasedUnsubmittedCount > 0
                         || $otjBehindFlag
                         || $reviewOverdue
                     ) {
                         $baseBrag = 'Red';
                     } elseif (
-                        ($attReport['percent'] !== null && $attReport['percent'] < $attTarget)
-                        || ($dueReleasedCount > 0 && ($approvedCount + $awaitingCount) < $dueReleasedCount)
+                        $dueReleasedCount > 0 && ($approvedCount + $awaitingCount) < $dueReleasedCount
                     ) {
                         $baseBrag = 'Amber';
                     } elseif ($assessedCount === 0) {
@@ -439,7 +437,8 @@ final class ManagementPerformanceReportService
                         $baseBrag = 'Green';
                     }
 
-                    $brag = ($currentRec && $currentRec->source !== 'revisit_deferred')
+                    $blueSuspended = $currentRec?->rating === 'Blue' && $baseBrag !== 'Green';
+                    $brag = ($currentRec && $currentRec->source !== 'revisit_deferred' && ! $blueSuspended)
                         ? $currentRec->rating
                         : $baseBrag;
 

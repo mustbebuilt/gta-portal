@@ -469,8 +469,10 @@ class Patch08Wave6C1Test extends TestCase
         $this->assertSame(12, $uReport['areas']['quality_delivery']['awaiting_marking']);
         $this->assertSame(5, $uReport['areas']['quality_delivery']['overdue_marking']);
         // Distinct workload items: 12 awaiting marking + 0 overdue reviews + 26 unmarked registers = 38 (NOT 43!).
+        // Tasks awaiting Tutor marking are excluded from BRAG overdue penalties -> Grey (no assessed evidence yet).
         $this->assertSame(38, $uReport['areas']['quality_delivery']['distinct_workload_items']);
-        $this->assertSame(1, $uReport['areas']['progress']['brag_counts']['Red']);
+        $this->assertSame(1, $uReport['areas']['progress']['brag_counts']['Grey']);
+        $this->assertSame(0, $uReport['areas']['progress']['brag_counts']['Red']);
 
         // Case C: Zero attended out of 5 marked sessions (0 unmarked) -> genuine 0.0%.
         $groupZero = TutorGroup::factory()->create(['name' => 'Genuine Zero Group', 'programme_id' => $programme->id, 'tutor_id' => $tutor->id, 'active' => true]);

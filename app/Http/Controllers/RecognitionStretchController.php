@@ -10,6 +10,7 @@ use App\Support\LearningAccess;
 use App\Support\StretchChallengeService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
@@ -17,7 +18,9 @@ class RecognitionStretchController extends Controller
 {
     public function show(Request $request, Apprentice $apprentice): View
     {
-        abort_unless(LearningAccess::training($request->user(), $apprentice), 403);
+        $user = $request->user();
+        $canNominate = BragAssessmentService::canNominate($user, $apprentice);
+        abort_unless(LearningAccess::training($user, $apprentice) || $canNominate, 403);
 
         $brag = BragAssessmentService::forApprentice($apprentice);
         $library = StretchChallengeService::libraryForApprentice($apprentice);
@@ -26,7 +29,6 @@ class RecognitionStretchController extends Controller
             ->orderByDesc('id')
             ->get();
 
-        $user = $request->user();
         $canManage = LearningAccess::manager($user) || LearningAccess::tutor($user, $apprentice);
         $isLearner = LearningAccess::learner($user, $apprentice);
 
@@ -36,6 +38,11 @@ class RecognitionStretchController extends Controller
             'library' => $library,
             'assignments' => $assignments,
             'canManage' => $canManage,
+            'canConfirmBlue' => LearningAccess::tutor($user, $apprentice),
+            'canNominate' => $canNominate,
+            'nominations' => Schema::hasTable('brag_blue_nominations')
+                ? \App\Models\BragBlueNomination::with(['nominator:id,name', 'decider:id,name'])->where('apprentice_id', $apprentice->id)->orderByDesc('id')->get()
+                : collect(),
             'isLearner' => $isLearner,
             'practiceDisclaimer' => StretchChallengeService::PRACTICE_DISCLAIMER,
         ]);
@@ -43,14 +50,15 @@ class RecognitionStretchController extends Controller
 
     public function confirmBlue(Request $request, Apprentice $apprentice): RedirectResponse
     {
-        abort_unless(LearningAccess::manager($request->user()) || LearningAccess::tutor($request->user(), $apprentice), 403);
+        abort_unless(LearningAccess::tutor($request->user(), $apprentice), 403);
 
         $data = $request->validate([
             'evidence_refs' => ['required', 'array', 'min:2'],
             'evidence_refs.*' => ['required', 'string', 'max:64'],
             'reason' => ['required', 'string', 'max:2000'],
             'effective_date' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
-            'revisit_at_next_review' => ['nullable', 'boolean'],
+            'date_confirmed' => ['accepted'],
+            'nomination_id' => ['nullable', 'integer'],
         ]);
 
         BragAssessmentService::confirmBlue(
@@ -59,11 +67,49 @@ class RecognitionStretchController extends Controller
             $data['evidence_refs'],
             $data['reason'],
             $data['effective_date'],
-            (bool) ($data['revisit_at_next_review'] ?? false)
+            true,
+            isset($data['nomination_id']) ? (int) $data['nomination_id'] : null
         );
 
         return to_route('recognition-stretch.show', $apprentice)
-            ->with('status', 'Blue recognition confirmed. The Journey milestone is preserved even if future ratings change. Recognition does not predict an EPA grade.');
+            ->with('status', 'Blue recognition confirmed. It will be reconsidered at the next progress review, and the Journey milestone is preserved even if future ratings change. Recognition does not predict an EPA grade.');
+    }
+
+    public function nominateBlue(Request $request, Apprentice $apprentice): RedirectResponse
+    {
+        abort_unless(BragAssessmentService::canNominate($request->user(), $apprentice), 403);
+        $data = $request->validate([
+            'evidence_refs' => ['required', 'array', 'min:1'],
+            'evidence_refs.*' => ['required', 'string', 'max:64'],
+            'note' => ['required', 'string', 'max:2000'],
+        ]);
+        BragAssessmentService::nominateBlue($request->user(), $apprentice, $data['evidence_refs'], $data['note']);
+
+        return to_route('recognition-stretch.show', $apprentice)
+            ->with('status', 'Nomination sent to the Tutor for review. The BRAG rating is unchanged until the Tutor confirms Blue.');
+    }
+
+    public function declineNomination(Request $request, Apprentice $apprentice, \App\Models\BragBlueNomination $nomination): RedirectResponse
+    {
+        abort_unless(LearningAccess::tutor($request->user(), $apprentice), 403);
+        $data = $request->validate(['note' => ['required', 'string', 'max:2000']]);
+        BragAssessmentService::declineNomination($request->user(), $apprentice, $nomination, $data['note']);
+
+        return to_route('recognition-stretch.show', $apprentice)->with('status', 'Nomination declined with your reason. The rating is unchanged.');
+    }
+
+    public function reconsiderBlue(Request $request, Apprentice $apprentice): RedirectResponse
+    {
+        abort_unless(LearningAccess::tutor($request->user(), $apprentice), 403);
+        $data = $request->validate([
+            'decision' => ['required', Rule::in(['keep', 'step_down'])],
+            'note' => ['required', 'string', 'max:2000'],
+        ]);
+        BragAssessmentService::reconsiderBlue($request->user(), $apprentice, $data['decision'], $data['note']);
+
+        return to_route('recognition-stretch.show', $apprentice)->with('status', $data['decision'] === 'keep'
+            ? 'Blue recognition reconsidered and kept. It will be reconsidered again at the next review.'
+            : 'Blue recognition stepped down to the current core rating. The earlier Blue milestone is preserved.');
     }
 
     public function deferBlue(Request $request, Apprentice $apprentice): RedirectResponse

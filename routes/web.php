@@ -465,6 +465,9 @@ Route::middleware(['auth', ActiveAccount::class, RequireSecondFactor::class, Req
     Route::get('/apprentices/{apprentice}/recognition-stretch', [RecognitionStretchController::class, 'show'])->name('recognition-stretch.show');
     Route::post('/apprentices/{apprentice}/recognition-stretch/blue', [RecognitionStretchController::class, 'confirmBlue'])->name('recognition-stretch.blue.confirm');
     Route::post('/apprentices/{apprentice}/recognition-stretch/defer', [RecognitionStretchController::class, 'deferBlue'])->name('recognition-stretch.blue.defer');
+    Route::post('/apprentices/{apprentice}/recognition-stretch/nominate', [RecognitionStretchController::class, 'nominateBlue'])->name('recognition-stretch.blue.nominate');
+    Route::post('/apprentices/{apprentice}/recognition-stretch/nominations/{nomination}/decline', [RecognitionStretchController::class, 'declineNomination'])->name('recognition-stretch.blue.decline');
+    Route::post('/apprentices/{apprentice}/recognition-stretch/reconsider', [RecognitionStretchController::class, 'reconsiderBlue'])->name('recognition-stretch.blue.reconsider');
     Route::post('/apprentices/{apprentice}/recognition-stretch/rating', [RecognitionStretchController::class, 'changeRating'])->name('recognition-stretch.rating');
     Route::post('/apprentices/{apprentice}/recognition-stretch/offer', [RecognitionStretchController::class, 'offer'])->name('recognition-stretch.offer');
     Route::post('/stretch-assignments/{assignment}/respond', [RecognitionStretchController::class, 'respond'])->name('recognition-stretch.respond');
