@@ -290,6 +290,42 @@ class ElectronicReviews
         }
     }
 
+    /**
+     * Read-only, field-by-field comparison of the frozen signing binding with the live records.
+     * Used by the reconciliation preview so an operator can see exactly which check would fail.
+     * Returns booleans only (no names, emails or hashes).
+     */
+    public static function bindingComparison(Packet $p): array
+    {
+        $saved = $p->snapshot['binding'] ?? [];
+        try {
+            $a = Apprentice::findOrFail($p->apprentice_id);
+            $r = Review::findOrFail($p->progress_review_draft_id);
+            $authority = Authority::findOrFail($saved['authority_id'] ?? null);
+            $live = self::bindings($a, $r, $authority, false);
+        } catch (ValidationException $e) {
+            $first = collect($e->errors())->flatten()->first();
+
+            return ['rebuilt' => false, 'reason' => is_string($first) && $first !== '' ? $first : 'A readiness requirement is no longer met.'];
+        } catch (\Throwable) {
+            return ['rebuilt' => false, 'reason' => 'The linked review, signing authority or a participant account could not be loaded.'];
+        }
+
+        $out = ['rebuilt' => true];
+        foreach (['apprentice_id', 'profile_hash', 'review_id', 'review_version', 'review_hash', 'plan_hash', 'authority_id', 'authority_version', 'grant_hash'] as $key) {
+            $out[$key.'_matches'] = ($saved[$key] ?? null) === ($live[$key] ?? null);
+        }
+        foreach (['apprentice', 'employer', 'mentor'] as $role) {
+            $s = $saved['participants'][$role] ?? [];
+            $l = $live['participants'][$role] ?? [];
+            foreach (array_unique([...array_keys($s), ...array_keys($l)]) as $key) {
+                $out['participants'][$role][$key.'_matches'] = ($s[$key] ?? null) === ($l[$key] ?? null);
+            }
+        }
+
+        return $out;
+    }
+
     public static function currentMismatchReason(Packet $p): ?string
     {
         if (! self::intact($p)) {

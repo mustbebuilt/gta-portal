@@ -841,5 +841,81 @@ class ElectronicReviewTest extends TestCase
         $this->assertSame('Checked', $f['p']->fresh()->state);
         $this->assertSame('legacy_reconciliation', $this->confirm($f)->snapshot['completion_trigger']);
     }
+
+    /** Final GTA instructions (Review 5): the preview shows every check; apply is explicit, once-only and silent. */
+    public function test_reconcile_preview_reports_each_check_and_apply_is_admin_explicit_silent_and_once_only(): void
+    {
+        Mail::fake();
+        $f = $this->fixture();
+        AuditFault::install('reject_e_legacy2', 'electronic_review_events', 'Fictional legacy hold', 'completed_at_third_signature');
+        $this->allSigned($f);
+        // Control: a second fully signed packet whose approved delivery plan changes after signing.
+        $control = $this->fixture();
+        $this->allSigned($control);
+        DB::statement('DROP TRIGGER reject_e_legacy2');
+        $control['plan']->refresh();
+        $control['plan']->forceFill(['approved' => array_replace($control['plan']->approved, ['hash' => str_repeat('d', 64)])])->save();
+        $this->assertSame(['All signed', 'All signed'], [$f['p']->fresh()->state, $control['p']->fresh()->state]);
+
+        $run = function (array $options): array {
+            \Illuminate\Support\Facades\Artisan::call('gta:reviews-reconcile-signed', $options);
+
+            return json_decode(\Illuminate\Support\Facades\Artisan::output(), true, 512, JSON_THROW_ON_ERROR);
+        };
+
+        $preview = $run(['--packet' => [$f['p']->id, $control['p']->id, '00000000-0000-0000-0000-000000000000']]);
+        $this->assertSame(['preview', 2, 1, 1], [$preview['mode'], $preview['affected'], $preview['ready'], $preview['blocked']]);
+        $rows = collect($preview['packets'])->keyBy('packet_id');
+        $ready = $rows[$f['p']->id];
+        $meeting = $f['review']->fields['reviewDate'];
+        $this->assertSame($meeting, $ready['meeting_date']);
+        $this->assertSame(\Illuminate\Support\Carbon::parse($meeting)->addDays(70)->toDateString(), $ready['expected_next_due']);
+        $this->assertSame($ready['review_version_signed'], $ready['review_version_current']);
+        $this->assertTrue($ready['snapshot_intact']);
+        $this->assertTrue($ready['plan_hash_matches']);
+        $this->assertTrue($ready['authority']['ok']);
+        $this->assertTrue($ready['bindings_current']);
+        $this->assertNull($ready['blocker']);
+        $this->assertSame([0, 0], [$ready['existing_records_for_review'], $ready['existing_completed_records_same_meeting']]);
+        $this->assertCount(3, $ready['signers']);
+        $this->assertSame(['apprentice', 'employer', 'mentor'], array_column($ready['signers'], 'role'));
+        foreach ($ready['signers'] as $signer) {
+            $this->assertSame('Signed', $signer['state']);
+            $this->assertTrue($signer['attestation_valid']);
+        }
+        $this->assertTrue($ready['binding_comparison']['rebuilt']);
+        $this->assertTrue($ready['binding_comparison']['plan_hash_matches']);
+        // Shareable output: initials only, never full participant names.
+        $this->assertStringNotContainsString($f['employer']->name, json_encode($preview));
+        $this->assertSame('F. E. R.', collect($ready['signers'])->firstWhere('role', 'employer')['initials']);
+
+        $blocked = $rows[$control['p']->id];
+        $this->assertFalse($blocked['plan_hash_matches']);
+        $this->assertStringContainsString('delivery plan changed', $blocked['blocker']);
+        $this->assertSame('not_found', collect($preview['requested_not_selected'])->firstWhere('packet_id', '00000000-0000-0000-0000-000000000000')['status']);
+        $this->assertSame(['All signed', 'All signed'], [$f['p']->fresh()->state, $control['p']->fresh()->state]);
+
+        // Apply with an Administrator and only the approved packet.
+        $applied = $run(['--apply' => true, '--actor' => $f['admin']->email, '--packet' => [$f['p']->id]]);
+        $this->assertSame('admin', $applied['actor_role']);
+        $this->assertSame('completed', $applied['results'][0]['outcome']);
+        $this->assertSame(\Illuminate\Support\Carbon::parse($meeting)->addDays(70)->toDateString(), $applied['results'][0]['next_due']);
+        $this->assertSame('Checked', $f['p']->fresh()->state);
+        $this->assertSame('All signed', $control['p']->fresh()->state);
+        $this->assertSame(3, Signer::where('packet_id', $f['p']->id)->where('state', 'Signed')->count());
+        $this->assertSame(1, SignedReviewRecord::where('progress_review_draft_id', $f['review']->id)->count());
+        $this->assertSame('Ready for signatures', $f['review']->fresh()->state);
+        Mail::assertNothingSent();
+        $this->assertDatabaseCount('review_pdf_deliveries', 0);
+        $this->assertDatabaseCount('review_appointments', 0);
+
+        // A repeat run does nothing and reports the existing completion instead.
+        $repeat = $run(['--apply' => true, '--actor' => $f['admin']->email, '--packet' => [$f['p']->id]]);
+        $this->assertSame([], $repeat['results']);
+        $existing = $repeat['requested_not_selected'][0];
+        $this->assertSame(['already_completed', 'Checked', true], [$existing['status'], $existing['state'], $existing['completed_record_intact']]);
+        $this->assertSame(1, SignedReviewRecord::where('progress_review_draft_id', $f['review']->id)->count());
+        Mail::assertNothingSent();
+    }
 }
 
