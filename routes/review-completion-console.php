@@ -10,6 +10,9 @@ use App\Models\User;
 use App\Support\DeliveryPlan;
 use App\Support\ElectronicReviews;
 use App\Support\LearningAccess;
+use App\Support\PrivateEvidence;
+use App\Support\ReviewedImports;
+use App\Support\SignedReviews;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -140,3 +143,69 @@ Artisan::command('gta:reviews-reconcile-signed {--apply : Complete the listed re
 
     return 0;
 })->purpose('Preview (default) or apply GTA-approved completion of reviews fully signed before automatic completion');
+
+/*
+ * Read-only integrity report for one signed review record: shows each check used by the portal before it
+ * treats the record as a completed review (dates, hashes, packet link, signatories, private PDF on storage).
+ */
+Artisan::command('gta:reviews-record-check {record : Signed review record ID}', function () {
+    $r = SignedReviewRecord::find((int) $this->argument('record'));
+    if (! $r) {
+        $this->error('Signed review record not found.');
+
+        return 1;
+    }
+    $s = is_array($r->snapshot) ? $r->snapshot : [];
+    $file = is_array($r->file) ? $r->file : [];
+    $p = ($s['origin'] ?? null) === 'electronic' ? ElectronicReviewPacket::find($s['electronic_packet_id'] ?? null) : null;
+
+    $report = [
+        'record_id' => $r->id,
+        'apprentice_id' => $r->apprentice_id,
+        'review_id' => $r->progress_review_draft_id,
+        'origin' => $s['origin'] ?? null,
+        'completion_basis' => $s['completion_basis'] ?? null,
+        'completion_trigger' => $s['completion_trigger'] ?? null,
+        'meeting_date' => $r->meeting_date?->toDateString(),
+        'next_due_from_record' => $r->meeting_date?->copy()->addDays(70)->toDateString(),
+        'checked_at' => $r->checked_at?->toIso8601String(),
+        'withdrawn_at' => $r->withdrawn_at?->toIso8601String(),
+        'checks' => [
+            'snapshot_apprentice_matches' => ($s['apprentice_id'] ?? null) === $r->apprentice_id,
+            'snapshot_review_matches' => ($s['review_id'] ?? null) === $r->progress_review_draft_id,
+            'meeting_not_in_future' => $r->meeting_date !== null && ! $r->meeting_date->gt(today()),
+            'snapshot_hash_matches' => ReviewedImports::hash($s) === $r->snapshot_hash,
+            'file_sha_matches_snapshot' => ($file['sha256'] ?? null) === ($s['file_sha256'] ?? null),
+            'review_version_matches' => ($s['review_version'] ?? null) === $r->review_version,
+            'meeting_matches_review_fields' => ($s['fields']['reviewDate'] ?? null) === $r->meeting_date?->toDateString(),
+        ],
+    ];
+    if ($p) {
+        $report['packet'] = [
+            'packet_id' => $p->id,
+            'state' => $p->state,
+            'links_this_record' => $p->signed_review_record_id === $r->id,
+            'packet_hash_matches' => ($s['packet_hash'] ?? null) === $p->snapshot_hash,
+            'completion_file_sha_matches' => ($p->completion['file_sha256'] ?? null) === ($file['sha256'] ?? null),
+            'completed_intact' => ElectronicReviews::completedIntact($p),
+            'record_intact_against_packet' => ElectronicReviews::recordIntact($p, $r),
+        ];
+    } elseif (($s['origin'] ?? null) === 'electronic') {
+        $report['packet'] = ['found' => false];
+    }
+    $report['signed_review_intact'] = SignedReviews::intact($r);
+    $report['file'] = ['disk' => $file['disk'] ?? null, 'bytes' => $file['bytes'] ?? null];
+    try {
+        $report['file']['exists'] = PrivateEvidence::exists($file);
+        $report['file']['hash_matches'] = $report['file']['exists'] && PrivateEvidence::matchesHash($file);
+    } catch (\Throwable $e) {
+        $report['file']['exists'] = false;
+        $report['file']['hash_matches'] = false;
+        $report['file']['error'] = class_basename($e);
+    }
+    $apprentice = Apprentice::find($r->apprentice_id);
+    $report['cycle'] = $apprentice ? collect(SignedReviews::cycle($apprentice))->only(['confirmed_count', 'integrity_checks', 'latest_record_id', 'last_meeting', 'next_due', 'status'])->all() : null;
+    $this->line(json_encode($report, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+
+    return 0;
+})->purpose('Read-only integrity report for one signed review record');

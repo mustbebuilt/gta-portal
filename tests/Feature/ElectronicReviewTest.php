@@ -917,5 +917,43 @@ class ElectronicReviewTest extends TestCase
         $this->assertSame(1, SignedReviewRecord::where('progress_review_draft_id', $f['review']->id)->count());
         Mail::assertNothingSent();
     }
+
+    /** MySQL JSON columns reorder object keys (shorter keys first). A completed record must still verify. */
+    public function test_completed_record_stays_intact_after_mysql_style_json_key_reordering(): void
+    {
+        $f = $this->fixture();
+        $this->allSigned($f);
+        $record = $this->confirm($f);
+        $this->assertTrue(SignedReviews::intact($record));
+
+        $mysqlOrder = function (array $value) use (&$mysqlOrder): array {
+            if (! array_is_list($value)) {
+                uksort($value, fn ($x, $y) => [strlen((string) $x), (string) $x] <=> [strlen((string) $y), (string) $y]);
+            }
+
+            return array_map(fn ($v) => is_array($v) ? $mysqlOrder($v) : $v, $value);
+        };
+        DB::table('signed_review_records')->where('id', $record->id)->update([
+            'snapshot' => json_encode($mysqlOrder($record->snapshot), JSON_THROW_ON_ERROR),
+            'file' => json_encode($mysqlOrder($record->file), JSON_THROW_ON_ERROR),
+        ]);
+        $reordered = SignedReviewRecord::findOrFail($record->id);
+        $this->assertSame('mentor_date', array_key_first($reordered->snapshot['signatories']));
+
+        $this->assertTrue(E::recordIntact($f['p']->fresh(), $reordered));
+        $this->assertTrue(SignedReviews::intact($reordered));
+        $meeting = $f['review']->fields['reviewDate'];
+        $this->assertSame(\Illuminate\Support\Carbon::parse($meeting)->addDays(70)->toDateString(), SignedReviews::cycle($f['a']->fresh())['next_due']);
+        $this->actingAs($f['tutor'])->get(route('electronic-reviews.pdf', $f['p']))->assertOk()->assertDownload();
+
+        \Illuminate\Support\Facades\Artisan::call('gta:reviews-record-check', ['record' => $record->id]);
+        $report = json_decode(\Illuminate\Support\Facades\Artisan::output(), true, 512, JSON_THROW_ON_ERROR);
+        $this->assertTrue($report['signed_review_intact']);
+        $this->assertTrue($report['packet']['record_intact_against_packet']);
+        $this->assertTrue($report['file']['exists']);
+        $this->assertTrue($report['file']['hash_matches']);
+        $this->assertNotContains(false, $report['checks']);
+        $this->assertSame(\Illuminate\Support\Carbon::parse($meeting)->addDays(70)->toDateString(), $report['cycle']['next_due']);
+    }
 }
 

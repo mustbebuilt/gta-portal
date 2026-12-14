@@ -857,7 +857,15 @@ class ElectronicReviews
                 $expected[$s->role.'_date'] = $s->attested_at->toDateString();
             }
 
-return $expected === $r->snapshot['signatories'];
+            // MySQL JSON columns store object keys in their own order, so compare signatories by key, not position.
+            $saved = $r->snapshot['signatories'] ?? null;
+            if (! is_array($saved)) {
+                return false;
+            }
+            ksort($expected);
+            ksort($saved);
+
+            return $expected === $saved;
         } catch (\Throwable) {
             return false;
         }
