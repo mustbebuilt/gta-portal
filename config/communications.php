@@ -12,6 +12,7 @@ return [
     'breaks_return' => (bool) env('GTA_COMMS_BREAKS_RETURN', false),
     'completion_destination' => (bool) env('GTA_COMMS_COMPLETION_DESTINATION', false),
     'review_reminders' => (bool) env('GTA_COMMS_REVIEW_REMINDERS', false),
+    'lifecycle_events' => (bool) env('GTA_COMMS_LIFECYCLE_EVENTS', false),
     'sms_enabled' => (bool) env('GTA_COMMS_SMS_ENABLED', false),
 
     'sms_driver' => env('GTA_COMMS_SMS_DRIVER', 'simulated'),
