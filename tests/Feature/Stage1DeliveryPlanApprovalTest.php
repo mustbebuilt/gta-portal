@@ -20,6 +20,8 @@ class Stage1DeliveryPlanApprovalTest extends TestCase
 {
     use LazilyRefreshDatabase;
 
+    private ?string $setupStatus = null;
+
     private function actor(string $role = 'admin', ?string $name = null): User
     {
         $u = User::factory()->create(array_filter(['name' => $name, 'role' => $role, 'active' => true, 'email_verified_at' => now()]));
@@ -72,6 +74,7 @@ class Stage1DeliveryPlanApprovalTest extends TestCase
 
         $this->post(route('setup68.confirm', $draft), ['version' => $draft->version, 'confirmed' => 1])
             ->assertRedirect()->assertSessionHasNoErrors();
+        $this->setupStatus = (string) session('status');
 
         $apprentice = Apprentice::findOrFail($draft->fresh()->apprentice_id);
         $plan = IndividualDeliveryPlan::where('apprentice_id', $apprentice->id)->firstOrFail();
@@ -84,6 +87,10 @@ class Stage1DeliveryPlanApprovalTest extends TestCase
         [$apprentice, $plan, $adminA, $adminB, $ceo, $tutor] = $this->setupFixture();
 
         // B1.4-B1.5: Complete setup confirms the delivery plan in a single confirmation (no routine second-person gate)
+        $this->assertStringContainsString('You confirmed the delivery plan (12 blocks, 626.5 planned training hours)', $this->setupStatus);
+        $this->assertStringContainsString('No second approval is needed', $this->setupStatus);
+        $this->assertStringContainsString('programme tasks allocated', $this->setupStatus);
+        $this->assertStringNotContainsString('different Administrator', $this->setupStatus);
         $approved = DeliveryPlan::approved($apprentice);
         $this->assertNotNull($approved);
         $this->assertTrue($plan->active);
@@ -186,6 +193,9 @@ class Stage1DeliveryPlanApprovalTest extends TestCase
     public function test_d4_missing_employer_release_is_flagged_with_source_link_and_blocks_confirmation(): void
     {
         [$apprentice, $plan, $adminA, $adminB] = $this->setupFixture(agreementRef: null);
+        // The preparer is told the plan was not confirmed and why, rather than being sent to a second approver.
+        $this->assertStringContainsString('the delivery plan is still a draft and was not confirmed', $this->setupStatus);
+        $this->assertStringNotContainsString('different Administrator', $this->setupStatus);
 
         // D4: when employer agreement reference is missing in setup, delivery plan flags the gap & links to source
         $this->actingAs($adminB)->get(route('delivery.show', $apprentice))

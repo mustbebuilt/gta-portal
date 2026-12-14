@@ -636,6 +636,8 @@ Route::middleware(['auth', ActiveAccount::class, RequireSecondFactor::class, Req
     Route::post('/review-signed-copies/{review}', [SignedReviewController::class, 'upload'])->name('reviews.signed.upload');
     Route::post('/signed-review-records/{record}/confirm', [SignedReviewController::class, 'confirm'])->name('reviews.signed.confirm');
     Route::post('/signed-review-records/{record}/withdraw', [SignedReviewController::class, 'withdraw'])->name('reviews.signed.withdraw');
+    Route::post('/signed-review-records/{record}/retry-pdf', [SignedReviewController::class, 'retryPdf'])->name('reviews.signed.retry-pdf');
+    Route::post('/signed-review-records/{record}/sample', [SignedReviewController::class, 'sample'])->name('reviews.signed.sample');
     Route::get('/signed-review-records/{record}/source.pdf', [SignedReviewController::class, 'download'])->name('reviews.signed.download');
     Route::post('/reviews/reminders', [ReviewReminderController::class, 'record'])->name('reviews.reminders.record');
     Route::post('/reviews/reminders/{reminder}/seen', [ReviewReminderController::class, 'seen'])->name('reviews.reminders.seen');

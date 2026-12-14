@@ -170,7 +170,7 @@ class DeliveryPlan
             return [...$base, 'reason_code' => 'no_draft', 'blocker' => 'Save a complete draft delivery plan before confirming it.'];
         }
 
-        // 1. Check out-of-date details FIRST (before independent-approver check)
+        // 1. Check out-of-date details FIRST (before the authorised-role check)
         $catalogueKey = TaskCatalogue::keyFor($a);
         $identityOk = self::identityMatches($a, $draft['identity'] ?? null);
         $catalogueOk = $catalogueKey !== null && ($draft['catalogue_hash'] ?? null) === self::catalogueHash($catalogueKey);

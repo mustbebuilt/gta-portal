@@ -29,11 +29,11 @@ class StaffDutyPromptsTest extends TestCase
         $review=ProgressReviewDraft::where('apprentice_id',$a->id)->firstOrFail();
         $this->post('/apprentices/'.$a->id.'/reviews/'.$review->id.'/ready',['version'=>1,'confirmed'=>1])->assertSessionHasNoErrors();$review->refresh();
         $pdf=$this->get('/apprentices/'.$a->id.'/reviews/'.$review->id.'/draft.pdf')->assertOk()->getContent();
-        $record=SignedReviews::prepare($review,$staff,UploadedFile::fake()->createWithContent('fictional.pdf',$pdf),[
-            'version'=>$review->version,'source_reference'=>'Fictional external-copy workflow; not authentic signatures','identity_reference'=>'Fictional participant checks',
+        // GTA final instructions: the Tutor uploads, checks the three signatures and confirms once.
+        SignedReviews::prepare($review,$tutor,UploadedFile::fake()->createWithContent('fictional.pdf',$pdf),[
+            'version'=>$review->version,'signatures_checked'=>1,'source_reference'=>'Fictional external-copy workflow; not authentic signatures','identity_reference'=>'Fictional participant checks',
             'apprentice_name'=>$a->first_name.' '.$a->last_name,'apprentice_date'=>today()->toDateString(),
             'employer_name'=>$fields['employerRep'],'employer_date'=>today()->toDateString(),'mentor_name'=>$staff->name,'mentor_date'=>today()->toDateString()]);
-        SignedReviews::confirm($record,$admin,1);
         return [$a,$admin,$staff,$review];
     }
 

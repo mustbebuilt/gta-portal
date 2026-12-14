@@ -32,9 +32,10 @@ class ReviewRemindersTest extends TestCase
         $this->post('/apprentices/'.$a->id.'/reviews/'.$r->id.'/ready',['version'=>1,'confirmed'=>1])->assertSessionHasNoErrors();$r->refresh();
         $pdf=$this->get('/apprentices/'.$a->id.'/reviews/'.$r->id.'/draft.pdf')->assertOk()->getContent();
         // Fictional unsigned fixture tests attestation flow, not authenticity of signatures.
-        $data=['version'=>$r->version,'source_reference'=>'Fictional external source','identity_reference'=>'Fictional participant checks','apprentice_name'=>$a->first_name.' '.$a->last_name,'apprentice_date'=>today()->toDateString(),'employer_name'=>$fields['employerRep'],'employer_date'=>today()->toDateString(),'mentor_name'=>$mentor->name,'mentor_date'=>today()->toDateString()];
+        $data=['version'=>$r->version,'signatures_checked'=>1,'source_reference'=>'Fictional external source','identity_reference'=>'Fictional participant checks','apprentice_name'=>$a->first_name.' '.$a->last_name,'apprentice_date'=>today()->toDateString(),'employer_name'=>$fields['employerRep'],'employer_date'=>today()->toDateString(),'mentor_name'=>$mentor->name,'mentor_date'=>today()->toDateString()];
         $record=SignedReviews::prepare($r,$tutor,UploadedFile::fake()->createWithContent('fictional.pdf',$pdf),$data);
-        if($confirm){SignedReviews::confirm($record,$admin,1);}return [$r,$record->fresh()];
+        // Unconfirmed = a copy uploaded before single confirmation existed (legacy pending).
+        if(!$confirm){\Illuminate\Support\Facades\DB::table('signed_review_records')->where('id',$record->id)->update(['checked_at'=>null,'checked_by'=>null]);}return [$r,$record->fresh()];
     }
     public function test_pending_copy_and_provisional_first_reference_do_not_create_reminders(): void
     {
@@ -82,7 +83,7 @@ class ReviewRemindersTest extends TestCase
         [$a,$admin,$ceo,$tutor,$learner,$adviser,$plan,$mentor,$review,$record]=$this->fixture();ReviewReminders::generate(true);$old=ReviewReminder::where('recipient_id',$tutor->id)->firstOrFail();
         [$nr,$new]=$this->meeting($a,$tutor,$mentor,$admin,0,false);$this->assertSame(2,ReviewReminders::generate()['already_recorded']);SignedReviews::confirm($new,$admin,1);$this->assertSame(0,ReviewReminders::generate(true)['due']);
         $this->actingAs($tutor)->get('/reviews')->assertDontSee('Mark review reminder seen');$this->post('/reviews/reminders/'.$old->id.'/seen')->assertSessionHasErrors('reminder');SignedReviews::withdraw($new->fresh(),$admin,2,'Fictional correction');$p=ReviewReminders::generate(true);$this->assertSame(2,$p['already_recorded']);$this->assertSame(0,$p['created']);$this->post('/reviews/reminders/'.$old->id.'/seen')->assertSessionHasNoErrors();
-        SignedReviews::withdraw($record,$admin,2,'Reconcile remaining source');$this->assertSame(1,ReviewReminders::generate()['history_checks']);$this->assertDatabaseCount('review_reminders',2);$r=ReviewReminder::where('recipient_id',$mentor->id)->firstOrFail();$this->actingAs($mentor)->post('/reviews/reminders/'.$r->id.'/seen')->assertSessionHasErrors('reminder');
+        SignedReviews::withdraw($record->fresh(),$admin,$record->fresh()->version,'Reconcile remaining source');$this->assertSame(1,ReviewReminders::generate()['history_checks']);$this->assertDatabaseCount('review_reminders',2);$r=ReviewReminder::where('recipient_id',$mentor->id)->firstOrFail();$this->actingAs($mentor)->post('/reviews/reminders/'.$r->id.'/seen')->assertSessionHasErrors('reminder');
     }
     public function test_corrupt_checked_source_or_reminder_is_flagged_without_acknowledgement_or_new_copy(): void
     {

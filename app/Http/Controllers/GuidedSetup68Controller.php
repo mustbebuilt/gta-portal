@@ -322,7 +322,35 @@ return $this->page($r, $draft, 4, ['batch' => $batch, 'batch_calculation' => Rpl
 
         return to_route('setup68.show', [$d, 7])->with('status', $datesOnly
             ? 'Planned dates saved to this draft.'
-            : 'Setup complete. The apprentice record and a complete draft delivery plan have been created. A different Administrator or CEO must confirm the delivery plan.');
+            : self::completionSummary($r->user(), $d));
+    }
+
+    /**
+     * GTA final instructions: one authorised confirmation. Tell the preparer exactly what their confirmation
+     * produced, and name anything (plan approval or task allocation) that a missing source still holds back.
+     */
+    private static function completionSummary(\App\Models\User $u, Draft $d): string
+    {
+        $a = $d->apprentice_id ? Apprentice::find($d->apprentice_id) : null;
+        if (! $a) {
+            return 'Setup complete.';
+        }
+        $approved = \App\Support\DeliveryPlan::approved($a);
+        $tasks = \App\Models\LearningTask::where('apprentice_id', $a->id)->count();
+        $taskText = $tasks > 0
+            ? $tasks.' programme tasks allocated.'
+            : 'No tasks were allocated yet: the programme task catalogue or its technical source check is missing. Resolve it on Curriculum source checks, then allocate tasks from the training workspace.';
+        if ($approved) {
+            $blocks = count($approved['blocks'] ?? []);
+            $hours = $approved['details']['target_hours'] ?? null;
+
+            return 'Setup complete. You confirmed the delivery plan ('.$blocks.' blocks'.($hours !== null ? ', '.$hours.' planned training hours' : '').'). No second approval is needed; optional quality sampling may follow. '.$taskText;
+        }
+        $plan = \App\Models\IndividualDeliveryPlan::where('apprentice_id', $a->id)->first();
+        $status = $plan ? \App\Support\DeliveryPlan::approvalStatus($u, $a, $plan) : null;
+        $blocker = $status['blocker'] ?? 'the delivery plan needs checking';
+
+        return 'Setup complete, but the delivery plan is still a draft and was not confirmed: '.rtrim($blocker, '.').'. Open the delivery plan to resolve this and confirm it. '.$taskText;
     }
 
     public function reopen(Request $r, Draft $draft)

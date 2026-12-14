@@ -19,6 +19,17 @@ class SignedReviews
         return $u->active && (LearningAccess::manager($u) || LearningAccess::tutor($u, $a) || StaffDuties::assigned($u, $a, 'mentor'));
     }
 
+    /** GTA final instructions: the apprentice's Tutor (or an Administrator/CEO) uploads, checks all three signatures and confirms once. */
+    public static function canConfirm(User $u, Apprentice $a): bool
+    {
+        return $u->active && (LearningAccess::manager($u) || LearningAccess::tutor($u, $a));
+    }
+
+    public static function event(SignedReviewRecord $r, User $u, string $event): void
+    {
+        DB::table('signed_review_events')->insert(['signed_review_record_id' => $r->id, 'actor_id' => $u->id, 'event' => $event, 'created_at' => now()]);
+    }
+
     private static function fail(string $text): never
     {
         throw ValidationException::withMessages(['version' => $text]);
@@ -77,7 +88,7 @@ class SignedReviews
             return DB::transaction(function () use ($review, $actor, $file, $data, &$entry) {
                 $u = User::whereKey($actor->id)->lockForUpdate()->firstOrFail();
                 $a = Apprentice::whereKey($review->apprentice_id)->lockForUpdate()->firstOrFail();
-                abort_unless(self::allowed($u, $a), 403);
+                abort_unless(self::canConfirm($u, $a), 403);
                 if ($a->programme_id) {
                     $a->programmeRecord()->lockForUpdate()->first();
                 }IndividualDeliveryPlan::where('apprentice_id', $a->id)->lockForUpdate()->first();
@@ -85,11 +96,17 @@ class SignedReviews
                 if ($r->version !== (int) $data['version']) {
                     self::fail('This frozen review changed. Reopen its current evidence page.');
                 }self::current($a, $r);
+                if (empty($data['signatures_checked'])) {
+                    self::fail('Confirm that you checked all three signatures on the uploaded document.');
+                }
                 if (ElectronicReviewPacket::where('active_review_id', $r->id)->exists()) {
                     self::fail('Withdraw the active electronic participant record before adding an external signed copy.');
                 }
                 if (SignedReviewRecord::where('progress_review_draft_id', $r->id)->whereNull('withdrawn_at')->exists()) {
                     self::fail('A current signed-copy record already exists. Resolve it before adding another.');
+                }
+                if (SignedReviewRecord::where('apprentice_id', $a->id)->whereDate('meeting_date', $r->fields['reviewDate'])->whereNotNull('checked_at')->whereNull('withdrawn_at')->exists()) {
+                    self::fail('A completed review already exists for this apprentice and meeting date. Reconcile the duplicate before adding another.');
                 }
                 $expected = ['apprentice' => $a->first_name.' '.$a->last_name, 'employer' => $r->fields['employerRep'] ?? '', 'mentor' => $r->fields['mentor'] ?? ''];
                 foreach ($expected as $role => $name) {
@@ -100,9 +117,14 @@ class SignedReviews
                     }
                 }
                 $entry = PrivateEvidence::store($file, 'signed-review-evidence', $u->id);
-                $snapshot = ['review_id' => $r->id, 'review_version' => $r->version, 'review_hash' => self::reviewHash($r), 'apprentice_id' => $a->id, 'reference' => $a->reference, 'apprentice_name' => $a->first_name.' '.$a->last_name, 'employer' => $a->employerLabel(), 'profile_binding' => self::profile($a), 'fields' => $r->fields, 'source_snapshot' => $r->source_snapshot, 'signatories' => collect($data)->only('apprentice_name', 'apprentice_date', 'employer_name', 'employer_date', 'mentor_name', 'mentor_date')->all(), 'source_reference' => $data['source_reference'], 'identity_reference' => $data['identity_reference'], 'prepared_name' => $u->name, 'file_sha256' => $entry['sha256']];
-                $record = SignedReviewRecord::create(['apprentice_id' => $a->id, 'progress_review_draft_id' => $r->id, 'review_version' => $r->version, 'meeting_date' => $r->fields['reviewDate'], 'snapshot' => $snapshot, 'snapshot_hash' => ReviewedImports::hash($snapshot), 'file' => $entry, 'prepared_by' => $u->id, 'history' => [['event' => 'copy_prepared', 'by' => $u->id, 'at' => now()->toIso8601String()]]]);
+                $snapshot = ['review_id' => $r->id, 'review_version' => $r->version, 'review_hash' => self::reviewHash($r), 'apprentice_id' => $a->id, 'reference' => $a->reference, 'apprentice_name' => $a->first_name.' '.$a->last_name, 'employer' => $a->employerLabel(), 'profile_binding' => self::profile($a), 'fields' => $r->fields, 'source_snapshot' => $r->source_snapshot, 'signatories' => collect($data)->only('apprentice_name', 'apprentice_date', 'employer_name', 'employer_date', 'mentor_name', 'mentor_date')->all(), 'source_reference' => $data['source_reference'], 'identity_reference' => $data['identity_reference'], 'prepared_name' => $u->name, 'file_sha256' => $entry['sha256'], 'origin' => 'paper', 'completion_basis' => 'tutor_confirmation', 'confirmed_name' => $u->name, 'signatures_checked' => true];
+                $at = now()->startOfSecond();
+                $record = SignedReviewRecord::create(['apprentice_id' => $a->id, 'progress_review_draft_id' => $r->id, 'review_version' => $r->version, 'meeting_date' => $r->fields['reviewDate'], 'snapshot' => $snapshot, 'snapshot_hash' => ReviewedImports::hash($snapshot), 'file' => $entry, 'prepared_by' => $u->id, 'checked_by' => $u->id, 'checked_at' => $at, 'history' => [
+                    ['event' => 'copy_prepared', 'by' => $u->id, 'at' => $at->toIso8601String()],
+                    ['event' => 'signed_copy_confirmed', 'by' => $u->id, 'name' => $u->name, 'basis' => 'tutor_confirmation', 'at' => $at->toIso8601String()],
+                ]]);
                 self::event($record, $u, 'copy_prepared');
+                self::event($record, $u, 'signed_copy_confirmed');
 
                 return $record;
             });
@@ -113,20 +135,23 @@ class SignedReviews
         }
     }
 
+    /**
+     * Confirm a copy uploaded before single confirmation existed (still pending). The Tutor or an
+     * Administrator/CEO confirms once; a different second checker is no longer required.
+     */
     public static function confirm(SignedReviewRecord $record, User $actor, int $version): void
     {
-        abort_unless(LearningAccess::manager($actor), 403);
         DB::transaction(function () use ($record, $actor, $version): void {
             $u = User::whereKey($actor->id)->lockForUpdate()->firstOrFail();
-            abort_unless(LearningAccess::manager($u), 403);
             $a = Apprentice::whereKey($record->apprentice_id)->lockForUpdate()->firstOrFail();
+            abort_unless(self::canConfirm($u, $a), 403);
             if ($a->programme_id) {
                 $a->programmeRecord()->lockForUpdate()->first();
             }IndividualDeliveryPlan::where('apprentice_id', $a->id)->lockForUpdate()->first();
             $r = ProgressReviewDraft::whereKey($record->progress_review_draft_id)->lockForUpdate()->firstOrFail();
             $row = SignedReviewRecord::whereKey($record->id)->lockForUpdate()->firstOrFail();
-            if ($row->version !== $version || $row->checked_at || $row->withdrawn_at || $row->prepared_by === $u->id) {
-                self::fail('A different administrator/CEO must check the current unwithdrawn pending copy once.');
+            if ($row->version !== $version || $row->checked_at || $row->withdrawn_at) {
+                self::fail('Only the current unwithdrawn pending copy can be confirmed, once.');
             }
             self::current($a, $r);
             if (SignedReviewRecord::where('apprentice_id', $a->id)->whereDate('meeting_date', $row->meeting_date->toDateString())->whereNotNull('checked_at')->whereNull('withdrawn_at')->where('id', '!=', $row->id)->exists()) {
@@ -307,8 +332,4 @@ class SignedReviews
         return $out;
     }
 
-    private static function event(SignedReviewRecord $r,User $u,string $event): void
-    {
-        DB::table('signed_review_events')->insert(['signed_review_record_id' => $r->id, 'actor_id' => $u->id, 'event' => $event, 'created_at' => now()]);
-    }
 }

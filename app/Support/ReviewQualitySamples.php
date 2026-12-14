@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Models\ElectronicReviewPacket as Packet;
 use App\Models\ReviewQualitySample;
+use App\Models\SignedReviewRecord;
 use App\Models\User;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -73,6 +74,43 @@ final class ReviewQualitySamples
             ->where('signed_review_record_id', $packet->signed_review_record_id)
             ->orderByDesc('sampled_at')
             ->get();
+    }
+
+    public static function forRecords(array $recordIds): Collection
+    {
+        return $recordIds === [] ? collect() : ReviewQualitySample::with(['checker:id,name', 'followUpOwner:id,name'])
+            ->whereIn('signed_review_record_id', $recordIds)
+            ->orderByDesc('sampled_at')
+            ->get();
+    }
+
+    /** Optional sample of a completed paper review: same rules as electronic sampling, never changes the record. */
+    public static function recordForPaper(User $u, int $auth, SignedReviewRecord $record, array $d): ReviewQualitySample
+    {
+        return DB::transaction(function () use ($u, $auth, $record, $d): ReviewQualitySample {
+            $actor = User::whereKey($u->id)->lockForUpdate()->firstOrFail();
+            abort_unless($actor->active && $actor->auth_version === $auth && LearningAccess::manager($actor), 403);
+            $row = SignedReviewRecord::whereKey($record->id)->firstOrFail();
+            if ($row->version !== (int) $d['version']) {
+                throw ValidationException::withMessages(['version' => 'This record changed. Reopen the current page.']);
+            }
+            if (! $row->checked_at || $row->withdrawn_at || ($row->snapshot['origin'] ?? null) === 'electronic' || ! SignedReviews::intact($row)) {
+                throw ValidationException::withMessages(['finding' => 'Only an intact completed paper review can be sampled here.']);
+            }
+            $followUp = $d['finding'] === 'Follow-up needed';
+
+            return ReviewQualitySample::create([
+                'signed_review_record_id' => $row->id,
+                'packet_id' => null,
+                'checker_id' => $actor->id,
+                'sampled_at' => now()->startOfSecond(),
+                'finding' => $d['finding'],
+                'notes' => $d['notes'],
+                'follow_up' => $followUp ? $d['follow_up'] : null,
+                'follow_up_owner_id' => $followUp ? (int) $d['follow_up_owner_id'] : null,
+                'follow_up_due' => $followUp ? $d['follow_up_due'] : null,
+            ]);
+        });
     }
 
     public static function record(User $u, int $auth, Packet $packet, array $d): ReviewQualitySample

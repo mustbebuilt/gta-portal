@@ -23,20 +23,54 @@ final class ReviewPdfDistribution
     {
         $apprentice = Apprentice::findOrFail($packet->apprentice_id);
         $reviewVersion = (int) ($packet->snapshot['binding']['review_version'] ?? $record->review_version);
+        $targets = self::resolveRecipients($apprentice, $packet);
+
+        return self::deliver($apprentice, $record, $actor, $targets, $packet->id.'|'.$reviewVersion, $reviewVersion, $packet->id,
+            fn (string $role, string $reason) => ElectronicReviews::event($actor, $packet, null, 'pdf_delivery_held', $packet->version, $role.': '.$reason));
+    }
+
+    /**
+     * Paper reviews follow the same distribution rule as electronic ones: one personalised email with the
+     * retained signed PDF to the Tutor, the apprentice and the authorised employer representative.
+     */
+    public static function dispatchForPaper(SignedReviewRecord $record, User $actor): array
+    {
+        if (! $record->checked_at || $record->withdrawn_at || ($record->snapshot['origin'] ?? null) === 'electronic') {
+            return [];
+        }
+        $apprentice = Apprentice::findOrFail($record->apprentice_id);
+        $targets = self::resolvePaperRecipients($apprentice, $record);
+
+        try {
+            return self::deliver($apprentice, $record, $actor, $targets, 'record:'.$record->id.'|'.$record->review_version, (int) $record->review_version, null,
+                fn (string $role, string $reason) => SignedReviews::event($record, $actor, 'pdf_delivery_held:'.$role));
+        } catch (\Throwable $e) {
+            report($e);
+
+            return [];
+        }
+    }
+
+    /** @return \Illuminate\Support\Collection<int, ReviewPdfDelivery> */
+    public static function forRecords(array $recordIds): \Illuminate\Support\Collection
+    {
+        return $recordIds === [] ? collect() : ReviewPdfDelivery::whereIn('signed_review_record_id', $recordIds)->orderBy('recipient_role')->get();
+    }
+
+    private static function deliver(Apprentice $apprentice, SignedReviewRecord $record, User $actor, array $targets, string $keyBase, int $reviewVersion, ?string $packetId, callable $onHold): array
+    {
         $apprenticeFullName = trim($apprentice->first_name.' '.$apprentice->last_name);
         $pdfSha = (string) ($record->file['sha256'] ?? '');
         $pdfBytes = PrivateEvidence::readBytes($record->file);
         $pdfFilename = 'GTA-completed-progress-review-'.$apprentice->reference.'-v'.$reviewVersion.'.pdf';
-
-        $targets = self::resolveRecipients($apprentice, $packet);
         $results = [];
 
         foreach ($targets as $role => $info) {
-            $deliveryKey = hash('sha256', $packet->id.'|'.$reviewVersion.'|completed_review_pdf|'.$role);
+            $deliveryKey = hash('sha256', $keyBase.'|completed_review_pdf|'.$role);
             $delivery = ReviewPdfDelivery::firstOrCreate(
                 ['delivery_key' => $deliveryKey],
                 [
-                    'electronic_review_packet_id' => $packet->id,
+                    'electronic_review_packet_id' => $packetId,
                     'signed_review_record_id' => $record->id,
                     'apprentice_id' => $apprentice->id,
                     'recipient_role' => $role,
@@ -63,7 +97,7 @@ final class ReviewPdfDistribution
                 $delivery->hold_reason = $reason;
                 $delivery->save();
 
-                ElectronicReviews::event($actor, $packet, null, 'pdf_delivery_held', $packet->version, $role.': '.$reason);
+                $onHold($role, $reason);
                 $results[$role] = $delivery;
                 continue;
             }
@@ -152,6 +186,64 @@ final class ReviewPdfDistribution
             'tutor' => ['user' => $tutor, 'hold_reason' => $tutorHold],
             'apprentice' => ['user' => $learner, 'hold_reason' => $learnerHold],
             'employer' => ['user' => $empUser, 'hold_reason' => $empHold],
+        ];
+    }
+
+    /**
+     * @return array<string, array{user: ?User, hold_reason: ?string}>
+     */
+    private static function resolvePaperRecipients(Apprentice $apprentice, SignedReviewRecord $record): array
+    {
+        $base = self::tutorAndApprentice($apprentice);
+
+        // Employer representative: the current review-signing authority holder whose name matches the signed copy.
+        $signedName = mb_strtolower(preg_replace('/\s+/u', ' ', trim((string) ($record->snapshot['signatories']['employer_name'] ?? ''))));
+        $empUser = null;
+        $empHold = 'No current employer review-signing authority matches the employer representative named on the signed copy.';
+        foreach (Authority::where('apprentice_id', $apprentice->id)->where('active', true)->get() as $authority) {
+            $grant = Grant::find($authority->employer_apprentice_grant_id);
+            $candidate = $grant ? User::find($grant->user_id) : null;
+            if (! $candidate || ! ElectronicReviews::authorityValid($authority, $apprentice)
+                || mb_strtolower(preg_replace('/\s+/u', ' ', trim($candidate->name))) !== $signedName) {
+                continue;
+            }
+            $empUser = $candidate;
+            $empHold = null;
+            if (! $candidate->active || $candidate->role !== 'employer') {
+                $empHold = 'Employer representative account is inactive or missing.';
+            } elseif (! $candidate->email_verified_at || ! filter_var($candidate->email, FILTER_VALIDATE_EMAIL)) {
+                $empHold = 'Employer representative email address is missing or unverified.';
+            }
+            break;
+        }
+
+        return [...$base, 'employer' => ['user' => $empUser, 'hold_reason' => $empHold]];
+    }
+
+    /**
+     * @return array<string, array{user: ?User, hold_reason: ?string}>
+     */
+    private static function tutorAndApprentice(Apprentice $apprentice): array
+    {
+        $tutor = $apprentice->tutor_id ? User::find($apprentice->tutor_id) : null;
+        $tutorHold = null;
+        if (! $tutor || ! $tutor->active || ! LearningAccess::tutor($tutor, $apprentice)) {
+            $tutorHold = 'No active authorised Tutor assigned to this apprentice.';
+        } elseif (! $tutor->email_verified_at || ! filter_var($tutor->email, FILTER_VALIDATE_EMAIL)) {
+            $tutorHold = 'Tutor email address is missing or unverified.';
+        }
+
+        $learner = $apprentice->user_id ? User::find($apprentice->user_id) : null;
+        $learnerHold = null;
+        if (! $learner || ! $learner->active || $learner->role !== 'apprentice' || Apprentice::where('user_id', $learner->id)->count() !== 1) {
+            $learnerHold = 'No unique active Apprentice portal account linked.';
+        } elseif (! $learner->email_verified_at || ! filter_var($learner->email, FILTER_VALIDATE_EMAIL)) {
+            $learnerHold = 'Apprentice email address is missing or unverified.';
+        }
+
+        return [
+            'tutor' => ['user' => $tutor, 'hold_reason' => $tutorHold],
+            'apprentice' => ['user' => $learner, 'hold_reason' => $learnerHold],
         ];
     }
 

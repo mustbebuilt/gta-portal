@@ -24,9 +24,10 @@ class ReminderDeliveryReviewTest extends TestCase
         $this->post('/apprentices/'.$a->id.'/reviews/'.$r->id.'/ready',['version'=>1,'confirmed'=>1])->assertSessionHasNoErrors();$r->refresh();
         $pdf=$this->get('/apprentices/'.$a->id.'/reviews/'.$r->id.'/draft.pdf')->assertOk()->getContent();
         // Fictional unsigned fixture tests attestation flow, not authenticity of signatures.
-        $data=['version'=>$r->version,'source_reference'=>'Fictional external source','identity_reference'=>'Fictional participant checks','apprentice_name'=>$a->first_name.' '.$a->last_name,'apprentice_date'=>today()->toDateString(),'employer_name'=>$fields['employerRep'],'employer_date'=>today()->toDateString(),'mentor_name'=>$mentor->name,'mentor_date'=>today()->toDateString()];
+        $data=['version'=>$r->version,'signatures_checked'=>1,'source_reference'=>'Fictional external source','identity_reference'=>'Fictional participant checks','apprentice_name'=>$a->first_name.' '.$a->last_name,'apprentice_date'=>today()->toDateString(),'employer_name'=>$fields['employerRep'],'employer_date'=>today()->toDateString(),'mentor_name'=>$mentor->name,'mentor_date'=>today()->toDateString()];
         $record=SignedReviews::prepare($r,$tutor,UploadedFile::fake()->createWithContent('fictional.pdf',$pdf),$data);
-        if($confirm){SignedReviews::confirm($record,$admin,1);}return [$r,$record->fresh()];
+        // Unconfirmed = a copy uploaded before single confirmation existed (legacy pending).
+        if(!$confirm){\Illuminate\Support\Facades\DB::table('signed_review_records')->where('id',$record->id)->update(['checked_at'=>null,'checked_by'=>null]);}return [$r,$record->fresh()];
     }
     private function pilot(array $emails): void
     {

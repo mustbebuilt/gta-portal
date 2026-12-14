@@ -61,7 +61,7 @@ class JourneyOverview56Test extends TestCase
         $pdf = $this->actingAs($a->tutor)->get('/apprentices/'.$a->id.'/reviews/'.$review->id.'/draft.pdf')->assertOk()->getContent();
 
         // Fictional PDF fixture exercises storage/binding. It does not validate real signatures.
-        return ['version' => $review->version, 'file' => UploadedFile::fake()->createWithContent('fictional-review-copy.pdf', $pdf), 'source_reference' => 'Fictional externally signed source R'.$review->id, 'identity_reference' => 'Fictional learner / authorised employer / mentor record checks', 'copy_checked' => 1, 'apprentice_name' => $a->first_name.' '.$a->last_name, 'apprentice_date' => today()->toDateString(), 'employer_name' => $review->fields['employerRep'], 'employer_date' => today()->toDateString(), 'mentor_name' => $review->fields['mentor'], 'mentor_date' => today()->toDateString()];
+        return ['version' => $review->version, 'file' => UploadedFile::fake()->createWithContent('fictional-review-copy.pdf', $pdf), 'source_reference' => 'Fictional externally signed source R'.$review->id, 'identity_reference' => 'Fictional learner / authorised employer / mentor record checks', 'copy_checked' => 1, 'signatures_checked' => 1, 'apprentice_name' => $a->first_name.' '.$a->last_name, 'apprentice_date' => today()->toDateString(), 'employer_name' => $review->fields['employerRep'], 'employer_date' => today()->toDateString(), 'mentor_name' => $review->fields['mentor'], 'mentor_date' => today()->toDateString()];
     }
 
     private function uploadCopy($a, $r, $actor): SignedReviewRecord
@@ -182,9 +182,8 @@ return [$u, $a, $t, $admin, $p];
     {
         $this->travelTo(now()->setDate(2026, 11, 16)->setTime(12, 0));
         [$a,$admin,$ceo,$tutor,$u,$adviser,$plan,$mentor,$review] = $this->readyFixture();
+        // GTA final instructions: the paper copy is confirmed once at upload, so the milestone appears immediately.
         $record = $this->uploadCopy($a, $review, $admin);
-        $this->assertCount(2, J::for($u, $a)['events']);
-        SignedReviews::confirm($record, $ceo, 1);
         $data = J::for($u, $a);
         $this->assertCount(3, $data['events']);
         $event = collect($data['events'])->firstWhere('title', 'Checked progress review');
@@ -203,8 +202,7 @@ return [$u, $a, $t, $admin, $p];
     {
         [$a,$admin,$ceo,$tutor,$u,$adviser,$plan,$mentor,$review] = $this->readyFixture();
         $record = $this->uploadCopy($a, $review, $admin);
-        SignedReviews::confirm($record, $ceo, 1);
-        SignedReviews::withdraw($record->fresh(), $admin, 2, 'Fictional correction');
+        SignedReviews::withdraw($record->fresh(), $admin, $record->fresh()->version, 'Fictional correction');
         $this->assertCount(2, J::for($u, $a)['events']);
         $this->assertNull(collect(J::for($u, $a)['events'])->firstWhere('title', 'Checked progress review'));
         $this->assertNull(J::for($u, $a)['nextStep']['review']['next_due']);
@@ -214,7 +212,6 @@ return [$u, $a, $t, $admin, $p];
     {
         [$a,$admin,$ceo,$tutor,$u,$adviser,$plan,$mentor,$review] = $this->readyFixture();
         $record = $this->uploadCopy($a, $review, $admin);
-        SignedReviews::confirm($record, $ceo, 1);
         $record->refresh()->update(['snapshot_hash' => str_repeat('0', 64)]);
         $this->assertCount(2, J::for($u, $a)['events']);
         $this->assertNull(collect(J::for($u, $a)['events'])->firstWhere('title', 'Checked progress review'));
@@ -257,13 +254,13 @@ return [$u, $a, $t, $admin, $p];
         Http::assertNothingSent();
     }
 
-    #[TestWith(['self'])] #[TestWith(['future'])]
+    #[TestWith(['no-confirmer'])] #[TestWith(['future'])]
     public function test_impossible_checker_metadata_cannot_establish_milestone_or_due_reference(string $kind): void
     {
         [$a,$admin,$ceo,$tutor,$u,$adviser,$plan,$mentor,$review] = $this->readyFixture();
         $record = $this->uploadCopy($a, $review, $admin);
-        SignedReviews::confirm($record,$ceo,1);
-        $record->refresh()->update($kind === 'self' ? ['checked_by' => $admin->id] : ['checked_at' => now()->addDay()]);
+        // A paper record must name who confirmed it and cannot be confirmed in the future.
+        $record->refresh()->update($kind === 'no-confirmer' ? ['checked_by' => null] : ['checked_at' => now()->addDay()]);
         $data = J::for($u,$a);
         $this->assertCount(2,$data['events']);
         $this->assertNull(collect($data['events'])->firstWhere('title', 'Checked progress review'));

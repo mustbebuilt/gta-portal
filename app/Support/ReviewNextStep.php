@@ -20,8 +20,10 @@ class ReviewNextStep
                 $completedAtThirdSignature = ! $record->checked_by
                     && ($record->snapshot['origin'] ?? null) === 'electronic'
                     && ($record->snapshot['completion_basis'] ?? null) === 'third_signature';
+                // GTA final instructions: completion needs no separate second checker. Electronic reviews complete at the
+                // third signature; paper reviews are confirmed once by the Tutor or an Administrator/CEO.
                 $intact = SignedReviews::intact($record) && $record->checked_at->lte(now())
-                    && ($completedAtThirdSignature || ($record->checked_by && $record->checked_by !== $record->prepared_by));
+                    && ($completedAtThirdSignature || $record->checked_by);
             } catch (\Throwable) {
                 $intact = false;
             }
