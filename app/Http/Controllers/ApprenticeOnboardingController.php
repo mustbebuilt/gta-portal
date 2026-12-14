@@ -44,7 +44,7 @@ class ApprenticeOnboardingController extends Controller
    abort_unless($actor&&LearningAccess::manager($actor)&&$actor->auth_version===$r->session()->get('auth_version'),403);
    if($a->version!==(int)$data['version']||!$u||$u->record_version!==(int)$data['record_version']){throw ValidationException::withMessages(['onboarding'=>'Profile or account changed. Reload before sending.']);}
    AccountOnboarding::issue($u,'learner_invite',$actor);
-  });}catch(TransportExceptionInterface){return back()->withErrors(['onboarding'=>'Invitation transport did not accept the request. No new invitation was saved. Contact GTA.']);}
+  });}catch(TransportExceptionInterface){if($apprentice->user_id&&($failedUser=User::find($apprentice->user_id))){AccountOnboarding::recordDeliveryFailure($failedUser,'learner_invite',$r->user()?->id);}return back()->withErrors(['onboarding'=>'Invitation transport did not accept the request. No new invitation was saved. Contact GTA.']);}
   return back()->with('status','Controlled apprentice invitation prepared. Any previous invitation was replaced. Mailbox delivery is not guaranteed.');
  }
  public function revoke(Request $r,Apprentice $apprentice) {
@@ -53,7 +53,7 @@ class ApprenticeOnboardingController extends Controller
    $rows=User::whereIn('id',array_filter([$r->user()->id,$apprentice->user_id]))->orderBy('id')->lockForUpdate()->get()->keyBy('id');$actor=$rows->get($r->user()->id);$a=Apprentice::whereKey($apprentice->id)->lockForUpdate()->firstOrFail();
    abort_unless($actor&&LearningAccess::manager($actor)&&$actor->auth_version===$r->session()->get('auth_version'),403);
    if($a->version!==(int)$data['version']){throw ValidationException::withMessages(['onboarding'=>'Profile changed. Reload first.']);}
-   $u=$rows->get($a->user_id);if($u&&$u->role==='apprentice'){$count=DB::table('account_onboarding_tokens')->where('user_id',$u->id)->where('purpose','learner_invite')->delete();DB::table('apprentice_invitation_bindings')->where('user_id',$u->id)->delete();if($count){AccountOnboarding::audit($u,$actor->id,'learner_invite_revoked');}}
+   $u=$rows->get($a->user_id);if($u&&$u->role==='apprentice'){$count=DB::table('account_onboarding_tokens')->where('user_id',$u->id)->where('purpose','learner_invite')->delete();DB::table('apprentice_invitation_bindings')->where('user_id',$u->id)->delete();if($count){AccountOnboarding::markRevoked($u,'learner_invite');AccountOnboarding::audit($u,$actor->id,'learner_invite_revoked');}}
   });return back()->with('status','Any outstanding apprentice invitation revoked. You can revoke even while the mail pilot is switched off.');
  }
  public function acceptForm(Request $r,int $user,string $token) {
@@ -67,7 +67,7 @@ class ApprenticeOnboardingController extends Controller
    $issuer=DB::table('account_onboarding_tokens')->where('user_id',$user)->where('purpose','learner_invite')->value('issuer_id');
    $rows=User::whereIn('id',array_filter([$user,$issuer]))->orderBy('id')->lockForUpdate()->get()->keyBy('id');$u=$rows->get($user);
    abort_unless($u&&StartUp::profile($u,true)&&(int)DB::table('account_onboarding_tokens')->where('user_id',$user)->where('purpose','learner_invite')->value('issuer_id')===(int)$issuer&&AccountOnboarding::valid($u,'learner_invite',$token,true),403);
-   $u->email_verified_at=now();AccountAccess::setPassword($u,$data['password'],null,'apprentice_invitation');DB::table('apprentice_invitation_bindings')->where('user_id',$u->id)->delete();AccountOnboarding::audit($u,null,'learner_invite_accepted');
+   $u->email_verified_at=now();AccountAccess::setPassword($u,$data['password'],null,'apprentice_invitation');DB::table('apprentice_invitation_bindings')->where('user_id',$u->id)->delete();AccountOnboarding::markActivated($u,'learner_invite');AccountOnboarding::audit($u,null,'learner_invite_accepted');
   });$r->session()->invalidate();$r->session()->regenerateToken();return to_route('login')->with('status','Your apprentice password is set and mailbox confirmed. Sign in, then open Getting started.');
  }
  public function home(Request $r) {

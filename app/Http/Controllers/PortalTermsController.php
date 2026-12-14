@@ -42,12 +42,28 @@ class PortalTermsController extends Controller
 
     public function accept(Request $request): RedirectResponse
     {
-        $data = $request->validate([
+        $rules = [
             'terms_version_id' => ['required', 'uuid'],
             'body_hash' => ['required', 'string', 'size:64'],
+        ];
+        if ($request->boolean('require_statements')) {
+            $rules['terms_agreed'] = ['accepted'];
+            $rules['privacy_acknowledged'] = ['accepted'];
+        }
+        $data = $request->validate($rules, [
+            'terms_agreed.accepted' => 'Confirm that you have read and agree to the GTA Portal Terms of Use.',
+            'privacy_acknowledged.accepted' => 'Confirm that you acknowledge the GTA Privacy Statement.',
         ]);
 
         PortalTerms::accept($request, $request->user(), $data['terms_version_id'], $data['body_hash']);
+
+        if ($request->boolean('require_statements') && \App\Support\PortalPrivacy::enabled()) {
+            $privacy = \App\Support\PortalPrivacy::current();
+            $freshUser = $request->user()->fresh();
+            if ($privacy && ! \App\Support\PortalPrivacy::acknowledged($freshUser, $privacy) && ! \App\Support\PortalPrivacy::open($freshUser)) {
+                \App\Support\PortalPrivacy::acknowledge($freshUser, (int) $freshUser->auth_version, $privacy->id, $privacy->body_hash);
+            }
+        }
 
         $pulled = $request->session()->pull('url.intended');
         $intended = \App\Support\RecentPortalRecords::safeReturnUrl(is_string($pulled) ? $pulled : null, '');
@@ -98,5 +114,17 @@ class PortalTermsController extends Controller
         PortalTerms::reopen($request, $request->user(), $user, $data['reason']);
 
         return back()->with('status', 'Terms of Use decision reopened. Portal access remains locked until the user personally accepts the current required version.');
+    }
+
+    public function reconsider(Request $request): RedirectResponse
+    {
+        $user = $request->user();
+        if (! PortalTerms::isLocked($user)) {
+            return to_route('terms.gate');
+        }
+
+        PortalTerms::reconsider($request, $user);
+
+        return to_route('terms.gate')->with('status', 'You can now review and decide on the GTA Portal Terms of Use.');
     }
 }

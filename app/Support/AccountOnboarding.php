@@ -46,7 +46,8 @@ class AccountOnboarding
         }
         if ($purpose === 'learner_invite') { ApprenticeOnboarding::bindInvitation($user); }
         $token = Str::random(64);
-        $expiresAt = now()->addMinutes(60);
+        $expiryMinutes = max(5, (int) config('onboarding.expiry_minutes', config('communications.invitation_expiry_minutes', 60)));
+        $expiresAt = now()->addMinutes($expiryMinutes);
         DB::table('account_onboarding_tokens')->updateOrInsert(['user_id' => $user->id, 'purpose' => $purpose], [
             'token_hash' => hash('sha256', $token), 'auth_version' => $user->auth_version,
             'issuer_id' => $issuer?->id, 'issuer_auth_version' => $issuer?->auth_version,
@@ -55,7 +56,83 @@ class AccountOnboarding
         // Never trust the request Host header to construct an account link.
         $path = $purpose === 'learner_invite' ? route('apprentice-invitation.accept', [$user->id, $token], false) : ($purpose === 'employer_invite' ? route('employer-onboarding.accept', [$user->id, $token], false) : ($purpose === 'invite' ? route('onboarding.accept', [$user->id, $token], false) : route('account.email.confirm', [$token], false)));
         $user->notify(new AccountOnboardingLink($purpose, rtrim(config('app.url'), '/').$path, $expiresAt));
+        self::trackIssued($user, $purpose, $issuer?->id, $expiresAt);
         self::audit($user, $issuer?->id ?? $user->id, $purpose.'_link_prepared');
+    }
+
+    public static function trackIssued(User $user, string $purpose, ?int $issuerId, $expiresAt): void
+    {
+        if (! \Illuminate\Support\Facades\Schema::hasTable('invitation_tracking')) {
+            return;
+        }
+        $existing = \App\Models\InvitationTracking::where('user_id', $user->id)->where('purpose', $purpose)->first();
+        if ($existing) {
+            $existing->update([
+                'invited_by' => $issuerId ?? $existing->invited_by,
+                'original_invited_at' => $existing->original_invited_at ?? now(),
+                'latest_invited_at' => now(),
+                'expires_at' => $expiresAt,
+                'delivery_status' => 'sent',
+                'resend_count' => $existing->resend_count + 1,
+                'last_error_code' => null,
+            ]);
+        } else {
+            \App\Models\InvitationTracking::create([
+                'user_id' => $user->id,
+                'purpose' => $purpose,
+                'invited_by' => $issuerId,
+                'original_invited_at' => now(),
+                'latest_invited_at' => now(),
+                'expires_at' => $expiresAt,
+                'delivery_status' => 'sent',
+                'resend_count' => 0,
+            ]);
+        }
+    }
+
+    public static function recordDeliveryFailure(User $user, string $purpose, ?int $issuerId = null, string $errorCode = 'mail_transport_failed'): void
+    {
+        if (! \Illuminate\Support\Facades\Schema::hasTable('invitation_tracking')) {
+            return;
+        }
+        $existing = \App\Models\InvitationTracking::where('user_id', $user->id)->where('purpose', $purpose)->first();
+        if ($existing) {
+            $existing->update([
+                'delivery_status' => 'failed',
+                'last_error_code' => $errorCode,
+            ]);
+        } else {
+            \App\Models\InvitationTracking::create([
+                'user_id' => $user->id,
+                'purpose' => $purpose,
+                'invited_by' => $issuerId,
+                'original_invited_at' => now(),
+                'latest_invited_at' => now(),
+                'delivery_status' => 'failed',
+                'resend_count' => 0,
+                'last_error_code' => $errorCode,
+            ]);
+        }
+    }
+
+    public static function markActivated(User $user, string $purpose): void
+    {
+        if (! \Illuminate\Support\Facades\Schema::hasTable('invitation_tracking')) {
+            return;
+        }
+        \App\Models\InvitationTracking::where('user_id', $user->id)
+            ->where('purpose', $purpose)
+            ->update(['delivery_status' => 'activated', 'last_error_code' => null]);
+    }
+
+    public static function markRevoked(User $user, string $purpose): void
+    {
+        if (! \Illuminate\Support\Facades\Schema::hasTable('invitation_tracking')) {
+            return;
+        }
+        \App\Models\InvitationTracking::where('user_id', $user->id)
+            ->where('purpose', $purpose)
+            ->update(['delivery_status' => 'revoked']);
     }
     public static function valid(User $user, string $purpose, string $token, bool $lock = false): bool
     {

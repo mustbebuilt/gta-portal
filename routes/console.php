@@ -740,3 +740,16 @@ require __DIR__.'/audit85-console.php';
 require __DIR__.'/review-completion-console.php';
 
 require __DIR__.'/otj-stage-b-console.php';
+
+Artisan::command('gta:invitation-reminders', function () {
+    $result = \App\Support\InvitationReminderService::process();
+    $this->line(json_encode($result, JSON_UNESCAPED_SLASHES));
+
+    return 0;
+})->purpose('Process 24h & day 3 invitation reminders and working-day 5 Admin escalations (CN-01/CN-02)');
+
+Schedule::command('gta:invitation-reminders')
+    ->hourly()
+    ->timezone('Europe/London')
+    ->withoutOverlapping(30)
+    ->when(fn () => config('communications.enabled') === true && config('communications.access_reminders') === true);

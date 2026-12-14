@@ -79,6 +79,7 @@ class EmployerPortalController extends Controller
                 }AccountOnboarding::issue($target, 'employer_invite', $actor);
             });
         } catch (TransportExceptionInterface) {
+            AccountOnboarding::recordDeliveryFailure($user, 'employer_invite', $r->user()?->id);
             return back()->withErrors(['actions' => 'Invitation transport was not accepted. No new invitation token was saved.']);
         }
 
@@ -103,6 +104,7 @@ class EmployerPortalController extends Controller
             abort_unless((int) DB::table('account_onboarding_tokens')->where('user_id', $user)->where('purpose', 'employer_invite')->value('issuer_id') === (int) $issuer && $u && AccountOnboarding::valid($u, 'employer_invite', $token, true), 403);
             $u->email_verified_at = now();
             AccountAccess::setPassword($u, $data['password'], null, 'employer_invitation');
+            AccountOnboarding::markActivated($u, 'employer_invite');
             AccountOnboarding::audit($u, null, 'employer_invite_accepted');
         });
         $r->session()->invalidate();
