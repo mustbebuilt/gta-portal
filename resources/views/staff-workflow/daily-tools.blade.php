@@ -20,7 +20,7 @@
                 ->orderBy('id')
                 ->first(['id', 'apprentice_id', 'reference', 'title']);
             $activeReviewDraft = \App\Models\ProgressReviewDraft::whereIn('apprentice_id', $visibleIds)
-                ->whereIn('state', ['Draft', 'Ready for signatures'])
+                ->openWork()
                 ->orderByDesc('updated_at')
                 ->orderByDesc('id')
                 ->first(['id', 'apprentice_id', 'state']);

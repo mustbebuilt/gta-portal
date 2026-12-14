@@ -48,7 +48,7 @@ final class ReviewStateRouter
         }
 
         $draft = ProgressReviewDraft::where('apprentice_id', $apprentice->id)
-            ->whereIn('state', ['Draft', 'Ready for signatures'])
+            ->openWork()
             ->orderByDesc('updated_at')
             ->orderByDesc('id')
             ->first();

@@ -207,7 +207,7 @@ class PortalHome120
             ->first();
 
         $activeReviewDraft = $apprenticeIds->isEmpty() ? null : \App\Models\ProgressReviewDraft::whereIn('apprentice_id', $apprenticeIds)
-            ->whereIn('state', ['Draft', 'Ready for signatures'])
+            ->openWork()
             ->orderByDesc('updated_at')
             ->orderByDesc('id')
             ->first();

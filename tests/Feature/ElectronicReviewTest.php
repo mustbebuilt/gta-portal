@@ -955,5 +955,30 @@ class ElectronicReviewTest extends TestCase
         $this->assertNotContains(false, $report['checks']);
         $this->assertSame(\Illuminate\Support\Carbon::parse($meeting)->addDays(70)->toDateString(), $report['cycle']['next_due']);
     }
+
+    /** After completion the signing draft keeps its state, but staff are no longer told to continue it. */
+    public function test_completed_review_is_not_offered_as_open_work_to_continue(): void
+    {
+        $f = $this->fixture();
+        $editUrl = route('reviews.edit', [$f['a'], $f['review']]);
+        $this->actingAs($f['tutor'])->get(route('home.index'))->assertOk()->assertSee($editUrl, false);
+        $this->assertSame(1, Review::whereKey($f['review']->id)->openWork()->count());
+
+        $this->allSigned($f);
+        $this->assertSame('Checked', $f['p']->fresh()->state);
+        $this->assertSame('Ready for signatures', $f['review']->fresh()->state);
+        $this->assertSame(0, Review::whereKey($f['review']->id)->openWork()->count());
+
+        $this->actingAs($f['tutor'])->get(route('home.index'))->assertOk()->assertDontSee($editUrl, false);
+        $this->get(route('attention.index'))->assertOk()->assertDontSee($editUrl, false);
+        $this->assertNotSame('draft', \App\Support\ReviewStateRouter::nextAction($f['a'], $f['tutor'])['state']);
+        $this->get(route('reviews.index', ['search' => $f['a']->reference]))->assertOk()
+            ->assertSee('Latest review completed · signed copy held')
+            ->assertDontSee('Saved review ready for signatures');
+
+        // Withdrawing the completed record for correction makes the review open work again.
+        SignedReviewRecord::where('progress_review_draft_id', $f['review']->id)->update(['withdrawn_at' => now()]);
+        $this->assertSame(1, Review::whereKey($f['review']->id)->openWork()->count());
+    }
 }
 

@@ -174,7 +174,7 @@ class SignedReviews
         $latest = $records->first(fn ($r) => self::intact($r));
         $due = $latest && ! $invalid ? $latest->meeting_date->copy()->addDays(70) : null;
 
-        return ['confirmed_count' => $records->count() - $invalid, 'integrity_checks' => $invalid, 'latest_record_id' => $latest?->id, 'last_meeting' => $latest?->meeting_date->toDateString(), 'next_due' => $due?->toDateString(), 'status' => $invalid ? 'Evidence integrity needs checking' : (! $due ? 'History to check' : ($due->lt(today()) ? 'Overdue tracked reference' : ($due->isToday() ? 'Due today' : 'Future tracked reference'))), 'first_review_reference' => $a->start_date?->copy()->addDays(70)->toDateString(), 'basis' => $due ? 'Latest unwithdrawn independently checked signed copy in this portal' : 'No reliable completed-copy reference; check historical records', 'history_completeness' => 'Not verified; no whole-cohort compliance rate inferred'];
+        return ['confirmed_count' => $records->count() - $invalid, 'integrity_checks' => $invalid, 'latest_record_id' => $latest?->id, 'last_meeting' => $latest?->meeting_date->toDateString(), 'next_due' => $due?->toDateString(), 'status' => $invalid ? 'Evidence integrity needs checking' : (! $due ? 'History to check' : ($due->lt(today()) ? 'Overdue tracked reference' : ($due->isToday() ? 'Due today' : 'Future tracked reference'))), 'first_review_reference' => $a->start_date?->copy()->addDays(70)->toDateString(), 'basis' => $due ? 'Latest unwithdrawn completed signed copy in this portal' : 'No reliable completed-copy reference; check historical records', 'history_completeness' => 'Not verified; no whole-cohort compliance rate inferred'];
     }
 
     /**

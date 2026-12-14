@@ -25,7 +25,7 @@
         @if($cycle['next_due']) · Next tracked review {{ $cycle['next_due'] }} @endif
     </p>
     @if($reviewRow['latest'])
-        <p>{{ match ($reviewRow['latest']->state) { 'Ready for signatures' => 'Saved review ready for signatures', 'Draft' => 'Saved review draft', default => 'Saved review status needs checking' } }}</p>
+        <p>{{ ($reviewRow['latest_completed'] ?? false) ? 'Latest review completed · signed copy held' : match ($reviewRow['latest']->state) { 'Ready for signatures' => 'Saved review ready for signatures', 'Draft' => 'Saved review draft', default => 'Saved review status needs checking' } }}</p>
     @endif
     @if($preparationView)
         @include('reviews.preparation-details', ['prep' => $preparation[$a->id]])
