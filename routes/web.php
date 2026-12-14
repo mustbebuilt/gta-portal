@@ -138,6 +138,7 @@ Route::middleware(['auth', ActiveAccount::class, RequireSecondFactor::class, Req
     Route::get('/home', [\App\Http\Controllers\PortalHomeController::class, 'index'])->name('home.index');
     Route::get('/visual-reports', [PortalVisualReportController::class, 'index'])->name('visual-reports.index');
     Route::get('/visual-reports.pdf', [PortalVisualReportController::class, 'pdf'])->name('visual-reports.pdf');
+    Route::get('/visual-reports.csv', [PortalVisualReportController::class, 'csv'])->name('visual-reports.csv');
     Route::get('/centre-access', [CentreManagerAccessController::class, 'index'])->name('centre-access.index');
     Route::post('/centre-access/preview', [CentreManagerAccessController::class, 'preview'])->name('centre-access.preview');
     Route::post('/centre-access/requests', [CentreManagerAccessController::class, 'prepare'])->name('centre-access.prepare');

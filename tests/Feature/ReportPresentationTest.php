@@ -84,15 +84,16 @@ class ReportPresentationTest extends TestCase
             ->assertViewHas('report', fn ($report) => !$report['attendance_blocked']);
     }
 
-    public function test_visual_report_recovers_from_large_scope_and_reopens_with_a_group(): void
+    public function test_visual_report_opens_above_200_with_optional_group_and_reference_filters(): void
     {
         $admin = User::factory()->create(['role' => 'admin']);
         $group = TutorGroup::factory()->create(['name' => 'Fictional report group']);
         Apprentice::factory()->count(200)->create();
         Apprentice::factory()->create(['tutor_group_id' => $group->id]);
         $this->actingAs($admin)->get(route('visual-reports.index'))->assertOk()
-            ->assertSee('Choose a smaller report')->assertSee('201 apprentice records')
-            ->assertSee('Fictional report group');
+            ->assertDontSee('Choose a smaller report')
+            ->assertSee('Fictional report group')
+            ->assertViewHas('report', fn ($report) => $report['record_count'] === 201 && count($report['details']) === 200);
         $person = Apprentice::where('tutor_group_id', $group->id)->sole();
         $this->get(route('visual-reports.index', ['reference' => $person->reference]))->assertOk()
             ->assertViewHas('report', fn ($report) => $report['filters']['apprentice'] === $person->id);

@@ -64,17 +64,56 @@ class PortalVisualReportTest extends TestCase
  public function test_report_page_and_pdf_capture_does_not_create_business_records():void{
   [$u,$a]=$this->f();$this->actingAs($u)->get('/visual-reports')->assertOk();$this->get('/visual-reports.pdf')->assertOk();foreach(['learning_tasks','progress_review_drafts','support_plans','portal_operations_events']as$table){$this->assertDatabaseCount($table,0);}
  }
- public function test_large_report_requires_narrower_authorised_scope():void{
+ public function test_large_report_opens_immediately_without_200_barrier_and_paginates_details():void{
   [$u,$apprentice]=$this->f();
   $group=TutorGroup::factory()->create(['name'=>'Fictional allocated group']);
-  $apprentice->update(['tutor_group_id'=>$group->id]);
-  Apprentice::factory()->count(200)->create();
-  $this->actingAs($u)->get('/visual-reports')->assertOk()
-   ->assertHeader('Cache-Control','no-store, private')->assertSee('Choose a smaller report')
-   ->assertSee('201 apprentice records')->assertSee($group->name)->assertDontSee('Download full PDF');
-  $this->get('/visual-reports?group='.$group->id)->assertOk()->assertSee('Download full PDF');
-  $this->get('/visual-reports.pdf')->assertUnprocessable();
-  $this->getJson('/visual-reports')->assertUnprocessable();
+  $apprentice->update(['tutor_group_id'=>$group->id,'last_name'=>'AAA-FIRST','first_name'=>'Alpha','reference'=>'REF-AAA-001']);
+  $lastApprentice=Apprentice::factory()->create(['last_name'=>'ZZZ-LAST','first_name'=>'Omega','reference'=>'REF-ZZZ-263']);
+  Apprentice::factory()->count(261)->create(['last_name'=>'MMM-MID']);
+  $session=TrainingSession::factory()->create(['tutor_group_id'=>$group->id,'created_by'=>$u->id,'session_date'=>'2026-11-10','start_time'=>'09:00','end_time'=>'10:00','members'=>[$apprentice->id,$lastApprentice->id]]);
+  AttendanceMark::create(['training_session_id'=>$session->id,'apprentice_id'=>$apprentice->id,'recorded_by'=>$u->id,'code'=>'O','otj_confirmed'=>true]);
+  AttendanceMark::create(['training_session_id'=>$session->id,'apprentice_id'=>$lastApprentice->id,'recorded_by'=>$u->id,'code'=>'A','otj_confirmed'=>false]);
+  $session2=TrainingSession::factory()->create(['created_by'=>$u->id,'session_date'=>'2026-11-11','start_time'=>'09:00','end_time'=>'10:00','members'=>[$lastApprentice->id]]);
+  AttendanceMark::create(['training_session_id'=>$session2->id,'apprentice_id'=>$lastApprentice->id,'recorded_by'=>$u->id,'code'=>'O','otj_confirmed'=>true]);
+
+  $p1=$this->actingAs($u)->get('/visual-reports?from=2026-11-01&to=2026-11-15')->assertOk()
+   ->assertHeader('Cache-Control','no-store, private')->assertDontSee('Choose a smaller report')
+   ->assertSee('Overall selection totals')->assertSee('This page totals')->assertSee('Download CSV')->assertSee('Download full PDF')
+   ->assertSee($group->name)->assertSee('REF-AAA-001')->assertDontSee('REF-ZZZ-263');
+  $r1=$p1->viewData('report');
+  $this->assertSame(263,$r1['record_count']);
+  $this->assertCount(200,$r1['details']);
+  $this->assertSame(3,$r1['overall_totals']['attendance']['expected']);
+  $this->assertSame(1,$r1['page_totals']['attendance']['expected']);
+  $this->assertSame(1,$r1['page_totals']['showing_from']);
+  $this->assertSame(200,$r1['page_totals']['showing_to']);
+
+  $p2=$this->get('/visual-reports?from=2026-11-01&to=2026-11-15&page=2')->assertOk()
+   ->assertSee('REF-ZZZ-263')->assertDontSee('REF-AAA-001');
+  $r2=$p2->viewData('report');
+  $this->assertCount(63,$r2['details']);
+  $this->assertSame(3,$r2['overall_totals']['attendance']['expected']);
+  $this->assertSame(2,$r2['page_totals']['attendance']['expected']);
+  $this->assertSame(201,$r2['page_totals']['showing_from']);
+  $this->assertSame(263,$r2['page_totals']['showing_to']);
+
+  $this->get('/visual-reports?from=2026-11-01&to=2026-11-15&group='.$group->id)->assertOk()
+   ->assertViewHas('report',fn($r)=>$r['record_count']===1&&count($r['details'])===1);
+
+  $csv=$this->get('/visual-reports.csv?from=2026-11-01&to=2026-11-15')->assertOk()
+   ->assertHeader('Cache-Control','no-store, private');
+  $csvContent=$csv->streamedContent();
+  $this->assertStringContainsString('Overall apprentices',$csvContent);
+  $this->assertStringContainsString('REF-AAA-001',$csvContent);
+  $this->assertStringContainsString('REF-ZZZ-263',$csvContent);
+
+  $pdf=$this->get('/visual-reports.pdf?from=2026-11-01&to=2026-11-15')->assertOk()
+   ->assertHeader('Content-Type','application/pdf');
+  $this->assertStringStartsWith('%PDF',$pdf->getContent());
+
+  $this->getJson('/visual-reports?from=2026-11-01&to=2026-11-15')->assertOk()
+   ->assertJsonPath('overall_totals.apprentices',263)
+   ->assertJsonPath('page_totals.showing_to',200);
  }
  public function test_chart_svg_escapes_labels_and_has_a_zero_axis():void{
   $svg=C::svg(['title'=>'<script>alert(1)</script>','type'=>'bars','rows'=>[['label'=>'<img onerror=alert(1)>','value'=>5]]]);$this->assertStringNotContainsString('<script>',$svg);$this->assertStringContainsString('&lt;script&gt;',$svg);$this->assertStringContainsString('>0</text>',$svg);
