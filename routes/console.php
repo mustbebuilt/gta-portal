@@ -738,3 +738,5 @@ require __DIR__.'/pack82-console.php';
 require __DIR__.'/audit85-console.php';
 
 require __DIR__.'/review-completion-console.php';
+
+require __DIR__.'/otj-stage-b-console.php';
