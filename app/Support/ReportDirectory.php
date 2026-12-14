@@ -11,6 +11,8 @@ final class ReportDirectory
         $links = [];
         if (in_array($user->role, ['admin', 'ceo', 'tutor', 'apprentice'], true)) {
             $links += ['visual-reports.index' => 'Visual reports', 'dashboard.report' => 'Operational report'];
+        } elseif ($user->role === 'manager' && PortalVisualReport::allowed($user)) {
+            $links['visual-reports.index'] = 'Attendance & visual report';
         }
         if (in_array($user->role, ['admin', 'ceo', 'tutor'], true)) {
             $links['training-gaps72.index'] = 'Training gaps';

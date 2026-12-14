@@ -11,11 +11,11 @@ final class ReportHeadlines
 {
     public static function for(User $user, array $reports): array
     {
-        if (!isset($reports['dashboard.report'])) {
+        if (! isset($reports['dashboard.report']) && ! isset($reports['visual-reports.index'])) {
             return [];
         }
 
-        $people = Apprentice::visibleTo($user)->select('id');
+        $people = PortalVisualReport::scopedQuery($user)->select('id');
         if ($user->role === 'apprentice' && $people->count() !== 1) {
             return [];
         }
@@ -27,10 +27,6 @@ final class ReportHeadlines
         $source = AttendanceLedger::reportPeriod($ids, $from, $to);
         $attendance = $source === null ? null : AttendanceMath::report(collect($source)->pluck('rows')->collapse()->all());
         $attendanceUrl = route('visual-reports.index', ['from' => $from, 'to' => $to]);
-        $waiting = LearningTask::whereIn('apprentice_id', $ids)->where('status', 'Awaiting marking')
-            ->get(['id', 'status', 'submitted_at']);
-        $operationsUrl = route('dashboard.report');
-
         $items = [
             self::item('Attendance', $attendance['percent'] ?? null, $attendanceUrl,
                 $attendance === null ? 'Apprentice lists on saved registers need checking'
@@ -42,9 +38,17 @@ final class ReportHeadlines
                 ($attendance['percent'] ?? null) !== null
                     ? ['percent' => (float) $attendance['percent'], 'text' => $attendance['attended'].' of '.$attendance['expected'].' expected sessions attended']
                     : null),
-            self::item('Awaiting marking', $waiting->count(), $operationsUrl.'#report-marking',
-                'Current submitted tasks', null),
         ];
+
+        if (! isset($reports['dashboard.report'])) {
+            return $items;
+        }
+
+        $waiting = LearningTask::whereIn('apprentice_id', $ids)->where('status', 'Awaiting marking')
+            ->get(['id', 'status', 'submitted_at']);
+        $operationsUrl = route('dashboard.report');
+        $items[] = self::item('Awaiting marking', $waiting->count(), $operationsUrl.'#report-marking',
+            'Current submitted tasks', null);
         if ($user->role !== 'apprentice') {
             $items[] = self::item('Apprentices in scope', count($ids), $operationsUrl, 'All authorised records, including historic records', null);
             $hasMissingDates = $waiting->contains(fn ($task) => !$task->submitted_at || $task->submitted_at->gt(now()));

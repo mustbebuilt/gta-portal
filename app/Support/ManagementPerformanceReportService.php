@@ -772,12 +772,28 @@ final class ManagementPerformanceReportService
             ->orderBy('name')
             ->get(['id', 'name', 'role']);
 
-        $tutors = User::where('active', true)
+        $tutorsQuery = User::where('active', true)
             ->where('role', 'tutor')
-            ->orderBy('name')
-            ->get(['id', 'name']);
+            ->orderBy('name');
+        $employersQuery = Employer::orderBy('name');
+        if (! $auth['provider_wide']) {
+            $scopedGroupIds = $auth['groups'] ?: [-1];
+            $allowedTutorIds = Apprentice::whereIn('tutor_group_id', $scopedGroupIds)
+                ->whereNotNull('tutor_id')
+                ->distinct()
+                ->pluck('tutor_id')
+                ->all();
+            $allowedEmployerIds = Apprentice::whereIn('tutor_group_id', $scopedGroupIds)
+                ->whereNotNull('employer_id')
+                ->distinct()
+                ->pluck('employer_id')
+                ->all();
+            $tutorsQuery->whereIn('id', $allowedTutorIds ?: [-1]);
+            $employersQuery->whereIn('id', $allowedEmployerIds ?: [-1]);
+        }
 
-        $employers = Employer::orderBy('name')->get(['id', 'name', 'reference']);
+        $tutors = $tutorsQuery->get(['id', 'name']);
+        $employers = $employersQuery->get(['id', 'name', 'reference']);
 
         $areas = [
             'apprentices' => [

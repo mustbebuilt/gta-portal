@@ -135,30 +135,78 @@ class Patch08Wave6C1Test extends TestCase
         $checker = $this->newActor('admin');
         $manager = $this->newActor('manager');
         $tutor = $this->newActor('tutor');
+        $centreBTutor = User::factory()->create(['role' => 'tutor', 'name' => 'Centre B Restricted Tutor', 'active' => true]);
+        $centreAEmployer = Employer::factory()->create(['name' => 'Centre A Employer']);
+        $centreBEmployer = Employer::factory()->create(['name' => 'Centre B Restricted Employer']);
         $programme = Programme::factory()->create(['standard_code' => 'ST0499', 'version' => '1.3', 'name' => 'Autocare L2', 'active' => true]);
 
         $centreAGroup1 = TutorGroup::factory()->create(['name' => 'Centre A Alpha', 'programme_id' => $programme->id, 'tutor_id' => $tutor->id, 'active' => true]);
         $centreAGroup2 = TutorGroup::factory()->create(['name' => 'Centre A Beta', 'programme_id' => $programme->id, 'tutor_id' => $tutor->id, 'active' => true]);
-        $centreBGroup = TutorGroup::factory()->create(['name' => 'Centre B Outside', 'programme_id' => $programme->id, 'tutor_id' => $tutor->id, 'active' => true]);
+        $centreBGroup = TutorGroup::factory()->create(['name' => 'Centre B Outside', 'programme_id' => $programme->id, 'tutor_id' => $centreBTutor->id, 'active' => true]);
 
         // Seed exact 263 fictional apprentices across Centre A (210) and Centre B (53).
-        Apprentice::factory()->count(150)->create([
+        $centreAGroup1People = Apprentice::factory()->count(150)->create([
             'programme_id' => $programme->id,
             'tutor_group_id' => $centreAGroup1->id,
             'tutor_id' => $tutor->id,
+            'employer_id' => $centreAEmployer->id,
             'start_date' => '2026-09-01',
+            'last_name' => 'AAA-CentreA',
         ]);
-        Apprentice::factory()->count(60)->create([
+        $centreAGroup2People = Apprentice::factory()->count(60)->create([
             'programme_id' => $programme->id,
             'tutor_group_id' => $centreAGroup2->id,
             'tutor_id' => $tutor->id,
+            'employer_id' => $centreAEmployer->id,
             'start_date' => '2026-09-01',
+            'last_name' => 'MMM-CentreA',
         ]);
-        Apprentice::factory()->count(53)->create([
+        $centreBPeople = Apprentice::factory()->count(53)->create([
             'programme_id' => $programme->id,
             'tutor_group_id' => $centreBGroup->id,
-            'tutor_id' => $tutor->id,
+            'tutor_id' => $centreBTutor->id,
+            'employer_id' => $centreBEmployer->id,
             'start_date' => '2026-09-01',
+            'last_name' => 'ZZZ-CentreB',
+        ]);
+
+        // Give Centre A Page 1 (1 mark) and Centre B Page 2 (2 marks) distinct attendance marks.
+        $sessionA = TrainingSession::factory()->create([
+            'tutor_group_id' => $centreAGroup1->id,
+            'created_by' => $admin->id,
+            'session_date' => '2026-12-08',
+            'start_time' => '09:00',
+            'end_time' => '10:00',
+            'members' => [$centreAGroup1People[0]->id],
+        ]);
+        AttendanceMark::create([
+            'training_session_id' => $sessionA->id,
+            'apprentice_id' => $centreAGroup1People[0]->id,
+            'recorded_by' => $tutor->id,
+            'code' => 'O',
+            'otj_confirmed' => true,
+        ]);
+        $sessionB = TrainingSession::factory()->create([
+            'tutor_group_id' => $centreBGroup->id,
+            'created_by' => $admin->id,
+            'session_date' => '2026-12-09',
+            'start_time' => '09:00',
+            'end_time' => '10:00',
+            'members' => [$centreBPeople[0]->id, $centreBPeople[1]->id],
+        ]);
+        AttendanceMark::create([
+            'training_session_id' => $sessionB->id,
+            'apprentice_id' => $centreBPeople[0]->id,
+            'recorded_by' => $centreBTutor->id,
+            'code' => 'A',
+            'otj_confirmed' => false,
+        ]);
+        AttendanceMark::create([
+            'training_session_id' => $sessionB->id,
+            'apprentice_id' => $centreBPeople[1]->id,
+            'recorded_by' => $centreBTutor->id,
+            'code' => 'O',
+            'otj_confirmed' => true,
         ]);
 
         // Admin views all 263 rows paginated at 200 (Page 1 = 200, Page 2 = 63).
@@ -176,16 +224,87 @@ class Patch08Wave6C1Test extends TestCase
         $this->assertSame(201, $r2['pagination']['showing_from']);
         $this->assertSame(263, $r2['pagination']['showing_to']);
 
-        // Also check PortalVisualReport paginated mode works beyond 200 while keeping default narrowing prompt on page=null.
-        $this->actingAs($admin)->get(route('visual-reports.index'))->assertOk()->assertSee('Choose a smaller report');
-        $this->actingAs($admin)->get(route('visual-reports.index', ['page' => 2]))->assertOk()->assertSee('63 shown on this page (263 total matching records)');
+        // Home and Reports links open Attendance (/visual-reports) directly without any 200-record barrier.
+        $this->actingAs($admin)->get(route('home.index'))
+            ->assertOk()
+            ->assertSee('data-home-attendance-link', false)
+            ->assertSee(route('visual-reports.index'));
+        $this->actingAs($admin)->get(route('reports.index'))
+            ->assertOk()
+            ->assertSee('Attendance')
+            ->assertSee(route('visual-reports.index'));
+
+        $vrP1 = $this->actingAs($admin)->get(route('visual-reports.index'))
+            ->assertOk()
+            ->assertDontSee('Choose a smaller report')
+            ->assertSee('Overall selection totals')
+            ->assertSee('This page totals');
+        $vr1 = $vrP1->viewData('report');
+        $this->assertSame(263, $vr1['overall_totals']['apprentices']);
+        $this->assertCount(200, $vr1['details']);
+        $this->assertSame(3, $vr1['overall_totals']['attendance']['expected']);
+        $this->assertSame(1, $vr1['page_totals']['attendance']['expected']);
+
+        $vrP2 = $this->actingAs($admin)->get(route('visual-reports.index', ['page' => 2]))
+            ->assertOk()
+            ->assertSee('Page 2 of 2 (showing 201–263 of 263 apprentices)');
+        $vr2 = $vrP2->viewData('report');
+        $this->assertCount(63, $vr2['details']);
+        $this->assertSame(3, $vr2['overall_totals']['attendance']['expected']);
+        $this->assertSame(2, $vr2['page_totals']['attendance']['expected']);
+
+        $vrCsv = $this->actingAs($admin)->get(route('visual-reports.csv'))
+            ->assertOk()
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->streamedContent();
+        $this->assertStringContainsString('Overall apprentices', $vrCsv);
+        $this->assertStringContainsString($centreAGroup1People[0]->reference, $vrCsv);
+        $this->assertStringContainsString($centreBPeople[0]->reference, $vrCsv);
+
+        $vrPdf = $this->actingAs($admin)->get(route('visual-reports.pdf'))
+            ->assertOk()
+            ->assertHeader('Content-Type', 'application/pdf');
+        $this->assertStringStartsWith('%PDF', $vrPdf->getContent());
 
         // Grant Centre Manager scope ONLY to Centre A (210 apprentices across group 1 + group 2).
         $grant = $this->grantCentreManager($admin, $checker, $manager, [$centreAGroup1->id, $centreAGroup2->id]);
 
-        $cmP1 = $this->actingAs($manager)->get(route('management-performance.index', ['page' => 1]))
+        // Restricted Centre Manager sees Home & Reports attendance links scoped cleanly to 210 records (200 + 10) with zero Centre B leakage.
+        $this->actingAs($manager)->get(route('home.index'))->assertOk()->assertSee('data-home-attendance-link', false);
+        $this->actingAs($manager)->get(route('reports.index'))->assertOk()->assertSee(route('visual-reports.index'));
+
+        $cmVr1 = $this->actingAs($manager)->get(route('visual-reports.index'))
+            ->assertOk()
+            ->assertDontSee('Choose a smaller report')
+            ->assertDontSee('Centre B Outside')
+            ->assertDontSee($centreBPeople[0]->reference);
+        $cmVr1Data = $cmVr1->viewData('report');
+        $this->assertSame(210, $cmVr1Data['overall_totals']['apprentices']);
+        $this->assertCount(200, $cmVr1Data['details']);
+        $this->assertCount(2, $cmVr1Data['groups']);
+
+        $cmVr2 = $this->actingAs($manager)->get(route('visual-reports.index', ['page' => 2]))
             ->assertOk()
             ->assertDontSee('Centre B Outside');
+        $this->assertCount(10, $cmVr2->viewData('report')['details']);
+
+        $cmVrCsv = $this->actingAs($manager)->get(route('visual-reports.csv'))
+            ->assertOk()
+            ->streamedContent();
+        $this->assertStringContainsString($centreAGroup1People[0]->reference, $cmVrCsv);
+        $this->assertStringNotContainsString('Centre B Outside', $cmVrCsv);
+        $this->assertStringNotContainsString($centreBPeople[0]->reference, $cmVrCsv);
+
+        $this->actingAs($manager)->get(route('visual-reports.index', ['group' => $centreBGroup->id]))->assertForbidden();
+        $this->actingAs($manager)->get(route('visual-reports.index', ['reference' => $centreBPeople[0]->reference]))->assertForbidden();
+        $this->actingAs($manager)->get(route('visual-reports.csv', ['group' => $centreBGroup->id]))->assertForbidden();
+        $this->actingAs($manager)->get(route('visual-reports.pdf', ['group' => $centreBGroup->id]))->assertForbidden();
+
+        $cmP1 = $this->actingAs($manager)->get(route('management-performance.index', ['page' => 1]))
+            ->assertOk()
+            ->assertDontSee('Centre B Outside')
+            ->assertDontSee('Centre B Restricted Tutor')
+            ->assertDontSee('Centre B Restricted Employer');
         $cmReport1 = $cmP1->viewData('report');
         $this->assertSame(210, $cmReport1['overall_totals']['overall_count']);
         $this->assertSame(200, $cmReport1['pagination']['page_count']);
@@ -197,10 +316,11 @@ class Patch08Wave6C1Test extends TestCase
         $this->actingAs($manager)->get(route('management-performance.index', ['group' => $centreBGroup->id]))->assertForbidden();
         $this->actingAs($manager)->get(route('management-performance.export', ['format' => 'csv', 'group' => $centreBGroup->id]))->assertForbidden();
 
-        // Save favourite filter on Centre A Group 2 (60 apprentices), apply it, and export CSV.
+        // Save favourite filter on Centre A Group 2 (60 apprentices, including 'Grey' BRAG option), apply it, and export CSV.
         $this->actingAs($manager)->post(route('management-performance.favourites.store'), [
             'name' => 'Centre A Beta Favourite',
             'group' => $centreAGroup2->id,
+            'brag' => 'Grey',
         ])->assertRedirect()->assertSessionHasNoErrors();
 
         $fav = SavedReportFilter::where('user_id', $manager->id)->firstOrFail();
@@ -214,9 +334,12 @@ class Patch08Wave6C1Test extends TestCase
         $this->assertStringContainsString('Centre A Beta', $csvBeforeRevoke);
         $this->assertStringNotContainsString('Centre B Outside', $csvBeforeRevoke);
 
-        // Revoke Centre Manager access completely -> screen, saved favourite, and exports must all immediately return 403!
+        // Revoke Centre Manager access completely -> screens, saved favourite, and exports must all immediately return 403!
         CentreManagerAccess::revoke($admin, 1, $manager, $grant->version, 'End of Centre A oversight');
 
+        $this->actingAs($manager)->get(route('visual-reports.index'))->assertForbidden();
+        $this->actingAs($manager)->get(route('visual-reports.csv'))->assertForbidden();
+        $this->actingAs($manager)->get(route('visual-reports.pdf'))->assertForbidden();
         $this->actingAs($manager)->get(route('management-performance.index'))->assertForbidden();
         $this->actingAs($manager)->get(route('management-performance.favourites.apply', $fav))->assertForbidden();
         $this->actingAs($manager)->get(route('management-performance.export', ['format' => 'csv', 'group' => $centreAGroup2->id]))->assertForbidden();

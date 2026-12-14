@@ -126,7 +126,7 @@ class ManagementPerformanceReportController extends Controller
             'employer' => ['nullable', 'integer', 'min:1'],
             'apprentice' => ['nullable', 'integer', 'min:1'],
             'status' => ['nullable', Rule::in(['Active', 'Break in learning', 'Completed', 'Withdrawn', 'Transferred', 'Unknown'])],
-            'brag' => ['nullable', Rule::in(['Blue', 'Green', 'Amber', 'Red', 'Unknown'])],
+            'brag' => ['nullable', Rule::in(['Blue', 'Green', 'Amber', 'Red', 'Grey', 'Unknown'])],
             'risk' => ['nullable', Rule::in(['High', 'Medium', 'Low', 'Not scored'])],
         ]);
 

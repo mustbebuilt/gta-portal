@@ -10,6 +10,9 @@
         @if(\App\Support\SupportAccess::hasRetention(auth()->user()))
             <a class="button" href="{{ route('rol.index', ['return' => request()->fullUrl()]) }}" data-home-rol-link>Risk of Leaving</a>
         @endif
+        @if(auth()->user()->role !== 'apprentice' && \App\Support\PortalVisualReport::allowed(auth()->user()))
+            <a class="button" href="{{ route('visual-reports.index') }}" data-home-attendance-link>Attendance</a>
+        @endif
         @if(\App\Support\MonthlyRetentionInsights::allowed(auth()->user()))
             <a class="button" href="{{ route('retention.monthly-insights') }}">Open Monthly Retention Insights</a>
         @endif
