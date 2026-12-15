@@ -787,3 +787,16 @@ Schedule::command('gta:electronic-reviews-remind')
     ->timezone('Europe/London')
     ->withoutOverlapping(30)
     ->when(fn () => config('communications.enabled') === true && config('communications.review_reminders') === true);
+
+Artisan::command('gta:session-changes-dispatch', function () {
+    $result = \App\Support\SaveAndNotifyService::dispatchDueRevisions();
+    $this->line(json_encode($result, JSON_UNESCAPED_SLASHES));
+
+    return 0;
+})->purpose('Dispatch session change notifications once 30-second undo windows expire (CN-10)');
+
+Schedule::command('gta:session-changes-dispatch')
+    ->everyMinute()
+    ->timezone('Europe/London')
+    ->withoutOverlapping(5)
+    ->when(fn () => config('communications.enabled') === true && config('communications.session_changes') === true);
