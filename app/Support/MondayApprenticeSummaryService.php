@@ -118,12 +118,12 @@ class MondayApprenticeSummaryService
             }
 
             $outcomeStatus = self::latestOutcomeStatus($apprentice->id);
-            if ($outcomeStatus === 'Break in learning') {
+            if (BreakInLearningService::isOnActiveBreak($apprentice) || $outcomeStatus === 'Break in learning') {
                 $stats['skipped_break']++;
 
                 continue;
             }
-            if (in_array($outcomeStatus, ['Completed', 'Withdrawn', 'Transferred'], true)) {
+            if (LifecycleCommunicationEvents::isRoutineSuspended($apprentice) || in_array($outcomeStatus, ['Completed', 'Withdrawn', 'Transferred'], true)) {
                 $stats['skipped_ended']++;
 
                 continue;

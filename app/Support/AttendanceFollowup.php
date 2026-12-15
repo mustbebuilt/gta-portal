@@ -41,6 +41,10 @@ final class AttendanceFollowup
             ->get();
 
         foreach ($apprentices as $apprentice) {
+            if (LifecycleCommunicationEvents::isRoutineSuspended($apprentice)) {
+                continue;
+            }
+
             $mark = $marks->get($apprentice->id);
 
             // CN-12: Unexplained absence alert when marked A; cancel queued alerts if mark is corrected away from A.

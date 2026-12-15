@@ -105,8 +105,9 @@ class Patch056OnboardingTermsAndPrivacyTest extends TestCase
         $this->actingAs($tutor)->withSession(['auth_version' => $tutor->auth_version])
             ->get('/terms/review')
             ->assertOk()
-            ->assertSee('Read the GTA Portal Terms of Use before choosing whether to continue.')
-            ->assertSee('Accept terms and continue')
+            ->assertSee('I have read and agree to the GTA Portal Terms of Use.')
+            ->assertSee('I acknowledge that I have been provided with the GTA Privacy Statement.')
+            ->assertSee('Accept and continue')
             ->assertSee('Decline terms')
             ->assertSee('Read the GTA Privacy Statement');
     }

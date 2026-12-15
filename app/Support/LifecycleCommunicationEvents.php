@@ -6,11 +6,15 @@ use App\Models\Apprentice;
 use App\Models\CommunicationDelivery;
 use App\Models\EmployerApprenticeGrant;
 use App\Models\LearningTask;
+use App\Models\PostCompletionAccess;
+use App\Models\ProgrammeOutcome;
 use App\Models\SmartAction;
 use App\Models\SupportConcern;
 use App\Models\TrainingSession;
 use App\Models\User;
 use Carbon\CarbonInterface;
+
+use Illuminate\Support\Facades\Schema;
 
 /**
  * Unified Patch 08.2 lifecycle event dispatcher for CN-05..07, CN-11, CN-15..28, CN-30, CN-32..35.
@@ -18,6 +22,22 @@ use Carbon\CarbonInterface;
  */
 class LifecycleCommunicationEvents
 {
+    public static function isRoutineSuspended(Apprentice $apprentice): bool
+    {
+        if (BreakInLearningService::isOnActiveBreak($apprentice)) {
+            return true;
+        }
+
+        if (Schema::hasTable('post_completion_access')
+            && PostCompletionAccess::where('apprentice_id', $apprentice->id)->exists()) {
+            return true;
+        }
+
+        $outcome = ProgrammeOutcome::where('apprentice_id', $apprentice->id)->first();
+
+        return in_array($outcome?->context['status'] ?? null, ['Break in learning', 'Completed', 'Withdrawn', 'Transferred'], true);
+    }
+
     /** @return list<User> */
     public static function authorisedEmployerUsers(Apprentice $apprentice): array
     {
@@ -237,7 +257,7 @@ class LifecycleCommunicationEvents
     public static function notifyWorkReleased(LearningTask $task, string $blockTitle, CarbonInterface $nextDigestAt): array
     {
         $apprentice = $task->apprentice;
-        if (! $apprentice) {
+        if (! $apprentice || self::isRoutineSuspended($apprentice)) {
             return [];
         }
 
@@ -281,7 +301,7 @@ class LifecycleCommunicationEvents
     {
         $ukNow = UkWorkingCalendar::toUk($now ?? now());
         $apprentice = $task->apprentice;
-        if (! $apprentice || ! $task->due_date) {
+        if (! $apprentice || ! $task->due_date || self::isRoutineSuspended($apprentice)) {
             return [];
         }
 
@@ -337,7 +357,7 @@ class LifecycleCommunicationEvents
     public static function notifyWorkSubmitted(LearningTask $task, int $attempt = 1): array
     {
         $apprentice = $task->apprentice;
-        if (! $apprentice) {
+        if (! $apprentice || self::isRoutineSuspended($apprentice)) {
             return [];
         }
 
@@ -373,7 +393,7 @@ class LifecycleCommunicationEvents
         }
 
         $apprentice = $task->apprentice;
-        if (! $apprentice) {
+        if (! $apprentice || self::isRoutineSuspended($apprentice)) {
             return [];
         }
 
@@ -436,7 +456,7 @@ class LifecycleCommunicationEvents
         }
 
         $apprentice = $task->apprentice;
-        if (! $apprentice) {
+        if (! $apprentice || self::isRoutineSuspended($apprentice)) {
             return [];
         }
 
@@ -481,7 +501,7 @@ class LifecycleCommunicationEvents
         }
 
         $apprentice = $action->apprentice;
-        if (! $apprentice) {
+        if (! $apprentice || self::isRoutineSuspended($apprentice)) {
             return [];
         }
 
@@ -603,6 +623,11 @@ class LifecycleCommunicationEvents
     /** CN-23: Review due unbooked prompts at 14d, 7d, and manager escalation on due date; booking stops all prompts. */
     public static function processReviewDueUnbooked(Apprentice $apprentice, string $dueDate, bool $hasActiveBooking, User $reviewLead, ?CarbonInterface $now = null): array
     {
+        if (self::isRoutineSuspended($apprentice)) {
+            CommunicationDispatcher::cancelPendingForSource('review_due_unbooked', $apprentice->id, null, 'routine_suspended');
+
+            return [];
+        }
         $ukNow = UkWorkingCalendar::toUk($now ?? now());
         if ($hasActiveBooking) {
             CommunicationDispatcher::cancelPendingForSource('review_due_unbooked', $apprentice->id, null, 'review_booked');
@@ -684,6 +709,11 @@ class LifecycleCommunicationEvents
     /** CN-28: Weekly 10% OTJ shortfall check (off at 9.99%, active >= 10.0%, reuses one alert, clears on recovery). */
     public static function evaluateOtjShortfall(Apprentice $apprentice, float $confirmedHours, float $plannedDueHours): bool
     {
+        if (self::isRoutineSuspended($apprentice)) {
+            CommunicationDispatcher::cancelPendingForSource('otj_shortfall', $apprentice->id, null, 'routine_suspended');
+
+            return false;
+        }
         if ($plannedDueHours <= 0) {
             return false;
         }
@@ -747,6 +777,9 @@ class LifecycleCommunicationEvents
     /** CN-32: Gateway preparation (4 weeks before planned Gateway, gives each owner ONLY open missing items). */
     public static function processGatewayPreparation(Apprentice $apprentice, string $plannedGatewayDate, array $openMissingByUserId, User $programmeLead, ?CarbonInterface $now = null): array
     {
+        if (self::isRoutineSuspended($apprentice)) {
+            return [];
+        }
         $ukNow = UkWorkingCalendar::toUk($now ?? now());
         $gwDay = UkWorkingCalendar::toUk($plannedGatewayDate)->startOfDay();
         if ($ukNow->startOfDay()->diffInDays($gwDay, false) > 28) {

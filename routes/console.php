@@ -800,3 +800,29 @@ Schedule::command('gta:session-changes-dispatch')
     ->timezone('Europe/London')
     ->withoutOverlapping(5)
     ->when(fn () => config('communications.enabled') === true && config('communications.session_changes') === true);
+
+Artisan::command('gta:break-return-checks', function () {
+    $result = \App\Support\BreakInLearningService::processPreReturnChecks();
+    $this->line(json_encode($result, JSON_UNESCAPED_SLASHES));
+
+    return 0;
+})->purpose('Process 10/5/2 working-day Break in Learning return confirmation prompts and escalations (CN-31)');
+
+Schedule::command('gta:break-return-checks')
+    ->dailyAt('09:10')
+    ->timezone('Europe/London')
+    ->withoutOverlapping(30)
+    ->when(fn () => config('communications.enabled') === true && config('communications.breaks_return') === true);
+
+Artisan::command('gta:destination-surveys', function () {
+    $result = \App\Support\DestinationSurveyService::processDueStages();
+    $this->line(json_encode(collect($result)->except('issued_tokens')->all(), JSON_UNESCAPED_SLASHES));
+
+    return 0;
+})->purpose('Send 30d/6m/12m destination survey invitations and single 14-day reminders (CN-37)');
+
+Schedule::command('gta:destination-surveys')
+    ->dailyAt('09:20')
+    ->timezone('Europe/London')
+    ->withoutOverlapping(30)
+    ->when(fn () => config('communications.enabled') === true && config('communications.completion_destination') === true);
