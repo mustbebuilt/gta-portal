@@ -210,22 +210,77 @@ body.gta-blueprint.signin-page .signin-submit:hover { background: var(--gta-butt
 .gta-blueprint .topbar-search-wrap {
     display: flex;
     flex-direction: column;
+    justify-content: center;
     gap: 4px;
+    flex: 1 1 260px;
+    max-inline-size: 420px;
+    min-inline-size: 0;
+}
+.gta-blueprint .topbar-search-wrap > .theme117-search {
+    flex: 0 0 auto;
+    inline-size: 100%;
+    max-inline-size: none;
+}
+.gta-blueprint .topbar .theme117-search :is(input, button) {
+    min-block-size: 44px;
+    padding-block: 8px;
 }
 .gta-blueprint .topbar-recent-records {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: center;
     gap: 8px;
     font-size: 12px;
+    line-height: 1.35;
+    max-inline-size: 100%;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+}
+.gta-blueprint .topbar-recent-records > * {
+    flex: 0 0 auto;
+    white-space: nowrap;
 }
 .gta-blueprint .topbar-recent-records a {
     color: inherit;
+    padding: 2px 4px;
+    border-radius: 4px;
     text-decoration: underline;
     opacity: .92;
 }
 .gta-blueprint .topbar-recent-records .muted {
     color: #cbd5e1;
+}
+@media (max-width: 1000px) {
+    .gta-blueprint .topbar-search-wrap {
+        flex-basis: 200px;
+        max-inline-size: 320px;
+    }
+}
+@media (max-width: 850px) {
+    .gta-blueprint .topbar-search-wrap {
+        flex: 1 1 240px;
+        max-inline-size: none;
+    }
+}
+@media (max-width: 640px) {
+    .gta-blueprint .shell > .topbar {
+        padding: 10px 14px;
+        gap: 10px;
+    }
+    .gta-blueprint .topbar .brand {
+        flex: 1 1 0;
+        min-inline-size: 0;
+        gap: 10px;
+    }
+    .gta-blueprint .topbar-search-wrap {
+        flex: 1 1 100%;
+        inline-size: 100%;
+        max-inline-size: 100%;
+    }
+    .gta-blueprint .topbar .toolbar {
+        margin-inline-start: auto;
+    }
 }
 .gta-blueprint .apprentice-profile-header {
     border-inline-start: 4px solid var(--gta-brand-accent, #006e68);

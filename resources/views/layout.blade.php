@@ -7,8 +7,8 @@
 @endif
 <script src="{{ asset('assets/friendly-theme117-boot.js') }}?v=117"></script><link rel="stylesheet" href="{{ asset('assets/friendly-theme117.css') }}?v=132"><link rel="stylesheet" href="{{ asset('assets/report-measures118.css') }}?v=118"><link rel="stylesheet" href="{{ asset('assets/home120.css') }}?v=120"><script src="{{ asset('assets/friendly-theme117.js') }}?v=117" defer></script><script src="{{ asset('assets/home120.js') }}?v=122" defer></script><script src="{{ asset('assets/session-draft-recovery.js') }}?v=2" defer></script>
 @stack('styles')
-<link rel="stylesheet" href="{{ asset('assets/gta-blueprint.css') }}?v=4">
-<link rel="stylesheet" href="{{ asset('assets/gta-blueprint-components.css') }}?v=2">
+<link rel="stylesheet" href="{{ asset('assets/gta-blueprint.css') }}?v=5">
+<link rel="stylesheet" href="{{ asset('assets/gta-blueprint-components.css') }}?v=3">
 </head>
 <body data-portal-theme="117" @auth data-auth-user-id="{{ auth()->id() }}" @endauth @class(['theme117', 'gta-blueprint', 'gta-guest' => auth()->guest(), 'signin-page' => request()->routeIs('login'), 'portal-page' => !request()->routeIs('login')])>
 <a class="skip-link" href="#main-content">Skip to main content</a>

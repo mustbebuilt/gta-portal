@@ -131,7 +131,7 @@ html[data-theme="dark"] body.gta-blueprint {
 html[data-theme="dark"] .gta-blueprint .sidebar nav.grouped-navigation a[aria-current="page"] { color: #111622; }
 .gta-blueprint .sidebar .navigation-more > summary { background: var(--gta-header); }
 .gta-blueprint .sidebar :is(.navigation-section h2, summary small, .release) { color: #a0aec0; }
-.gta-blueprint main { width: 100%; max-width: 1400px; padding: 28px; }
+.gta-blueprint main { width: 100%; max-width: 1680px; margin: 0; padding: 28px; }
 
 .gta-blueprint .gta-overview-heading h1 { font-size: 22px; font-weight: 700; letter-spacing: normal; margin: 0; }
 .gta-blueprint .gta-overview-heading p { font-size: 13px; margin: 4px 0 0; }
@@ -154,7 +154,8 @@ html[data-theme="dark"] .gta-blueprint .sidebar nav.grouped-navigation a[aria-cu
 .gta-blueprint .gta-marking-recent .table-scroll { border: 0; border-radius: 0; }
 .gta-blueprint .gta-marking-recent :is(th, td) { font-size: 13px; padding: 12px; }
 .gta-blueprint .gta-marking-recent tbody th { background: transparent; color: var(--text); }
-.gta-blueprint .gta-marking-recent .status { border-radius: 9999px; padding: 4px 10px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; }
+.gta-blueprint .gta-marking-recent .status { border-radius: 9999px; padding: 4px 10px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; white-space: nowrap; }
+.gta-blueprint .gta-marking-recent :is(th, td):nth-child(n+3) { white-space: nowrap; }
 .gta-blueprint .navigation-shortcut-group { display: flex; flex-direction: column; gap: 2px; }
 .gta-blueprint .navigation-sublinks { display: flex; flex-direction: column; gap: 2px; padding-left: 28px; margin-bottom: 4px; }
 .gta-blueprint .navigation-sublinks a { font-size: 13px; padding: 5px 10px; border-radius: 6px; opacity: .92; }

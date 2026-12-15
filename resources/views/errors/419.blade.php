@@ -6,8 +6,8 @@
     <title>Session expired · GTA Portal</title>
     <script src="{{ asset('assets/friendly-theme117-boot.js') }}?v=117"></script>
     <link rel="stylesheet" href="{{ asset('assets/friendly-theme117.css') }}?v=117">
-    <link rel="stylesheet" href="{{ asset('assets/gta-blueprint.css') }}?v=2">
-    <link rel="stylesheet" href="{{ asset('assets/gta-blueprint-components.css') }}?v=2">
+    <link rel="stylesheet" href="{{ asset('assets/gta-blueprint.css') }}?v=5">
+    <link rel="stylesheet" href="{{ asset('assets/gta-blueprint-components.css') }}?v=3">
 </head>
 <body class="theme117 theme117-error gta-blueprint gta-guest" data-portal-theme="117">
 <main>
