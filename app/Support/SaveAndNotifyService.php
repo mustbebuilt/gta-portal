@@ -79,7 +79,9 @@ class SaveAndNotifyService
             $add(User::find($session->cover_tutor_id), 'Cover Tutor');
         }
 
-        foreach (User::where('active', true)->where('role', 'admin')->orderBy('id')->get() as $admin) {
+        foreach (CommunicationDispatcher::selectStaffRecipients(
+            User::where('active', true)->where('role', 'admin')->orderBy('id')->get()
+        ) as $admin) {
             $add($admin, 'Centre Admin');
         }
 
@@ -1010,7 +1012,9 @@ class SaveAndNotifyService
 
     private static function resolveCentreManager(?TrainingSession $session): ?User
     {
-        $managers = User::where('active', true)->whereIn('role', ['manager', 'admin'])->orderBy('id')->get();
+        $managers = CommunicationDispatcher::selectStaffRecipients(
+            User::where('active', true)->whereIn('role', ['manager', 'admin'])->orderBy('id')->get()
+        );
         if ($session) {
             foreach ($managers as $u) {
                 if ($u->role === 'manager') {
@@ -1022,6 +1026,6 @@ class SaveAndNotifyService
             }
         }
 
-        return $managers->firstWhere('role', 'admin') ?? $managers->first();
+        return collect($managers)->firstWhere('role', 'admin') ?? ($managers[0] ?? null);
     }
 }

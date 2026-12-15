@@ -529,7 +529,9 @@ class DestinationSurveyService
             }
 
             if (! filled($access->certificate_arrangements)) {
-                foreach (User::where('active', true)->where('role', 'admin')->orderBy('id')->get() as $admin) {
+                foreach (CommunicationDispatcher::selectStaffRecipients(
+                    User::where('active', true)->where('role', 'admin')->orderBy('id')->get()
+                ) as $admin) {
                     $ad = CommunicationDispatcher::queue(
                         'CN-36',
                         'completion_destination',
@@ -589,11 +591,12 @@ class DestinationSurveyService
             }
         }
 
-        $fallback = User::where('active', true)
+        $fallbackCandidates = User::where('active', true)
             ->whereIn('role', ['careers_adviser', 'admin'])
             ->orderByRaw("CASE WHEN role = 'careers_adviser' THEN 0 ELSE 1 END")
             ->orderBy('id')
-            ->first();
+            ->get();
+        $fallback = CommunicationDispatcher::selectStaffRecipients($fallbackCandidates, single: true)[0] ?? null;
 
         return $fallback?->id;
     }

@@ -826,3 +826,10 @@ Schedule::command('gta:destination-surveys')
     ->timezone('Europe/London')
     ->withoutOverlapping(30)
     ->when(fn () => config('communications.enabled') === true && config('communications.completion_destination') === true);
+
+Artisan::command('gta:comms-pilot-check', function () {
+    $report = \App\Support\CommunicationsPilotAudit::inspect();
+    $this->line(json_encode($report, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
+
+    return 0;
+})->purpose('Read-only audit of Patch 08.2 switches, migrations, scheduler history, mail/job counts, Terms dates and centre cover gaps');

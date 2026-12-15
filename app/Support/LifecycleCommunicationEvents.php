@@ -238,8 +238,11 @@ class LifecycleCommunicationEvents
 
             if (UkWorkingCalendar::workingDaysBetween($session->session_date, $ukNow) >= 1) {
                 $escalationUser = ($session->cover_tutor_id ? User::find($session->cover_tutor_id) : null)
-                    ?? User::where('active', true)->whereIn('role', ['manager', 'admin'])->orderBy('id')->first();
-                if ($escalationUser) {
+                    ?? (CommunicationDispatcher::selectStaffRecipients(
+                        User::where('active', true)->whereIn('role', ['manager', 'admin'])->orderBy('id')->get(),
+                        single: true
+                    )[0] ?? null);
+                if ($escalationUser && $escalationUser->id !== $tutor?->id) {
                     $deliveries[] = self::sendSingle('CN-11', 'training_session_missing_mark', $session->id, max(1, (int) $session->version), $escalationUser, 'next_working_day_cover_manager', 'portal', [
                         'subject' => 'Overdue unmarked register: '.$session->name,
                         'lines' => ['Session "'.$session->name.'" still has '.$missing.' missing mark(s) on the next working day.'],
@@ -353,7 +356,7 @@ class LifecycleCommunicationEvents
         return $deliveries;
     }
 
-    /** CN-17: Work submitted (1 receipt per attempt; 7-day unmarked alerts Tutor & Manager ONLY, never apprentice). */
+    /** CN-17: Work submitted (1 receipt per attempt; 5wd initial / 3wd resubmission alerts Tutor & Manager ONLY, never apprentice). */
     public static function notifyWorkSubmitted(LearningTask $task, int $attempt = 1): array
     {
         $apprentice = $task->apprentice;
@@ -364,10 +367,13 @@ class LifecycleCommunicationEvents
         CommunicationDispatcher::cancelPendingForSource('learning_task_deadline', $task->id, null, 'task_submitted');
 
         $deliveries = [];
-        $recipients = array_filter([
+        $recipients = [];
+        foreach (array_filter([
             $apprentice->user_id ? User::find($apprentice->user_id) : null,
             $apprentice->tutor_id ? User::find($apprentice->tutor_id) : null,
-        ]);
+        ]) as $user) {
+            $recipients[$user->id] = $user;
+        }
 
         foreach ($recipients as $user) {
             $deliveries[] = self::sendSingle('CN-17', 'learning_task_submission', $task->id, max(1, $attempt), $user, 'submitted_attempt_'.$attempt, 'portal', [
@@ -381,14 +387,11 @@ class LifecycleCommunicationEvents
         return $deliveries;
     }
 
-    /** CN-17 late marking escalation (staff only). */
+    /** CN-17 late marking escalation (staff only: 5 UK working days initial / 3 UK working days resubmission). */
     public static function processLateMarkingPrompts(LearningTask $task, ?CarbonInterface $now = null): array
     {
         $ukNow = UkWorkingCalendar::toUk($now ?? now());
-        if ($task->status !== 'Awaiting marking' || ! $task->submitted_at) {
-            return [];
-        }
-        if (UkWorkingCalendar::toUk($task->submitted_at)->diffInDays($ukNow) < 7) {
+        if (! MarkingSla::isLate($task, $ukNow)) {
             return [];
         }
 
@@ -397,19 +400,52 @@ class LifecycleCommunicationEvents
             return [];
         }
 
-        $deliveries = [];
-        $staff = array_filter([
+        $isResub = MarkingSla::isResubmission($task);
+        $slaDays = MarkingSla::slaWorkingDays($task);
+        $stage = $isResub ? 'late_3wd_resubmission_marking' : 'late_5wd_initial_marking';
+        $kindLabel = $isResub ? 'resubmission' : 'initial submission';
+
+        $candidates = array_filter([
             $apprentice->tutor_id ? User::find($apprentice->tutor_id) : null,
-            User::where('active', true)->whereIn('role', ['manager', 'admin'])->orderBy('id')->first(),
+            ...CommunicationDispatcher::selectStaffRecipients(
+                User::where('active', true)->whereIn('role', ['manager', 'admin'])->orderBy('id')->get(),
+                single: true
+            ),
         ]);
+        $staff = [];
+        foreach ($candidates as $recipient) {
+            if ($recipient->active && ! AccountLifecycle::blocked($recipient)) {
+                $staff[$recipient->id] = $recipient;
+            }
+        }
+
+        $deliveries = [];
         foreach ($staff as $recipient) {
-            $deliveries[] = self::sendSingle('CN-17', 'learning_task_late_marking', $task->id, max(1, (int) $task->version), $recipient, 'late_7d_marking', 'portal', [
-                'subject' => 'Marking overdue (7+ days): '.$task->title,
-                'lines' => ['Submission for "'.$task->title.'" has waited 7+ calendar days for marking.'],
+            $deliveries[] = self::sendSingle('CN-17', 'learning_task_late_marking', $task->id, max(1, (int) $task->version), $recipient, $stage, 'portal', [
+                'subject' => 'Marking overdue ('.$slaDays.'+ working days '.$kindLabel.'): '.$task->title,
+                'lines' => ['Submission for "'.$task->title.'" has waited '.$slaDays.'+ UK working days ('.$kindLabel.') for marking.'],
                 'action_label' => 'Open marking queue',
                 'action_url' => route('marking.index'),
             ]);
         }
+
+        return $deliveries;
+    }
+
+    /** Sweep all tasks awaiting marking against the 5wd initial / 3wd resubmission SLA (CN-17). */
+    public static function processAllLateMarkingPrompts(?CarbonInterface $now = null): array
+    {
+        $deliveries = [];
+        LearningTask::where('status', 'Awaiting marking')
+            ->whereNotNull('submitted_at')
+            ->orderBy('id')
+            ->chunkById(100, function ($tasks) use (&$deliveries, $now): void {
+                foreach ($tasks as $task) {
+                    foreach (self::processLateMarkingPrompts($task, $now) as $delivery) {
+                        $deliveries[] = $delivery;
+                    }
+                }
+            });
 
         return $deliveries;
     }
@@ -422,6 +458,8 @@ class LifecycleCommunicationEvents
         if (! $apprentice || ! $learner || ! in_array($task->status, ['Approved', 'Referred'], true)) {
             return [];
         }
+
+        CommunicationDispatcher::cancelPendingForSource('learning_task_late_marking', $task->id, null, 'task_marked');
 
         $isReferred = $task->status === 'Referred';
         $revised = $task->resit_date?->format('j F Y') ?? $task->due_date?->format('j F Y') ?? 'as agreed with your Tutor';
@@ -646,7 +684,10 @@ class LifecycleCommunicationEvents
                 'action_label' => 'Book review',
                 'action_url' => route('apprentices.show', $apprentice->id),
             ]);
-        } elseif ($daysLeft <= 0 && ($mgr = User::where('active', true)->whereIn('role', ['manager', 'admin'])->orderBy('id')->first())) {
+        } elseif ($daysLeft <= 0 && ($mgr = CommunicationDispatcher::selectStaffRecipients(
+            User::where('active', true)->whereIn('role', ['manager', 'admin'])->orderBy('id')->get(),
+            single: true
+        )[0] ?? null)) {
             $deliveries[] = self::sendSingle('CN-23', 'review_due_unbooked', $apprentice->id, 1, $mgr, 'escalate_due_'.$dueDate, 'portal', [
                 'subject' => 'Review due date reached unbooked: '.$apprentice->first_name.' '.$apprentice->last_name,
                 'lines' => ['No progress review booking exists as of due reference '.$due->format('j F Y').'.'],
@@ -727,11 +768,18 @@ class LifecycleCommunicationEvents
             return false;
         }
 
-        $recipients = array_filter([
+        $candidates = array_filter([
             $apprentice->user_id ? User::find($apprentice->user_id) : null,
             $apprentice->tutor_id ? User::find($apprentice->tutor_id) : null,
-            User::where('active', true)->whereIn('role', ['inclusion_lead', 'inclusion_member', 'admin'])->orderBy('id')->first(),
+            ...(CommunicationDispatcher::selectStaffRecipients(
+                User::where('active', true)->whereIn('role', ['inclusion_lead', 'inclusion_member', 'admin'])->orderBy('id')->get(),
+                single: true
+            )),
         ]);
+        $recipients = [];
+        foreach ($candidates as $u) {
+            $recipients[$u->id] = $u;
+        }
 
         foreach ($recipients as $user) {
             self::sendSingle('CN-28', 'otj_shortfall', $apprentice->id, 1, $user, 'shortfall_alert', 'portal', [

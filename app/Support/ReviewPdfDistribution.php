@@ -103,6 +103,17 @@ final class ReviewPdfDistribution
             }
 
             $user = $info['user'];
+            if (CommunicationDispatcher::pilotIsolationActive() && ! CommunicationDispatcher::recipientAllowedByPilot($user)) {
+                $reason = 'Recipient excluded outside controlled pilot allow-list.';
+                $delivery->status = 'held';
+                $delivery->hold_reason = $reason;
+                $delivery->save();
+
+                $onHold($role, $reason);
+                $results[$role] = $delivery;
+                continue;
+            }
+
             $firstName = self::firstName($user->name);
             try {
                 $delivery->attempts++;

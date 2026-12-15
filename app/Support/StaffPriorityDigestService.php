@@ -118,15 +118,15 @@ class StaffPriorityDigestService
         $items = [];
 
         if (MarkingReminders::allowed($user)) {
-            $awaiting = MarkingReminders::query($user)->count();
-            $overdueMarking = MarkingReminders::query($user)
-                ->whereNotNull('submitted_at')
-                ->where('submitted_at', '<=', $ukNow->subDays(7)->utc())
-                ->count();
+            $awaitingTasks = MarkingReminders::query($user)
+                ->select(['learning_tasks.id', 'learning_tasks.status', 'learning_tasks.submitted_at', 'learning_tasks.submissions', 'learning_tasks.resit_date'])
+                ->get();
+            $awaiting = $awaitingTasks->count();
+            $overdueMarking = $awaitingTasks->filter(fn (LearningTask $task) => MarkingSla::isLate($task, $ukNow))->count();
             if ($awaiting > 0) {
                 $items[] = [
                     'kind' => 'marking',
-                    'label' => $awaiting.' task submission(s) awaiting marking ('.$overdueMarking.' overdue 7+ days)',
+                    'label' => $awaiting.' task submission(s) awaiting marking ('.$overdueMarking.' overdue — 5wd initial / 3wd resubmission)',
                     'count' => $awaiting,
                     'url' => route('marking.index', [], false),
                 ];

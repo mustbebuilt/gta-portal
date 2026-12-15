@@ -16,6 +16,11 @@ return [
     'sms_enabled' => (bool) env('GTA_COMMS_SMS_ENABLED', false),
 
     'sms_driver' => env('GTA_COMMS_SMS_DRIVER', 'simulated'),
+    'pilot_only' => (bool) env('GTA_COMMS_PILOT_ONLY', false),
+    'pilot_allowed_recipients' => array_values(array_filter(array_map(
+        static fn (string $email): string => strtolower(trim($email)),
+        explode(',', (string) env('GTA_COMMS_PILOT_RECIPIENTS', ''))
+    ))),
     'undo_window_seconds' => (int) env('GTA_COMMS_UNDO_SECONDS', 30),
     'help_phone' => '01302 832831',
     'from_name' => 'GTA Apprentice Portal',

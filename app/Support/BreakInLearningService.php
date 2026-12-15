@@ -576,10 +576,12 @@ class BreakInLearningService
         if ($break->owner_user_id && ($owner = User::find($break->owner_user_id)) && $owner->active) {
             $users[$owner->id] = $owner;
         }
-        foreach (User::where('active', true)->where('role', 'admin')->orderBy('id')->get() as $admin) {
+        foreach (CommunicationDispatcher::selectStaffRecipients(
+            User::where('active', true)->where('role', 'admin')->orderBy('id')->get()
+        ) as $admin) {
             $users[$admin->id] = $admin;
         }
 
-        return array_values($users);
+        return CommunicationDispatcher::selectStaffRecipients(array_values($users));
     }
 }

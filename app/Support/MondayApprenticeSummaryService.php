@@ -407,7 +407,9 @@ class MondayApprenticeSummaryService
 
     private static function alertAdmins(string $stage, string $weekMonday, string $subject, string $body): void
     {
-        $admins = User::where('active', true)->whereIn('role', ['admin', 'ceo'])->orderBy('id')->get();
+        $admins = CommunicationDispatcher::selectStaffRecipients(
+            User::where('active', true)->whereIn('role', ['admin', 'ceo'])->orderBy('id')->get()
+        );
         foreach ($admins as $admin) {
             $delivery = CommunicationDispatcher::queue(
                 'CN-08',

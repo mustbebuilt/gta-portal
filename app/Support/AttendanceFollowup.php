@@ -47,9 +47,10 @@ final class AttendanceFollowup
 
             $mark = $marks->get($apprentice->id);
 
-            // CN-12: Unexplained absence alert when marked A; cancel queued alerts if mark is corrected away from A.
+            // CN-12: Unexplained absence alert when marked A; cancel queued/unacknowledged alerts if mark is corrected away from A.
             if ($mark && $mark->code !== 'A') {
                 CommunicationDispatcher::cancelPendingForSource('attendance_absence_'.$apprentice->id, $session->id, $actor->id, 'attendance_mark_corrected');
+                self::cancelUnacknowledgedSameDayFollowup($apprentice, $session, $actor);
             }
             if ($mark && in_array($mark->code, ['O', 'T'], true)) {
                 CommunicationDispatcher::cancelPendingForSource('kept_at_work_issue', $apprentice->id, $actor->id, 'attendance_recovered');
@@ -200,7 +201,7 @@ final class AttendanceFollowup
         }
 
         if ($apprentice->tutor_id && ($tutor = User::find($apprentice->tutor_id))) {
-            $nextWd = UkWorkingCalendar::addWorkingDays(now(), 1);
+            $sameDay = UkWorkingCalendar::toUk(now());
             $td = CommunicationDispatcher::queue(
                 'CN-12',
                 'lifecycle_events',
@@ -208,17 +209,33 @@ final class AttendanceFollowup
                 $session->id,
                 1,
                 $tutor,
-                'tutor_next_wd_followup',
+                'tutor_same_day_followup',
                 'portal',
                 [
-                    'subject' => 'Follow up unexplained absence: '.$apprentice->first_name.' '.$apprentice->last_name,
+                    'subject' => 'Same-day follow-up: unexplained absence for '.$apprentice->first_name.' '.$apprentice->last_name,
                     'action_url' => route('attendance.show', $session),
-                    'scheduled_for' => $nextWd,
+                    'scheduled_for' => $sameDay,
                     'actor_user_id' => $actor->id,
-                    'payload' => ['lines' => ['Confirmed unexplained absence on '.$dateLabel.'. Follow up by the next working day if unresolved.']],
+                    'payload' => ['lines' => ['Confirmed unexplained absence on '.$dateLabel.'. Complete same-day Tutor follow-up if unresolved.']],
                 ]
             );
             CommunicationDispatcher::dispatch($td);
+        }
+    }
+
+    private static function cancelUnacknowledgedSameDayFollowup(Apprentice $apprentice, TrainingSession $session, User $actor): void
+    {
+        $rows = CommunicationDelivery::where('source_type', 'attendance_absence_'.$apprentice->id)
+            ->where('source_id', $session->id)
+            ->where('event_code', 'CN-12')
+            ->where('stage', 'tutor_same_day_followup')
+            ->whereNull('acknowledged_at')
+            ->whereIn('status', ['queued', 'held', 'provider_accepted'])
+            ->get();
+
+        foreach ($rows as $row) {
+            $row->update(['status' => 'cancelled', 'failure_reason' => 'attendance_mark_corrected']);
+            CommunicationDispatcher::recordEvent($row, 'cancelled', $actor->id, 'attendance_mark_corrected');
         }
     }
 
@@ -243,7 +260,29 @@ final class AttendanceFollowup
             }
         }
 
-        foreach ($recipients as $user) {
+        $hasAllocatedOwner = $action->support_concern_id !== null
+            || collect($action->history ?? [])->contains(fn ($h) => ($h['event'] ?? null) === 'owner_allocated');
+
+        $leads = [];
+        $leadIds = [];
+        if (! $hasAllocatedOwner) {
+            $leads = CommunicationDispatcher::selectStaffRecipients(
+                $retentionUsers->filter(fn (User $u) => SupportAccess::lead($u, $apprentice))
+            );
+            if ($leads === []) {
+                $leads = CommunicationDispatcher::selectStaffRecipients(
+                    User::where('active', true)->whereIn('role', ['inclusion_lead', 'admin'])->orderBy('id')->get(),
+                    single: true
+                );
+            }
+            $leadIds = array_map(static fn (User $lead): int => $lead->id, $leads);
+        }
+
+        // Remove duplicate CN-13 alerts when a lead receives the same-day unallocated escalation.
+        foreach (CommunicationDispatcher::selectStaffRecipients(array_values($recipients)) as $user) {
+            if (in_array($user->id, $leadIds, true)) {
+                continue;
+            }
             $d = CommunicationDispatcher::queue(
                 'CN-13',
                 'lifecycle_events',
@@ -263,14 +302,7 @@ final class AttendanceFollowup
             CommunicationDispatcher::dispatch($d);
         }
 
-        $hasAllocatedOwner = $action->support_concern_id !== null
-            || collect($action->history ?? [])->contains(fn ($h) => ($h['event'] ?? null) === 'owner_allocated');
-
-        if (! $hasAllocatedOwner) {
-            $leads = $retentionUsers->filter(fn (User $u) => SupportAccess::lead($u, $apprentice));
-            if ($leads->isEmpty()) {
-                $leads = User::where('active', true)->whereIn('role', ['inclusion_lead', 'admin'])->orderBy('id')->limit(1)->get();
-            }
+        if ($leads !== []) {
             $escalationStage = substr('unalloc_'.$pairStage, 0, 40);
             foreach ($leads as $lead) {
                 $ed = CommunicationDispatcher::queue(
@@ -356,10 +388,10 @@ final class AttendanceFollowup
         }
 
         if ($alreadyContacted) {
-            foreach ($retentionUsers as $retUser) {
-                if (! SupportAccess::hasRetention($retUser, $apprentice)) {
-                    continue;
-                }
+            $allowedRet = CommunicationDispatcher::selectStaffRecipients(
+                collect($retentionUsers)->filter(fn (User $u) => SupportAccess::hasRetention($u, $apprentice))
+            );
+            foreach ($allowedRet as $retUser) {
                 $d = CommunicationDispatcher::queue(
                     'CN-14',
                     'lifecycle_events',

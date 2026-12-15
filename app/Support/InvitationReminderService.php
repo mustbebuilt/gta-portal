@@ -75,7 +75,9 @@ class InvitationReminderService
             }
 
             if (UkWorkingCalendar::workingDaysBetween($anchor, $now) >= 5 && $tracking->escalated_day5_at === null) {
-                $admins = User::where('active', true)->whereIn('role', ['admin', 'ceo'])->orderBy('id')->get();
+                $admins = CommunicationDispatcher::selectStaffRecipients(
+                    User::where('active', true)->whereIn('role', ['admin', 'ceo'])->orderBy('id')->get()
+                );
                 foreach ($admins as $admin) {
                     $esc = CommunicationDispatcher::queue(
                         'CN-01',

@@ -33,6 +33,74 @@ class CommunicationDispatcher
         ]));
     }
 
+    /** @return list<string> */
+    public static function pilotAllowedEmails(): array
+    {
+        $configured = config('communications.pilot_allowed_recipients', []);
+        if (is_string($configured)) {
+            $configured = explode(',', $configured);
+        }
+        if (! is_array($configured)) {
+            return [];
+        }
+
+        $emails = [];
+        foreach ($configured as $email) {
+            if (! is_string($email)) {
+                continue;
+            }
+            $normalized = strtolower(trim($email));
+            if ($normalized !== '') {
+                $emails[$normalized] = $normalized;
+            }
+        }
+
+        return array_values($emails);
+    }
+
+    public static function pilotIsolationActive(): bool
+    {
+        return config('communications.pilot_only') === true
+            || self::pilotAllowedEmails() !== [];
+    }
+
+    public static function recipientAllowedByPilot(?User $user): bool
+    {
+        if (! self::pilotIsolationActive()) {
+            return true;
+        }
+        if (! $user || ! filled($user->email)) {
+            return false;
+        }
+
+        return in_array(strtolower(trim($user->email)), self::pilotAllowedEmails(), true);
+    }
+
+    /**
+     * Filter & deduplicate staff/fallback recipients, strictly excluding non-pilot staff when pilot isolation is active.
+     *
+     * @param  iterable<int, ?User>  $candidates
+     * @return list<User>
+     */
+    public static function selectStaffRecipients(iterable $candidates, bool $single = false): array
+    {
+        $selected = [];
+        foreach ($candidates as $candidate) {
+            if (! $candidate instanceof User || ! $candidate->active || AccountLifecycle::blocked($candidate)) {
+                continue;
+            }
+            if (! self::recipientAllowedByPilot($candidate)) {
+                continue;
+            }
+            $selected[$candidate->id] = $candidate;
+            if ($single) {
+                break;
+            }
+        }
+
+        return array_values($selected);
+    }
+
     public static function workflowEnabled(string $workflow): bool
     {
         return config('communications.enabled') === true
@@ -133,6 +201,13 @@ class CommunicationDispatcher
         if (! $recipient || ! $recipient->active || AccountLifecycle::blocked($recipient)) {
             $delivery->update(['status' => 'suppressed', 'failure_reason' => 'recipient_inactive_or_restricted']);
             self::recordEvent($delivery, 'suppressed', null, 'Recipient inactive or restricted');
+
+            return $delivery;
+        }
+
+        if (! self::recipientAllowedByPilot($recipient)) {
+            $delivery->update(['status' => 'suppressed', 'failure_reason' => 'excluded_outside_pilot']);
+            self::recordEvent($delivery, 'suppressed', null, 'Recipient excluded outside controlled pilot allow-list');
 
             return $delivery;
         }
