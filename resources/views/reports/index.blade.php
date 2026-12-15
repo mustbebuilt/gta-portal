@@ -1,7 +1,7 @@
 @extends('layout')
 @section('title','Reports')
 @section('content')
-<header class="page-heading"><div><h1>Reports</h1><p>Choose a report, then open the records behind the figures.</p></div>@if(\App\Support\LearningAccess::manager(auth()->user()) || \App\Support\CentreManagerAccess::policy(auth()->user()) !== null)<div class="toolbar"><a class="button primary" href="{{ route('management-performance.index') }}">Management &amp; Performance Report</a></div>@endif</header>
+<header class="page-heading"><div><h1>Reports</h1><p>Choose a report, then open the records behind the figures.</p></div>@if(\App\Support\LearningAccess::manager(auth()->user()) || \App\Support\CentreManagerAccess::policy(auth()->user()) !== null || \App\Support\DestinationOutcomesReportService::canView(auth()->user()))<div class="toolbar">@if(\App\Support\DestinationOutcomesReportService::canView(auth()->user()))<a class="button" href="{{ route('destination-outcomes.report') }}">Destination Outcomes</a>@endif @if(\App\Support\LearningAccess::manager(auth()->user()) || \App\Support\CentreManagerAccess::policy(auth()->user()) !== null)<a class="button primary" href="{{ route('management-performance.index') }}">Management &amp; Performance Report</a>@endif</div>@endif</header>
 @php
     $categories = [
         'Who needs attention?' => ['dashboard.report', 'training-gaps72.index', 'support.report', 'retention.employer-attendance'],

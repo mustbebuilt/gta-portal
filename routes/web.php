@@ -108,6 +108,9 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/privacy-information', [PortalPrivacyController::class, 'public'])->name('privacy.public');
+Route::get('/destination-update/{token}', [\App\Http\Controllers\DestinationSurveyController::class, 'show'])->where('token', '[A-Za-z0-9]{64}')->name('destination-update.show');
+Route::post('/destination-update/{token}', [\App\Http\Controllers\DestinationSurveyController::class, 'submit'])->middleware('throttle:15,1')->where('token', '[A-Za-z0-9]{64}')->name('destination-update.submit');
+Route::post('/destination-update/{token}/opt-out', [\App\Http\Controllers\DestinationSurveyController::class, 'optOut'])->middleware('throttle:15,1')->where('token', '[A-Za-z0-9]{64}')->name('destination-update.opt-out');
 Route::get('/terms', [PortalTermsController::class, 'showPublic'])->name('terms.public');
 Route::get('/terms/locked', [PortalTermsController::class, 'locked'])->name('terms.locked');
 Route::get('/', fn (Request $r) => $r->user() ? SessionController::destination($r, $r->user()) : redirect()->route('login'));
@@ -720,6 +723,13 @@ Route::middleware(['auth', ActiveAccount::class, RequireSecondFactor::class, Req
     Route::post('/concerns/{concern}/formal-review', [SupportController::class, 'formalMarkerReview'])->name('support.marker-review');
     Route::post('/concerns/{concern}/complete-action', [SupportController::class, 'completeMarkerAction'])->name('support.complete-action');
     Route::get('/reports/achievers-and-leavers', [AchieversAndLeaversController::class, 'index'])->name('achievers-leavers.index');
+    Route::get('/reports/destination-outcomes', [\App\Http\Controllers\DestinationOutcomesReportController::class, 'index'])->name('destination-outcomes.report');
+    Route::get('/apprentices/{apprentice}/breaks', [\App\Http\Controllers\BreakInLearningController::class, 'show'])->whereNumber('apprentice')->name('breaks.show');
+    Route::post('/apprentices/{apprentice}/breaks', [\App\Http\Controllers\BreakInLearningController::class, 'store'])->whereNumber('apprentice')->name('breaks.store');
+    Route::post('/breaks/{break}/plan', [\App\Http\Controllers\BreakInLearningController::class, 'updatePlan'])->whereNumber('break')->name('breaks.update-plan');
+    Route::post('/breaks/{break}/reply', [\App\Http\Controllers\BreakInLearningController::class, 'reply'])->whereNumber('break')->name('breaks.reply');
+    Route::post('/breaks/{break}/confirm-return', [\App\Http\Controllers\BreakInLearningController::class, 'confirmReturn'])->whereNumber('break')->name('breaks.confirm-return');
+    Route::post('/apprentices/{apprentice}/post-completion', [\App\Http\Controllers\DestinationSurveyController::class, 'storePostCompletion'])->whereNumber('apprentice')->name('post-completion.store');
     Route::get('/reports/retention', [RetentionReportController::class, 'report'])->name('retention.report');
     Route::get('/reports/retention/monthly-insights', [\App\Http\Controllers\MonthlyRetentionInsightsController::class, 'index'])->name('retention.monthly-insights');
     Route::post('/reports/retention/monthly-insights/actions', [\App\Http\Controllers\MonthlyRetentionInsightsController::class, 'storeAction'])->name('retention.monthly-insights.actions.store');
