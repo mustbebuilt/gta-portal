@@ -152,7 +152,8 @@ class ProgressReviewController extends Controller
         $draftIds = $reviews->pluck('id');
         $packets = $draftIds->isEmpty()
             ? collect()
-            : \App\Models\ElectronicReviewPacket::whereIn('progress_review_draft_id', $draftIds)
+            : \App\Models\ElectronicReviewPacket::with('signers:id,packet_id,role,state,attested_at')
+                ->whereIn('progress_review_draft_id', $draftIds)
                 ->orderByDesc('created_at')->orderByDesc('id')->get()
                 ->groupBy('progress_review_draft_id')->map->first();
         $signedRecords = $draftIds->isEmpty()

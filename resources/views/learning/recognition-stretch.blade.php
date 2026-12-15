@@ -108,11 +108,13 @@
                     <form method="post" action="{{ route('recognition-stretch.blue.confirm', $apprentice) }}">
                         @csrf
                         @if($pendingNomination)<input type="hidden" name="nomination_id" value="{{ $pendingNomination->id }}">@endif
-                        <p><strong>Select two distinct assessed examples from the last {{ $brag['recent_days'] ?? 120 }} days, including at least one practical or workplace example:</strong></p>
+                        @php($windowLabel = $brag['recent_window_label'] ?? ('from the last '.($brag['recent_days'] ?? 120).' days'))
+                        @php($staleLabel = ($brag['bounded_by_last_review'] ?? false) ? ' · before last completed review ('.$brag['last_review_meeting'].')' : ' · older than '.($brag['recent_days'] ?? 120).' days')
+                        <p><strong>Select two distinct assessed examples {{ $windowLabel }}, including at least one practical or workplace example:</strong></p>
                         @forelse($brag['candidates'] as $candidate)
                             <label class="check">
                                 <input type="checkbox" name="evidence_refs[]" value="{{ $candidate['ref'] }}" @checked(in_array($candidate['ref'], old('evidence_refs', collect($pendingNomination?->evidence_items ?? [])->pluck('ref')->all()), true)) @disabled(!$candidate['recent'])>
-                                <span><strong>{{ $candidate['kind'] }}</strong> · <a href="{{ $candidate['url'] }}">{{ $candidate['label'] }}</a> ({{ $candidate['outcome'] }}{{ $candidate['date'] ? ', '.$candidate['date'] : '' }}){{ $candidate['recent'] ? '' : ' · older than '.($brag['recent_days'] ?? 120).' days' }}</span>
+                                <span><strong>{{ $candidate['kind'] }}</strong> · <a href="{{ $candidate['url'] }}">{{ $candidate['label'] }}</a> ({{ $candidate['outcome'] }}{{ $candidate['date'] ? ', '.$candidate['date'] : '' }}){{ $candidate['recent'] ? '' : $staleLabel }}</span>
                             </label>
                         @empty
                             <p class="muted">No Tutor-approved tasks, approved workplace achievements or completed stretch challenges are available yet.</p>
@@ -123,7 +125,7 @@
                         <textarea id="blue-reason" name="reason" minlength="20" required>{{ old('reason') }}</textarea>
                         <label class="check">
                             <input type="checkbox" name="date_confirmed" value="1" required>
-                            <span>I confirm the recognition date and that both examples were assessed in the last {{ $brag['recent_days'] ?? 120 }} days.</span>
+                            <span>I confirm the recognition date and that both examples were assessed {{ $windowLabel }}.</span>
                         </label>
                         <p class="muted">Blue is reconsidered at the next progress review.</p>
                         <button type="submit" class="primary" @disabled(!$brag['blue_eligible'])>Confirm Blue recognition</button>

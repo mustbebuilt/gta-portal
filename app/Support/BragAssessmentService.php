@@ -163,7 +163,8 @@ final class BragAssessmentService
             : collect();
 
         $todayStr = today()->toDateString();
-        $recentFrom = today()->subDays(self::recentDays())->toDateString();
+        $recentCapFrom = today()->subDays(self::recentDays())->toDateString();
+        $reviewCycles = SignedReviews::cyclesSummaryByApprentice($ids);
         $fromAttendance = today()->subWeeks(11)->startOfWeek()->toDateString();
         $out = [];
 
@@ -177,17 +178,25 @@ final class BragAssessmentService
             $ledger,
             $recognitionsByApprentice,
             $completedStretchByApprentice,
+            $reviewCycles,
             $attTarget,
             $attAmberFloor,
             $otjFlagThreshold,
             $todayStr,
-            $recentFrom,
+            $recentCapFrom,
             $fromAttendance,
             &$out
         ): void {
             foreach ($people as $a) {
                 $appTasks = $tasksByApprentice->get($a->id, collect());
                 $knownTasks = $appTasks->filter(fn ($t) => ($t->template['kind'] ?? 'source-pending') !== 'source-pending');
+
+                $lastReviewMeeting = $reviewCycles[$a->id]['last_meeting'] ?? null;
+                $boundedByReview = is_string($lastReviewMeeting) && $lastReviewMeeting > $recentCapFrom && $lastReviewMeeting <= $todayStr;
+                $recentFrom = $boundedByReview ? $lastReviewMeeting : $recentCapFrom;
+                $recentWindowLabel = $boundedByReview
+                    ? 'since the last completed review on '.$lastReviewMeeting.' (capped at '.self::recentDays().' days)'
+                    : 'from the last '.self::recentDays().' days';
 
                 $excludedUnreleased = 0;
                 $excludedMarkingDelays = 0;
@@ -348,7 +357,7 @@ final class BragAssessmentService
                     $blueRequirements[] = 'Core occupational progress must be on track (Green) with no unexplained overdue mandatory work.';
                 }
                 if (count($recentCandidates) < 2) {
-                    $blueRequirements[] = 'Two distinct assessed examples from the last '.self::recentDays().' days are needed.';
+                    $blueRequirements[] = 'Two distinct assessed examples '.$recentWindowLabel.' are needed.';
                 }
                 if (! $hasPracticalOrWorkplace) {
                     $blueRequirements[] = 'At least one recent example must be a practical or workplace example.';
@@ -374,6 +383,10 @@ final class BragAssessmentService
                     'blue_requirements' => $blueRequirements,
                     'blue_suspended' => $blueSuspended,
                     'recent_days' => self::recentDays(),
+                    'recent_from' => $recentFrom,
+                    'last_review_meeting' => $lastReviewMeeting,
+                    'bounded_by_last_review' => $boundedByReview,
+                    'recent_window_label' => $recentWindowLabel,
                     'candidates' => array_values($candidates),
                     'assessed_evidence_count' => $assessedEvidenceCount,
                     'attendance_percent' => $attPct,
@@ -443,7 +456,7 @@ final class BragAssessmentService
         }
         if (collect($chosen)->contains(fn ($c) => ! $c['recent'])) {
             throw ValidationException::withMessages([
-                'evidence_refs' => 'Each example must have been assessed in the last '.self::recentDays().' days.',
+                'evidence_refs' => 'Each example must have been assessed '.($eval['recent_window_label'] ?? ('in the last '.self::recentDays().' days')).'.',
             ]);
         }
         if (! collect($chosen)->contains(fn ($c) => in_array($c['category'], ['practical', 'workplace'], true))) {

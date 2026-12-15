@@ -52,13 +52,28 @@ class StaffWorkflowController extends Controller
                 && ($user->role === 'mentor' || $mentorDuties->has($user->id));
             $canAttend = fn (User $user): bool => $user->active && (in_array($user->role, ['admin', 'ceo', 'tutor'], true) || $hasMentorDuty($user));
             $owners = $candidates->filter($canAttend)->reject($isBlocked)->values();
+            $delegatedMap = [];
+            $tutorCandidateIds = $candidates->where('role', 'tutor')->pluck('id')->all();
+            if ($r->user()->role === 'tutor' && ! in_array($r->user()->id, $tutorCandidateIds, true)) {
+                $tutorCandidateIds[] = $r->user()->id;
+            }
+            if ($tutorCandidateIds !== []) {
+                $nowPoint = now();
+                foreach (\App\Models\StaffTemporaryDelegation::whereIn('delegate_user_id', $tutorCandidateIds)
+                    ->whereNull('revoked_at')
+                    ->where('starts_at', '<=', $nowPoint)
+                    ->where('expires_at', '>', $nowPoint)
+                    ->get(['delegate_user_id', 'apprentice_id']) as $del) {
+                    $delegatedMap[(int) $del->delegate_user_id][(int) $del->apprentice_id] = true;
+                }
+            }
             $trainingKinds = ['attendance', 'task', 'marking', 'action', 'progress', 'employer'];
-            $canOwn = function (User $user, Apprentice $person, bool $trainingKind) use ($hasMentorDuty): bool {
+            $canOwn = function (User $user, Apprentice $person, bool $trainingKind) use ($hasMentorDuty, $delegatedMap): bool {
                 if (\App\Support\LearningAccess::manager($user)) {
                     return true;
                 }
                 if ($trainingKind) {
-                    return \App\Support\LearningAccess::tutor($user, $person);
+                    return $user->active && $user->role === 'tutor' && ($person->tutor_id === $user->id || isset($delegatedMap[$user->id][$person->id]));
                 }
 
                 return ($person->tutor_id === $user->id && $user->role === 'tutor')
@@ -88,7 +103,7 @@ class StaffWorkflowController extends Controller
         $nextRegister = in_array($r->user()->role, ['admin', 'ceo', 'tutor'], true)
             ? \App\Support\Workday83::nextRegister($r->user()) : null;
 
-        return response()->view('staff-workflow.attention', ['nextRegister' => $nextRegister, 'position' => $position, 'rows' => $list, 'view' => $view, 'reason' => $reason, 'q' => $q, 'ownersBySource' => $ownersBySource, 'openFollowups' => $openFollowups])->header('Cache-Control', 'no-store, private');
+        return response()->view('staff-workflow.attention', ['nextRegister' => $nextRegister, 'position' => $position, 'rows' => $list, 'view' => $view, 'reason' => $reason, 'q' => $q, 'ownersBySource' => $ownersBySource, 'openFollowups' => $openFollowups, 'visibleApprenticeIds' => Apprentice::visibleTo($r->user())->pluck('id')])->header('Cache-Control', 'no-store, private');
     }
 
     private function check(Request $r, Apprentice $a, ProgressReviewDraft $review): void

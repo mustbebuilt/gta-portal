@@ -53,6 +53,32 @@ Artisan::command('gta:otj-stage-b-preview', function () {
     $awaitingMarksCount = 0;
     $excludedWithZeroHoursOrNotesCount = 0;
 
+    $stageBChangesFor = static function (TrainingSession $session): array {
+        $apprenticeRefs = \App\Models\Apprentice::whereIn('id', $session->marks->pluck('apprentice_id')->all())
+            ->pluck('reference', 'id');
+
+        return $session->marks->map(fn ($mark) => [
+            'apprentice_id' => (int) $mark->apprentice_id,
+            'apprentice_reference' => $apprenticeRefs->get($mark->apprentice_id),
+            'code' => $mark->code,
+            'before' => [
+                'otj_confirmed' => (bool) $mark->otj_confirmed,
+                'otj_decision' => $mark->otj_decision,
+                'otj_minutes' => $mark->otj_minutes,
+                'ledger_state' => 'OTJ not confirmed',
+                'pending_source_delta' => 1,
+            ],
+            'proposed_after' => [
+                'otj_confirmed' => false,
+                'otj_decision' => 'explicit_none',
+                'otj_minutes' => 0,
+                'ledger_state' => 'No eligible OTJ',
+                'pending_source_delta' => 0,
+                'recorded_minutes_change' => 0,
+            ],
+        ])->values()->all();
+    };
+
     foreach ($sessions as $session) {
         if (! $session->ended() || $session->marks->isEmpty()) {
             continue;
@@ -68,6 +94,7 @@ Artisan::command('gta:otj-stage-b-preview', function () {
         ];
 
         if ($basis === 'none') {
+            $entry['stage_b_change_preview'] = $stageBChangesFor($session);
             $eligibleSessions[] = $entry;
             $eligibleMarksCount += $markCount;
         } else {
@@ -104,6 +131,7 @@ Artisan::command('gta:otj-stage-b-preview', function () {
             'attended_unconfirmed_count' => $r1309Count,
             'zero_hours_or_notes_count' => $r1309ZeroOrNotes,
             'status' => $r1309Eligible ? 'eligible_explicit_none' : 'unchanged_awaiting_confirmation',
+            'stage_b_change_preview' => $r1309Eligible ? $stageBChangesFor($r1309) : [],
         ];
     }
 

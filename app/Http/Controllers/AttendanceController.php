@@ -41,6 +41,33 @@ class AttendanceController extends Controller
         return Access::manager($r->user()) || ($r->user()->role === 'tutor' && $group->tutor_id === $r->user()->id);
     }
 
+    private function latestSavedOtjDecision(TrainingSession $session): array
+    {
+        $events = ['register_saved', 'register_draft_saved', 'attendance_saved', 'submitted', 'attendance_corrected'];
+        $last = collect($session->history ?? [])
+            ->filter(fn ($event) => is_array($event) && in_array($event['event'] ?? null, $events, true))
+            ->last();
+
+        $basis = $last['otj_basis'] ?? null;
+
+        return [
+            'basis' => is_string($basis) && in_array($basis, ['planned', 'mixed', 'none', 'individual'], true) ? $basis : null,
+            'group_minutes' => isset($last['group_otj_minutes']) && is_numeric($last['group_otj_minutes']) ? (int) $last['group_otj_minutes'] : null,
+        ];
+    }
+
+    private function latestCommittedOtjBasis(TrainingSession $session): ?string
+    {
+        $events = ['register_saved', 'attendance_saved', 'submitted', 'attendance_corrected'];
+        $last = collect($session->history ?? [])
+            ->filter(fn ($event) => is_array($event) && in_array($event['event'] ?? null, $events, true))
+            ->last();
+
+        $basis = $last['otj_basis'] ?? null;
+
+        return is_string($basis) && in_array($basis, ['planned', 'mixed', 'none', 'individual'], true) ? $basis : null;
+    }
+
     private function sessionAllowed(Request $r, TrainingSession $s): bool
     {
         return RegisterFollowup::canOpen($r->user(), $s);
@@ -263,9 +290,12 @@ class AttendanceController extends Controller
             : ($sowResolution['week'] ?? $sowSuggested);
         $memberProgress = \App\Support\SchemeOfWork120::progressIndicators($members);
         $markerCounts = \App\Support\RegisterMarkerBadges::countsForApprentices($members->pluck('id')->map(fn ($id) => (int) $id)->all());
+        $savedOtj = $this->latestSavedOtjDecision($session);
 
         return view('attendance.session', [
             'session' => $session,
+            'savedOtjBasis' => $savedOtj['basis'],
+            'savedGroupOtjMinutes' => $savedOtj['group_minutes'],
             'nextScope83' => Workday83::registerScope($r->query()),
             'nextRegister83' => Workday83::nextRegister($r->user(), $session->id, Workday83::registerScope($r->query())),
             'structuredTraining' => $training,
@@ -538,7 +568,9 @@ class AttendanceController extends Controller
                 }
                 $r->validate(['weekly_confirmed' => ['accepted']]);
             }
-            $unchanged = ! $isDraft && ! $breaksChanged && ! $trainingChanged && $before && RegisterPayload::same($before, $writes, $s->delivered_learning, $data['delivered_learning'] ?? null);
+            $previousCommittedBasis = $this->latestCommittedOtjBasis($s);
+            $otjBasisChanged = $previousCommittedBasis !== null && $previousCommittedBasis !== $basis;
+            $unchanged = ! $isDraft && ! $breaksChanged && ! $trainingChanged && ! $otjBasisChanged && $before && RegisterPayload::same($before, $writes, $s->delivered_learning, $data['delivered_learning'] ?? null);
             if (! $unchanged) {
                 if (! $isDraft && $before && ! filled($data['correction_reason'] ?? null)) {
                     throw ValidationException::withMessages(['correction_reason' => 'Explain the correction to this saved register.']);

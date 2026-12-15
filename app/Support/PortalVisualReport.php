@@ -16,6 +16,20 @@ use Illuminate\Support\Facades\DB;
 
 class PortalVisualReport
 {
+    private static function restrictedCentrePolicy(User $u): ?array
+    {
+        if (in_array($u->role, ['admin', 'ceo', 'apprentice'], true)) {
+            return null;
+        }
+
+        $policy = CentreManagerAccess::policy($u);
+
+        return ($policy !== null && ! $policy['administrator']
+            && (in_array('attendance', $policy['areas'], true) || in_array('training', $policy['areas'], true)))
+            ? $policy
+            : null;
+    }
+
     public static function allowed(User $u): bool
     {
         if (! $u->active) {
@@ -24,18 +38,15 @@ class PortalVisualReport
         if (in_array($u->role, ['admin', 'ceo', 'tutor', 'apprentice'], true)) {
             return true;
         }
-        $policy = CentreManagerAccess::policy($u);
 
-        return $policy !== null && (in_array('attendance', $policy['areas'], true) || in_array('training', $policy['areas'], true));
+        return self::restrictedCentrePolicy($u) !== null;
     }
 
     public static function scopedQuery(User $u): Builder
     {
-        if ($u->role === 'manager') {
-            $policy = CentreManagerAccess::policy($u);
-            abort_unless($policy !== null && (in_array('attendance', $policy['areas'], true) || in_array('training', $policy['areas'], true)), 403);
-
-            return Apprentice::query()->when(! $policy['administrator'], fn (Builder $q) => $q->whereIn('tutor_group_id', $policy['groups']));
+        $policy = self::restrictedCentrePolicy($u);
+        if ($policy !== null) {
+            return Apprentice::query()->whereIn('tutor_group_id', $policy['groups']);
         }
 
         return Apprentice::visibleTo($u);
@@ -45,7 +56,7 @@ class PortalVisualReport
     {
         $u = PortalActions::actor($r->user());
         abort_unless(self::allowed($u), 403);
-        $policy = $u->role === 'manager' ? CentreManagerAccess::policy($u) : null;
+        $policy = self::restrictedCentrePolicy($u);
         if ($u->role === 'apprentice') {
             abort_unless(ApprenticeExperience::profile($u), 409, 'Ask GTA to check your single linked apprentice profile.');
         }

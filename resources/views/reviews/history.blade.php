@@ -61,6 +61,10 @@
                             <td>
                                 @if($record && $record->checked_at)
                                     Complete
+                                    @if(($record->snapshot['completion_trigger'] ?? null) === 'legacy_reconciliation' && $packet)
+                                        @php($finalSigAt = $packet->signers->where('state', 'Signed')->whereNotNull('attested_at')->sortBy('attested_at')->last()?->attested_at)
+                                        <br><small class="muted">Final signature {{ $finalSigAt?->timezone(config('app.timezone'))?->format('d M Y H:i') }} · Reconciled {{ $record->checked_at->timezone(config('app.timezone'))->format('d M Y H:i') }}</small>
+                                    @endif
                                 @elseif($packet)
                                     Signing ({{ $packet->state }})
                                 @else

@@ -50,7 +50,10 @@
     </details>
 @endif
 @php
-    $otjBasis = old('otj_basis', $session->marks->isNotEmpty() ? 'individual' : ($usePlannedOtjByDefault ? 'planned' : 'mixed'));
+    $effectiveSavedBasis = ($savedOtjBasis ?? null) === 'planned' && ! isset($sowCatalogue['weeks'][0]['planned_otj_minutes'])
+        ? 'mixed'
+        : ($savedOtjBasis ?? null);
+    $otjBasis = old('otj_basis', $effectiveSavedBasis ?? ($session->marks->isNotEmpty() ? 'individual' : ($usePlannedOtjByDefault ? 'planned' : 'mixed')));
 @endphp
 @include('attendance.structured-training')
 <section class="panel register120-attendance" aria-labelledby="register-attendance-title">
@@ -120,7 +123,7 @@
     </div>
     <div data-group-otj-minutes>
         <label for="group-otj-minutes">Actual eligible minutes for the group</label>
-        <input id="group-otj-minutes" name="group_otj_minutes" type="number" min="1" step="1" value="{{ old('group_otj_minutes') }}">
+        <input id="group-otj-minutes" name="group_otj_minutes" type="number" min="1" step="1" value="{{ old('group_otj_minutes', $otjBasis === 'mixed' ? ($savedGroupOtjMinutes ?? null) : null) }}">
     </div>
 </div>
 <p class="muted">Group minutes apply to full attendance. Open an apprentice’s attendance details for late arrival, early departure, technical courses or missed vocational training.</p>

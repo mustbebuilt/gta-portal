@@ -12,7 +12,7 @@
         }
         $todayRegisterSession = $todayQuery->orderBy('start_time')->orderBy('id')->first();
 
-        $visibleIds = \App\Models\Apprentice::visibleTo($dailyUser)->pluck('id');
+        $visibleIds = $visibleApprenticeIds ?? \App\Models\Apprentice::visibleTo($dailyUser)->pluck('id');
         if ($visibleIds->isNotEmpty()) {
             $nextMarkingTask = \App\Models\LearningTask::whereIn('apprentice_id', $visibleIds)
                 ->where('status', 'Awaiting marking')

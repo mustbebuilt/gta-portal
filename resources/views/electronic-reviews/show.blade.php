@@ -13,6 +13,8 @@
     $awaiting = $signers->where('state', 'Pending')->map(fn ($s) => $roles[$s->role].' ('.$s->expected_name.')')->join(', ', ' and ');
     $signed = $signers->where('state', 'Signed')->count();
     $completedAutomatically = ($packet->completion['basis'] ?? null) === 'third_signature';
+    $isLegacyReconciled = ($packet->completion['trigger'] ?? null) === 'legacy_reconciliation';
+    $finalSignatureAt = $signers->where('state', 'Signed')->whereNotNull('attested_at')->sortBy('attested_at')->last()?->attested_at;
     $signingVersion = $packet->snapshot['binding']['review_version'] ?? null;
 @endphp
 
@@ -49,10 +51,12 @@
         <p>GTA can check the reason and issue a corrected review if needed.</p>
     @elseif($packet->state === 'Checked')
         <h2 id="signoff-status">Review complete</h2>
-        @if($completedAutomatically)
-            <p>Completed automatically when the third signature was recorded on {{ $packet->checked_at?->format('d M Y H:i') }}. The signed copy is locked.</p>
+        @if($completedAutomatically && $isLegacyReconciled)
+            <p>Final signature recorded on {{ $finalSignatureAt?->timezone(config('app.timezone'))?->format('d M Y H:i') }}. Legacy completion reconciled on {{ $packet->checked_at?->timezone(config('app.timezone'))?->format('d M Y H:i') }}. The signed copy is locked.</p>
+        @elseif($completedAutomatically)
+            <p>Completed automatically when the third signature was recorded on {{ $packet->checked_at?->timezone(config('app.timezone'))?->format('d M Y H:i') }}. The signed copy is locked.</p>
         @else
-            <p>Independently checked {{ $packet->checked_at?->format('d M Y H:i') }}.</p>
+            <p>Independently checked {{ $packet->checked_at?->timezone(config('app.timezone'))?->format('d M Y H:i') }}.</p>
         @endif
         <a class="button primary" href="{{ route('electronic-reviews.pdf', $packet) }}">Download signed review PDF</a>
     @elseif($packet->state === 'All signed')
