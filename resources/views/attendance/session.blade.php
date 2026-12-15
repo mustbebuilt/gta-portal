@@ -2,7 +2,7 @@
 @section('title',$session->name)
 @section('content')
 <link rel="stylesheet" href="{{ asset('assets/register120.css') }}?v=128-register-1">
-<header class="page-heading"><div><p class="eyebrow">Apprentice Register</p><h1>{{ $session->group->name }}</h1><p>{{ $session->session_date->format('d M Y') }} · {{ $session->start_time }}–{{ $session->end_time }}</p><span class="status">{{ $session->registerStatusLabel() }}</span></div><a class="button" href="{{ route('attendance.index', $nextScope83) }}">Back to sessions</a></header>
+<header class="page-heading"><div><p class="eyebrow">Apprentice Register</p><h1>{{ $session->group->name }}</h1><p>{{ $session->session_date->format('d M Y') }} · {{ $session->start_time }}–{{ $session->end_time }}</p><span class="status">{{ $session->registerStatusLabel() }}</span></div><div class="toolbar">@if(\App\Support\LearningAccess::manager(auth()->user()) || (int) ($session->group?->tutor_id ?? 0) === (int) auth()->id())<a class="button" href="{{ route('session-notify.form', $session) }}">Save &amp; notify changes</a>@endif<a class="button" href="{{ route('attendance.index', $nextScope83) }}">Back to sessions</a></div></header>
 @include('learning.errors')
 @include('attendance.register-readiness')
 @if($session->state === 'Cancelled')

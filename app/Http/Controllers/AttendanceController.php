@@ -643,6 +643,10 @@ class AttendanceController extends Controller
             return true;
         });
 
+        if ($cancelled) {
+            \App\Support\SaveAndNotifyService::recordExternalCancellation($session->fresh(), $r->user(), $reason);
+        }
+
         return back()->with('status', $cancelled
             ? 'Session cancelled. Attendance and OTJ totals exclude this session.'
             : 'This session was already cancelled.');

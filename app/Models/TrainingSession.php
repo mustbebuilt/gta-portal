@@ -14,7 +14,7 @@ class TrainingSession extends Model
 
     protected $attributes = ['version' => 1, 'state' => 'Planned'];
 
-    protected $fillable = ['tutor_group_id', 'cover_tutor_id', 'cover_authorized_by', 'cover_authorized_at', 'cover_reason', 'created_by', 'name', 'session_date', 'start_time', 'end_time', 'planned_learning', 'planned_sow_week_id', 'planned_lesson_plan', 'breaks', 'members'];
+    protected $fillable = ['tutor_group_id', 'cover_tutor_id', 'cover_authorized_by', 'cover_authorized_at', 'cover_reason', 'created_by', 'name', 'session_date', 'start_time', 'end_time', 'planned_learning', 'planned_sow_week_id', 'planned_lesson_plan', 'breaks', 'members', 'replaces_session_id', 'centre_name', 'room_name', 'delivery_mode'];
 
     protected function casts(): array
     {
@@ -41,6 +41,21 @@ class TrainingSession extends Model
     public function marks(): HasMany
     {
         return $this->hasMany(AttendanceMark::class);
+    }
+
+    public function replacesSession(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'replaces_session_id');
+    }
+
+    public function replacementSessions(): HasMany
+    {
+        return $this->hasMany(self::class, 'replaces_session_id');
+    }
+
+    public function changeRevisions(): HasMany
+    {
+        return $this->hasMany(SessionChangeRevision::class);
     }
 
     public function ended(): bool
