@@ -233,8 +233,8 @@ final class CommunicationsPilotAudit
                 ->all()
             : [];
 
-        $privacyState = Schema::hasTable('portal_privacy_states')
-            ? (array) (DB::table('portal_privacy_states')->select(['id', 'revision', 'current_notice_id', 'enabled'])->first() ?? [])
+        $privacyState = Schema::hasTable('portal_privacy_state')
+            ? (array) (DB::table('portal_privacy_state')->select(['id', 'revision', 'current_notice_id', 'enabled'])->first() ?? [])
             : [];
 
         $privacyNotices = Schema::hasTable('portal_privacy_notices')
@@ -252,7 +252,7 @@ final class CommunicationsPilotAudit
             $outstanding[] = 'GTA Portal Terms of Use: no published+enabled version with confirmed effective_date is currently active (awaiting Jon Mace / Compliance confirmation before gta:terms-publish --enable).';
         }
         if (! ((bool) ($privacyState['enabled'] ?? false))) {
-            $outstanding[] = 'GTA Privacy Statement notice gate: portal_privacy_states.enabled is false (awaiting CEO publication & effective-date confirmation; PDF effective-date confirmation still open).';
+            $outstanding[] = 'GTA Privacy Statement notice gate: portal_privacy_state.enabled is false (awaiting CEO publication & effective-date confirmation; PDF effective-date confirmation still open).';
         }
 
         return [
@@ -288,6 +288,10 @@ final class CommunicationsPilotAudit
         }
 
         $activeNamedManagers = User::where('active', true)->where('role', 'manager')->count();
+        $activeEmployerUsers = User::where('active', true)->where('role', 'employer')->count();
+        $activeEmployerGrants = Schema::hasTable('employer_apprentice_grants')
+            ? DB::table('employer_apprentice_grants')->where('active', true)->count()
+            : 0;
         $gapRows = [];
         foreach ($groups as $group) {
             $hasTutor = $group->tutor_id !== null && User::whereKey($group->tutor_id)->where('active', true)->exists();
@@ -315,6 +319,8 @@ final class CommunicationsPilotAudit
             'active_tutor_groups_count' => $groups->count(),
             'active_restricted_centre_manager_grants_count' => $activeGrants->count(),
             'active_manager_role_users_count' => $activeNamedManagers,
+            'active_employer_role_users_count' => $activeEmployerUsers,
+            'active_employer_grants_count' => $activeEmployerGrants,
             'groups_with_gaps_count' => count($gapRows),
             'groups_with_gaps' => $gapRows,
         ];

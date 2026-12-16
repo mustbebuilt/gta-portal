@@ -773,8 +773,12 @@ class ElectronicReviews
                     self::fail('A completed record already exists for this review or meeting date. An administrator should reconcile it.');
                 }
                 $completed = now()->startOfSecond();
-                $completionLabel = 'Completed automatically when the third signature was recorded';
-                $pdf = PortalPdf::response('pdf.electronic-review', ['packet' => $p, 'document' => $p->snapshot['document'], 'signers' => $signers, 'checkedName' => $completionLabel, 'checkedAt' => $completed->toIso8601String(), 'completionBasis' => 'third_signature', 'nextDue' => \Illuminate\Support\Carbon::parse($r->fields['reviewDate'])->addDays(70)->format('j F Y')], 'GTA-electronic-review-'.$p->id)->getContent();
+                $isLegacyReconciliation = $trigger === 'legacy_reconciliation';
+                $finalSignedAt = $signers->where('state', 'Signed')->whereNotNull('attested_at')->sortBy('attested_at')->last()?->attested_at;
+                $completionLabel = $isLegacyReconciliation
+                    ? 'Legacy completion reconciled after all three signatures were recorded'
+                    : 'Completed automatically when the third signature was recorded';
+                $pdf = PortalPdf::response('pdf.electronic-review', ['packet' => $p, 'document' => $p->snapshot['document'], 'signers' => $signers, 'checkedName' => $completionLabel, 'checkedAt' => $completed->toIso8601String(), 'completionBasis' => 'third_signature', 'completionTrigger' => $trigger, 'finalSignedAt' => $finalSignedAt?->toIso8601String(), 'nextDue' => \Illuminate\Support\Carbon::parse($r->fields['reviewDate'])->addDays(70)->format('j F Y')], 'GTA-electronic-review-'.$p->id)->getContent();
                 $temporary = tempnam(sys_get_temp_dir(), 'gta-review-');
                 if ($temporary === false) {
                     throw new \RuntimeException('Private PDF temporary file unavailable.');

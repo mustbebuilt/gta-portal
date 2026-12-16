@@ -63,7 +63,11 @@ final class ReportHeadlines
                 $operationsUrl.'#report-marking', $hasMissingDates ? 'Check submission dates'
                     : ($awaitingCount === 0 ? 'More than seven calendar days · nothing is awaiting marking' : 'More than seven calendar days'),
                 'exceptions', null, $markingVisual);
-            $actions = SmartAction::whereIn('apprentice_id', $ids)->with('task')->get();
+            $actions = SmartAction::whereIn('apprentice_id', $ids)
+                ->whereNotIn('status', ['Completed', 'Closed'])
+                ->whereNull('closed_without_achievement_at')
+                ->with('task')
+                ->get();
             $items[] = self::item('Overdue actions', $ids ? $actions->filter->overdue()->count() : null, $operationsUrl.'#report-actions',
                 'Open actions past a recorded deadline', 'exceptions');
         }

@@ -52,7 +52,7 @@ class PortalVisualReportController extends Controller
                 $out = fopen('php://output', 'w');
                 fwrite($out, "\xEF\xBB\xBF");
                 $overallAtt = $report['overall_totals']['attendance'] ?? null;
-                fputcsv($out, SpreadsheetSafeExport::row(['Report', $report['title'], 'Period', $report['attendance_from'].' to '.$report['attendance_to'], 'Overall apprentices', $report['overall_totals']['apprentices'], 'Overall attendance %', $overallAtt['percent'] ?? 'Unknown', 'Attended', $overallAtt['attended'] ?? 0, 'Expected', $overallAtt['expected'] ?? 0, 'Unmarked', $overallAtt['unmarked'] ?? 0]), ',', '"', '');
+                fputcsv($out, SpreadsheetSafeExport::row(['Report', $report['title'], 'Period', $report['attendance_from'].' to '.$report['attendance_to'], 'Overall apprentices', $report['overall_totals']['apprentices'], 'Overall attendance %', $overallAtt['percent'] ?? 'Unknown', 'Attended', $overallAtt ? ($overallAtt['attended'] ?? 0) : 'Unavailable', 'Expected', $overallAtt ? ($overallAtt['expected'] ?? 0) : 'Unavailable', 'Unmarked', $overallAtt ? ($overallAtt['unmarked'] ?? 0) : 'Unavailable']), ',', '"', '');
                 fputcsv($out, [], ',', '"', '');
                 fputcsv($out, SpreadsheetSafeExport::row(['Reference', 'Apprentice', 'Programme', 'Tasks approved', 'Tasks allocated', 'Attendance %', 'Attended', 'Expected', 'Unmarked', 'Recorded OTJ hours', 'Target OTJ hours', 'Next review due']), ',', '"', '');
                 foreach ($report['details'] as $row) {
@@ -64,9 +64,9 @@ class PortalVisualReportController extends Controller
                         $row['approved'],
                         $row['tasks'],
                         isset($att['percent']) ? round($att['percent'], 1) : 'Unknown',
-                        $att['attended'] ?? 0,
-                        $att['expected'] ?? 0,
-                        $att['unmarked'] ?? 0,
+                        $att === null ? 'Unavailable' : ($att['attended'] ?? 0),
+                        $att === null ? 'Unavailable' : ($att['expected'] ?? 0),
+                        $att === null ? 'Unavailable' : ($att['unmarked'] ?? 0),
                         $row['recorded_hours'] ?? 'Unavailable',
                         $row['target_hours'] ?? 'Unknown',
                         $row['review_due'] ?? 'Needs confirming',

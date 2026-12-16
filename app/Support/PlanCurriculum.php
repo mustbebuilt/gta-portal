@@ -112,9 +112,12 @@ final class PlanCurriculum
     public static function requirements(array $plan): array
     {
         $scope = $plan['curriculum'] ?? [];
+        $taskScope = array_key_exists('curriculum', $plan)
+            ? ($scope['tasks'] ?? [])
+            : self::tasks($plan['identity']['catalogue'] ?? null);
         $blocks = collect($plan['blocks'])->keyBy('number');
         $requirements = [];
-        foreach ($scope['tasks'] ?? [] as $reference => $row) {
+        foreach ($taskScope as $reference => $row) {
             $requirements[] = ['subjectId'=>'voc-'.$plan['identity']['catalogue'].'-'.$reference,
                 'label'=>$plan['identity']['code'].' · Block '.$row['block'].' · '.$row['title'],
                 'area'=>'vocational', 'required'=>true, 'due'=>$blocks->get($row['block'])['end'] ?? null];

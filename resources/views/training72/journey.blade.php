@@ -33,9 +33,10 @@
 
 <section class="panel">
     <h2>Required programme subjects</h2>
+    <p class="muted">Block coverage target (block end) dates track curriculum subject delivery in the approved delivery plan; individual task submission deadlines (which drive task alerts) are shown on Tasks.</p>
     <div class="table-scroll">
         <table>
-            <thead><tr><th>Subject</th><th>Planned due</th><th>Status</th><th>Recorded sessions</th></tr></thead>
+            <thead><tr><th>Subject</th><th>Block coverage target (block end)</th><th>Status</th><th>Recorded sessions</th></tr></thead>
             <tbody>
             @forelse($journey as $item)
                 <tr>
@@ -51,7 +52,7 @@
                     </td>
                 </tr>
             @empty
-                <tr><td colspan="4">No programme subjects available.</td></tr>
+                <tr><td colspan="4">{{ empty($hasApprovedPlan) ? 'No matching approved Individual Delivery Plan is active for this apprentice, so required programme subjects cannot be matched yet.' : 'No programme subjects available.' }}</td></tr>
             @endforelse
             </tbody>
         </table>

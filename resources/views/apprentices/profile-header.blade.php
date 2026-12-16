@@ -17,7 +17,7 @@
                             · Attendance: <strong>{{ round($profileHeader['attendance_pct']) }}%</strong>
                         @endif
                         @if($profileHeader['otj_headline'])
-                            · OTJ: <strong>{{ $profileHeader['otj_headline']['recorded_hours'] !== null ? number_format((float) $profileHeader['otj_headline']['recorded_hours'], 2).'h' : '0.00h' }}</strong>
+                            · OTJ: <strong>{{ $profileHeader['otj_headline']['recorded_hours'] !== null ? number_format((float) $profileHeader['otj_headline']['recorded_hours'], 2).'h' : 'Not available' }}</strong>
                             @if($profileHeader['otj_headline']['target_hours'] !== null)
                                 of {{ number_format((float) $profileHeader['otj_headline']['target_hours'], 2) }}h planned
                             @endif

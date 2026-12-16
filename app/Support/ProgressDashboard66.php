@@ -196,9 +196,11 @@ return $result;
                 $programmeStatus = $outcomeRow?->context['status'] ?? 'Unknown';
                 $programmeCheck = ! in_array($programmeStatus, ['Active', 'Break in learning', 'Completed', 'Withdrawn', 'Transferred'], true) || ! filled($outcomeRow?->context['sourceRef'] ?? null);
                 $programmePaused = ! $programmeCheck && $programmeStatus !== 'Active';
-                if ($programmeCheck || $programmePaused) {
+                if ($programmePaused) {
                     $cycle['next_due'] = null;
-                    $checks[] = $programmePaused ? 'Review cycle paused for the recorded programme status' : 'Programme status needed to confirm review cycle';
+                    $checks[] = 'Review cycle paused for the recorded programme status';
+                } elseif ($programmeCheck) {
+                    $checks[] = 'Programme status needed to confirm review cycle';
                 }
                 $topicRows = [];
                 foreach (['english', 'maths'] as $subject) {
@@ -287,7 +289,7 @@ return $result;
                 }
 
                 $roadmap = ($u->role === 'apprentice' || $people->count() === 1) ? ApprenticeRoadmap67::live($u, $a, $home['blocks'] ?? ApprenticeExperience::blocks($a, $set), $o['rows']) : null;
-                $rows[] = [...$personal, 'id' => (string) $a->id, 'reference' => $a->reference, 'name' => $a->first_name.' '.$a->last_name, 'group_id' => $a->tutor_group_id, 'programme' => $a->programmeLabel() ?? 'Not recorded', 'group' => $a->groupLabel() ?? 'Not recorded', 'tutor' => $a->tutor?->name ?? 'Not recorded', 'scenario' => '', 'task_status' => $set->count() ? $status : null, 'expected_tasks' => $expected, 'attendance_rows' => $attendance, 'attendance' => AttendanceMath::report($attendance), 'otj' => ['recorded_hours' => count($o['rows']) ? round($o['summary']['recorded_minutes'] / 60, 2) : null, 'target_hours' => $o['summary']['target_hours'], 'planned_due_hours' => $o['summary']['planned_due_hours'], 'pending_sources' => $o['summary']['pending_sources'], 'invalid_sources' => $o['summary']['invalid_sources'], 'delivered_hours' => null, 'approved_extra_hours' => count($o['rows']) ? round($o['summary']['extra_minutes'] / 60, 2) : null], 'review_due' => $cycle['next_due'], 'review_state' => $cycle['status'] ?? 'Not available', 'topics' => $topicRows, 'actions' => $act, 'checks' => $checks, 'feedback' => $feedback, 'roadmap' => $roadmap, 'milestones' => array_values(array_filter($roadmap['events'] ?? [], fn ($e) => $e['status'] === 'Recorded')), 'blocks' => $home['blocks'] ?? ApprenticeExperience::blocks($a, $set), 'next_title' => $home['next']['title'] ?? 'Open your training tasks', 'next_url' => $home['next']['url'] ?? route('learning.index', $a), 'url' => route('progress66.index', ['apprentice' => $a->id]).'#records', 'review_url' => $u->role === 'apprentice' ? route('electronic-reviews.index', ['filter' => 'mine']) : route('reviews.create', $a), 'outcome' => $outcome, 'forecast' => $forecast, 'otj_ledger' => $o['rows'], 'otj_plan' => DeliveryPlan::approved($a)['blocks'] ?? [], 'appointment' => $appointment ? $appointment->starts_at->timezone('Europe/London')->format('d M Y H:i') : 'Not recorded'];
+                $rows[] = [...$personal, 'id' => (string) $a->id, 'reference' => $a->reference, 'name' => $a->first_name.' '.$a->last_name, 'group_id' => $a->tutor_group_id, 'programme' => $a->programmeLabel() ?? 'Not recorded', 'group' => $a->groupLabel() ?? 'Not recorded', 'tutor' => $a->tutor?->name ?? 'Not recorded', 'scenario' => '', 'task_status' => $set->count() ? $status : null, 'expected_tasks' => $expected, 'attendance_rows' => $attendance, 'attendance' => AttendanceMath::report($attendance), 'otj' => ['recorded_hours' => ($o['summary']['invalid_sources'] ?? 0) === 0 ? round($o['summary']['recorded_minutes'] / 60, 2) : null, 'target_hours' => $o['summary']['target_hours'], 'planned_due_hours' => $o['summary']['planned_due_hours'], 'pending_sources' => $o['summary']['pending_sources'], 'invalid_sources' => $o['summary']['invalid_sources'], 'delivered_hours' => null, 'approved_extra_hours' => ($o['summary']['invalid_sources'] ?? 0) === 0 ? round($o['summary']['extra_minutes'] / 60, 2) : null], 'review_due' => $cycle['next_due'], 'review_state' => $cycle['status'] ?? 'Not available', 'topics' => $topicRows, 'actions' => $act, 'checks' => $checks, 'feedback' => $feedback, 'roadmap' => $roadmap, 'milestones' => array_values(array_filter($roadmap['events'] ?? [], fn ($e) => $e['status'] === 'Recorded')), 'blocks' => $home['blocks'] ?? ApprenticeExperience::blocks($a, $set), 'next_title' => $home['next']['title'] ?? 'Open your training tasks', 'next_url' => $home['next']['url'] ?? route('learning.index', $a), 'url' => route('progress66.index', ['apprentice' => $a->id]).'#records', 'review_url' => $u->role === 'apprentice' ? route('electronic-reviews.index', ['filter' => 'mine']) : route('reviews.create', $a), 'outcome' => $outcome, 'forecast' => $forecast, 'otj_ledger' => $o['rows'], 'otj_plan' => DeliveryPlan::approved($a)['blocks'] ?? [], 'appointment' => $appointment ? $appointment->starts_at->timezone('Europe/London')->format('d M Y H:i') : 'Not recorded'];
             }
             $notice = 'Task decisions and plan references are current records at capture. The date filter applies to attendance only. No official achievement rate or historical progress curve is inferred.';
             $result = self::assemble($rows, $f, $role, false, ['as_of' => today()->toDateString(), 'notice' => $notice, 'task_history' => false]);
@@ -327,7 +329,7 @@ return $result;
         }
         foreach ($people as $a) {
             $status = null;
-            $attendance = AttendanceMath::report([]);
+            $attendance = ['attended' => null, 'missed' => null, 'excluded' => null, 'unmarked' => null, 'cancelled' => null, 'minutes' => null, 'expected' => null, 'percent' => null, 'pairs' => []];
             $otj = ['recorded_hours' => null, 'target_hours' => null, 'planned_due_hours' => null];
             $cycle = ['next_due' => null];
             $checks = [];
@@ -456,9 +458,11 @@ return $rows;
             } elseif ($a['expected_tasks'] !== null) {
                 $planned += $a['expected_tasks'];
             }
-            $attended += $a['attendance']['attended'];
-            $expected += $a['attendance']['expected'];
-            $unmarked += $a['attendance']['unmarked'];
+            if ($a['attendance']['expected'] !== null) {
+                $attended += $a['attendance']['attended'];
+                $expected += $a['attendance']['expected'];
+                $unmarked += $a['attendance']['unmarked'];
+            }
             if ($a['otj']['recorded_hours'] !== null) {
                 $otj += $a['otj']['recorded_hours'];
                 $otjPeople++;
@@ -578,7 +582,7 @@ return $rows;
         });
         $actionList = array_values(array_filter($actions, fn ($x) => ! in_array($x['state'], ['Responded', 'Confirmed', 'Completed'], true) && ($f['metric'] !== 'overdue' || $x['overdue'])));
         $detail = array_values(array_filter($rows, fn ($a) => match ($f['metric']) {
-            'approved' => ($a['approved'] ?? 0) > 0,'attendance' => $a['attendance']['expected'] > 0,'otj' => $a['otj']['recorded_hours'] !== null,'checks' => count($a['checks']) > 0,'awaiting' => ($a['task_status']['Awaiting marking'] ?? 0) > 0,'reviews' => $a['review_due'] && $a['review_due'] < $meta['as_of'],'overdue' => count(array_filter($actions, fn ($x) => $x['person_id'] === $a['id'] && $x['overdue'])) > 0,'pending' => count(array_filter($actions, fn ($x) => $x['person_id'] === $a['id'] && in_array($x['state'], ['Pending', 'To do', 'Review due reference'], true))) > 0,'responded' => count(array_filter($actions, fn ($x) => $x['person_id'] === $a['id'] && in_array($x['state'], ['Responded', 'Confirmed'], true))) > 0,default => true
+            'approved' => ($a['approved'] ?? 0) > 0,'attendance' => ($a['attendance']['expected'] ?? 0) > 0,'otj' => $a['otj']['recorded_hours'] !== null,'checks' => count($a['checks']) > 0,'awaiting' => ($a['task_status']['Awaiting marking'] ?? 0) > 0,'reviews' => $a['review_due'] && $a['review_due'] < $meta['as_of'],'overdue' => count(array_filter($actions, fn ($x) => $x['person_id'] === $a['id'] && $x['overdue'])) > 0,'pending' => count(array_filter($actions, fn ($x) => $x['person_id'] === $a['id'] && in_array($x['state'], ['Pending', 'To do', 'Review due reference'], true))) > 0,'responded' => count(array_filter($actions, fn ($x) => $x['person_id'] === $a['id'] && in_array($x['state'], ['Responded', 'Confirmed'], true))) > 0,default => true
         }));
         usort($detail, function ($a, $b) use ($f) {
             $key = match ($f['sort']) {

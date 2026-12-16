@@ -57,7 +57,7 @@ class PortalTermsController extends Controller
 
         PortalTerms::accept($request, $request->user(), $data['terms_version_id'], $data['body_hash']);
 
-        if ($request->boolean('require_statements') && \App\Support\PortalPrivacy::enabled()) {
+        if ($request->boolean('require_statements')) {
             $privacy = \App\Support\PortalPrivacy::current();
             $freshUser = $request->user()->fresh();
             if ($privacy && ! \App\Support\PortalPrivacy::acknowledged($freshUser, $privacy) && ! \App\Support\PortalPrivacy::open($freshUser)) {

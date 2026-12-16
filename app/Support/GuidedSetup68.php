@@ -724,6 +724,24 @@ class GuidedSetup68
             } elseif (! FunctionalSkillsSetup82::current($a->id)) {
                 FunctionalSkillsSetup82::persist($a, $u, FunctionalSkillsSetup82::defaults($u), ProgrammeOutcome::where('apprentice_id', $a->id)->value('version') ?? 0);
             }
+            $outcomeRow = ProgrammeOutcome::where('apprentice_id', $a->id)->lockForUpdate()->first();
+            $outcomeContext = is_array($outcomeRow?->context) ? $outcomeRow->context : [];
+            $knownStatuses = ['Active', 'Break in learning', 'Completed', 'Withdrawn', 'Transferred'];
+            if (! in_array($outcomeContext['status'] ?? null, $knownStatuses, true) || ! filled($outcomeContext['sourceRef'] ?? null)) {
+                if (! $outcomeRow) {
+                    $outcomeRow = new ProgrammeOutcome(['apprentice_id' => $a->id, 'version' => 1]);
+                } else {
+                    $outcomeRow->version++;
+                }
+                if (! in_array($outcomeContext['status'] ?? null, $knownStatuses, true)) {
+                    $outcomeContext['status'] = 'Active';
+                }
+                if (! filled($outcomeContext['sourceRef'] ?? null)) {
+                    $outcomeContext['sourceRef'] = 'Guided apprentice setup draft '.$d->id;
+                }
+                $outcomeRow->context = $outcomeContext;
+                $outcomeRow->save();
+            }
             $w = TrainingPlanWorkspace::firstOrNew(['apprentice_id' => $a->id]);
             $previousRpl = $w->setup_rpl;
             $rpl = [...$p['rpl'], 'remaining_confirmed' => true, 'template_id' => $t->id, 'template_hash' => $t->source_hash, 'calculation' => $calc, 'assessment_ref' => $p['rpl']['assessment_ref'] ?? null, 'employer_id' => $employer->id, 'employer_agreement_ref' => $e['agreement_ref'] ?? null, 'approved_by' => $u->id, 'approved_at' => now()->toIso8601String()];
@@ -783,6 +801,28 @@ class GuidedSetup68
             ];
             if (isset($previousPlan['curriculum']) && ($previousPlan['identity']['catalogue'] ?? null) === $draftPlan['identity']['catalogue'] && ($previousRpl['template_hash'] ?? null) === $rpl['template_hash'] && ($previousRpl['mode'] ?? null) === $rpl['mode'] && ($previousRpl['adjustments'] ?? []) === $rpl['adjustments']) {
                 $draftPlan['curriculum'] = $previousPlan['curriculum'];
+            } else {
+                $defaultSubjects = [];
+                $assignedTopics = \App\Models\TrainingTopic::where('apprentice_id', $a->id)->get();
+                $catalogTopics = PlanCurriculum::topics();
+                foreach (PlanCurriculum::SUBJECTS as $subj => $subjLabel) {
+                    $pos = $assignedTopics->where('subject', $subj)->filter(fn ($topic) => (float) $topic->planned_hours > 0);
+                    if ($pos->isNotEmpty()) {
+                        $topicMap = [];
+                        foreach ($pos as $topic) {
+                            $k = PlanCurriculum::keyForTopic($topic);
+                            $topicMap[$k] = $catalogTopics[$subj][$k] ?? ['id' => $k, 'level' => $topic->level, 'title' => $topic->topic];
+                        }
+                        $defaultSubjects[$subj] = ['topics' => $topicMap, 'due' => $pos->max(fn ($topic) => $topic->target_date?->toDateString())];
+                    } else {
+                        $defaultSubjects[$subj] = ['topics' => [], 'due' => null];
+                    }
+                }
+                $draftPlan['curriculum'] = [
+                    'mode' => 'all',
+                    'tasks' => PlanCurriculum::tasks(TaskCatalogue::keyFor($a)),
+                    'subjects' => $defaultSubjects,
+                ];
             }
             $draftHash = DeliveryPlan::draftHash($draftPlan);
             $plan->draft = $draftPlan;
@@ -799,6 +839,12 @@ class GuidedSetup68
                 $plan->version++;
             }
             $plan->save();
+
+            // Persist draft link before approvalStatus so resolveReleaseArrangement() finds the linked setup draft.
+            if ($d->apprentice_id !== $a->id) {
+                $d->apprentice_id = $a->id;
+                $d->save();
+            }
 
             $approvalStatus = DeliveryPlan::approvalStatus($u, $a, $plan, true);
             if ($approvalStatus['can_approve']) {

@@ -46,9 +46,15 @@
     <div class="work-list">
         @php($origin = $returnFilters ? ['list' => $returnFilters] : [])
         @forelse($records as $record)
+            @php($rol = ($rolScoresByApprentice ?? collect())->get($record->id))
             <article class="work-row">
                 <div>
-                    <h2>{{ $record->first_name }} {{ $record->last_name }}</h2>
+                    <h2 class="rol-name-line">
+                        <span>{{ $record->first_name }} {{ $record->last_name }}</span>
+                        @if($rol && $rol->assessed && ($rol->score ?? 0) >= 30)
+                            <span class="rol-badge" data-rol-badge="{{ $rol->score }}" aria-label="Risk of Leaving, {{ $rol->score }}%">RoL {{ $rol->score }}%</span>
+                        @endif
+                    </h2>
                     <p>{{ $record->reference }} · {{ $record->programmeLabel() ?? 'Programme not recorded' }}</p>
                     <p class="muted">{{ $record->groupLabel() ?? 'Group not assigned' }} · {{ $record->tutor?->name ?? 'Tutor not assigned' }}</p>
                 </div>
