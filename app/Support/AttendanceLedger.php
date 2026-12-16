@@ -99,7 +99,7 @@ class AttendanceLedger
             $marks = DB::table('attendance_marks')
                 ->whereIn('training_session_id', $chunk)
                 ->whereIn('apprentice_id', $ids)
-                ->get(['training_session_id', 'apprentice_id', 'code', 'otj_confirmed', 'otj_minutes']);
+                ->get(['training_session_id', 'apprentice_id', 'code', 'otj_confirmed', 'otj_decision', 'otj_minutes']);
             foreach ($marks as $m) {
                 $marksBySession[(int) $m->training_session_id][(int) $m->apprentice_id] = $m;
             }
@@ -119,6 +119,7 @@ class AttendanceLedger
                     'date' => $s['date'],
                     'code' => $mCode,
                     'minutes' => $s['cancelled'] ? 0 : (($m && (bool) $m->otj_confirmed) ? (int) $m->otj_minutes : null),
+                    'otj_decision' => $m?->otj_decision,
                     'cancelled' => $s['cancelled'],
                     'delivered' => $s['delivered'],
                 ];

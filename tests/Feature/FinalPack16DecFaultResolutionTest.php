@@ -509,6 +509,16 @@ class FinalPack16DecFaultResolutionTest extends TestCase
             ->assertExitCode(0);
         $this->assertSame($versionAfterFirst, $s1309->fresh()->version);
 
+        // Live register view (without 'by' on pre-hotfix audit entries OR with 'by') and apprentice attendance must render cleanly
+        $this->signIn($admin)->get('/sessions/1309')
+            ->assertOk()
+            ->assertSee('No eligible OTJ (confirmed)')
+            ->assertSee('Martin D2 Test');
+        $this->signIn($admin)->get('/apprentices/261/attendance')
+            ->assertOk()
+            ->assertSee('No eligible OTJ')
+            ->assertDontSee('OTJ not confirmed');
+
         // C2: Tutor Training Gaps group dropdown excludes Sheffield group owned by other tutor
         $this->signIn($tutor)->get('/reports/training-gaps')
             ->assertOk()
