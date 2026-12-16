@@ -97,6 +97,8 @@ class OccurrenceRegisters {
             if ($subject !== null) {
                 $s->history = [SessionPlanning::plannedSubjectsEvent($u, [$subject])];
             }
+            $s->centre_name = $e->site;
+            $s->room_name = $e->room_id ? \App\Models\TimetableRoom::whereKey($e->room_id)->value('name') : null;
             $s->regular_week = $weekly['week'] ?? null;
             if ($s->isDirty()) {
                 $s->save();

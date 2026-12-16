@@ -84,7 +84,19 @@ class ApprenticeController extends Controller
         $records->appends($filters);
         $returnFilters = $filters + ($records->currentPage() > 1 ? ['page' => $records->currentPage()] : []);
 
-        return view('apprentices.index', compact('records', 'search', 'filters', 'returnFilters', 'options'));
+        $rolScoresByApprentice = collect();
+        if (\App\Support\SupportAccess::hasRetention($request->user())) {
+            $pageIds = $records->getCollection()->pluck('id')->all();
+            $allowedRetentionIds = array_values(array_intersect($pageIds, \App\Support\SupportAccess::ids($request->user())));
+            if ($allowedRetentionIds !== []) {
+                $rolScoresByApprentice = \App\Models\RolScore::whereIn(
+                    'id',
+                    \App\Models\RolScore::selectRaw('MAX(id)')->whereIn('apprentice_id', $allowedRetentionIds)->groupBy('apprentice_id')
+                )->get()->keyBy('apprentice_id');
+            }
+        }
+
+        return view('apprentices.index', compact('records', 'search', 'filters', 'returnFilters', 'options', 'rolScoresByApprentice'));
     }
 
     public function create(): View

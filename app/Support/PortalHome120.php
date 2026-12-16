@@ -165,7 +165,11 @@ class PortalHome120
 
     private static function tutor(User $user): array
     {
-        $apprenticeIds = Apprentice::where('tutor_id', $user->id)->pluck('id');
+        $delegatedIds = StaffDelegationService::delegatedApprenticeIds($user);
+        $apprenticeIds = Apprentice::where('tutor_id', $user->id)->pluck('id')
+            ->merge($delegatedIds)
+            ->unique()
+            ->values();
         $overdueMarking = $apprenticeIds->isEmpty() ? 0 : LearningTask::whereIn('apprentice_id', $apprenticeIds)
             ->where('status', 'Awaiting marking')
             ->whereNotNull('submitted_at')
@@ -376,6 +380,8 @@ class PortalHome120
         $summaries = [];
         $seenApprentices = [];
 
+        $validRows = [];
+        $seenApprentices = [];
         foreach (\App\Models\EmployerApprenticeGrant::where('user_id', $user->id)->where('active', true)->orderBy('id')->get() as $grant) {
             $apprentice = Apprentice::with(['tutor:id,name', 'mentor:id,name', 'programmeRecord:id,name,standard_code,version,active'])
                 ->find($grant->apprentice_id);
@@ -389,19 +395,32 @@ class PortalHome120
                 continue;
             }
             $seenApprentices[$apprentice->id] = true;
+            $validRows[] = $apprentice;
+        }
 
+        if ($validRows === []) {
+            return [];
+        }
+
+        $appIds = array_map(fn (Apprentice $a): int => (int) $a->id, $validRows);
+        $tasksByApprentice = LearningTask::whereIn('apprentice_id', $appIds)
+            ->get(['id', 'apprentice_id', 'status', 'template'])
+            ->groupBy('apprentice_id');
+        $ledgersByApprentice = AttendanceLedger::forIds($appIds, false);
+        $todayStr = today(config('app.timezone'))->toDateString();
+
+        foreach ($validRows as $apprentice) {
             $blocks = ApprenticeExperience::blocks($apprentice);
             $currentBlock = collect($blocks)->first(fn (array $b): bool => (int) ($b['block'] ?? 0) <= 10 && ! ($b['complete'] ?? false));
             $currentBlockLabel = $currentBlock
                 ? BlockTitleResolver::format($apprentice, (int) $currentBlock['block'])
                 : ($blocks !== [] ? 'Gateway preparation' : 'Awaiting delivery plan');
 
-            $tasks = LearningTask::where('apprentice_id', $apprentice->id)->get(['id', 'status', 'template']);
+            $tasks = $tasksByApprentice->get($apprentice->id, collect());
             $countedTasks = $tasks->reject(fn (LearningTask $t): bool => ($t->template['kind'] ?? 'source-pending') === 'source-pending');
 
-            $todayStr = today(config('app.timezone'))->toDateString();
             $attRows = array_values(array_filter(
-                (AttendanceLedger::forIds([$apprentice->id], false)[$apprentice->id]['rows'] ?? []),
+                ($ledgersByApprentice[$apprentice->id]['rows'] ?? []),
                 fn (array $r): bool => ($r['date'] ?? '') <= $todayStr
             ));
             $attPct = AttendanceMath::report($attRows)['percent'];

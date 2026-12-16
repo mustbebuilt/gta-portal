@@ -116,6 +116,9 @@ final class AutoPublishedRegisters
                 $resolved = SowWeekResolver::resolve($group, $workDate, $members);
                 $plannedLearning = $resolved['week']['label'] ?? $defaultTitle;
 
+                $roomName = $lockedEntry->room_id
+                    ? \App\Models\TimetableRoom::whereKey($lockedEntry->room_id)->value('name')
+                    : null;
                 $session = new TrainingSession([
                     'tutor_group_id' => $group->id,
                     'created_by' => $actor->id,
@@ -131,6 +134,8 @@ final class AutoPublishedRegisters
                     ],
                     'members' => $memberIds,
                 ]);
+                $session->centre_name = $lockedEntry->site;
+                $session->room_name = $roomName;
                 $session->regular_week = $weekMonday;
                 $session->planned_sow_week_id = $resolved['week']['id'] ?? null;
                 $session->planned_lesson_plan = $resolved['lesson_plan'];

@@ -256,6 +256,28 @@ class StaffAttention
                 $bucket = $expires && $expires < $todayStr ? 'overdue' : 'today';
                 $add('review', $bucket, 'Review signature awaiting your sign-off', $expires, route('electronic-reviews.show', $packet));
             }
+            $trainingOpenForMarking = isset($trainingSet[$a->id])
+                && ! in_array($context['status'] ?? null, ['Break in learning', 'Completed', 'Withdrawn', 'Transferred'], true);
+            if ($trainingOpenForMarking) {
+                foreach ($tasks->get($a->id, collect()) as $task) {
+                    if ($task->status !== 'Awaiting marking') {
+                        continue;
+                    }
+                    $workCounts['awaiting_marking']++;
+                    $markingPeopleIds[$a->id] = true;
+                    $submittedAt = $task->submitted_at ? CarbonImmutable::parse($task->submitted_at, $tz) : null;
+                    if (! $submittedAt || $submittedAt->gt($now)) {
+                        $add('marking', 'checks', 'Submission date needs checking: '.$task->reference, null, route('tasks.show', $task->id));
+                    } elseif ($now->gt($submittedAt->addDays(7))) {
+                        $workCounts['overdue_marking']++;
+                        $add('marking', 'overdue', 'Tutor marking past seven-day reference: '.$task->reference, $submittedAt->addDays(7)->toDateString(), route('tasks.show', $task->id));
+                    } elseif ($submittedAt->addDays(7)->toDateString() === $todayStr) {
+                        $add('marking', 'today', 'Tutor marking reaches seven-day reference today: '.$task->reference, $todayStr, route('tasks.show', $task->id));
+                    } else {
+                        $add('marking', 'followup', 'Tutor marking awaiting decision: '.$task->reference, $submittedAt->addDays(7)->toDateString(), route('tasks.show', $task->id));
+                    }
+                }
+            }
             if ($active && isset($trainingSet[$a->id])) {
                 $own = $tasks->get($a->id, collect());
                 $approvedTasksInOwn = 0;
@@ -266,18 +288,6 @@ class StaffAttention
                         continue;
                     }
                     if ($task->status === 'Awaiting marking') {
-                        $workCounts['awaiting_marking']++;
-                        $markingPeopleIds[$a->id] = true;
-                        $submittedAt = $task->submitted_at ? CarbonImmutable::parse($task->submitted_at, $tz) : null;
-                        if (! $submittedAt || $submittedAt->gt($now)) {
-                            $add('marking', 'checks', 'Submission date needs checking: '.$task->reference, null, route('tasks.show', $task->id));
-                        } elseif ($now->gt($submittedAt->addDays(7))) {
-                            $workCounts['overdue_marking']++;
-                            $add('marking', 'overdue', 'Tutor marking past seven-day reference: '.$task->reference, $submittedAt->addDays(7)->toDateString(), route('tasks.show', $task->id));
-                        } elseif ($submittedAt->addDays(7)->toDateString() === $todayStr) {
-                            $add('marking', 'today', 'Tutor marking reaches seven-day reference today: '.$task->reference, $todayStr, route('tasks.show', $task->id));
-                        }
-
                         continue;
                     }
                     if (! in_array($task->status, ['Draft', 'Referred', 'Source required'], true)) {

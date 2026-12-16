@@ -94,10 +94,14 @@ return response()->view('progress66.state', ['message' => $e->getMessage(), 'dem
         $safe = $report;
         unset($safe['selected']);
         $selectedIds = array_column($report['details'], 'id');
-        $safe['rows'] = $report['details'];
+        $safe['rows'] = array_values(array_map(function (array $row): array {
+            unset($row['attendance_rows'], $row['scenario'], $row['roadmap'], $row['url'], $row['next_url'], $row['review_url']);
+
+            return $row;
+        }, $report['details']));
         unset($safe['details']);
         $safe['actions'] = array_values(array_filter($safe['actions'], fn ($a) => in_array($a['person_id'], $selectedIds, true)));
-        $safe['export_scope'] = 'Headlines/charts cover the filtered cohort; rows cover the chosen record metric. Source fields and internal histories are never exported.';
+        $safe['export_scope'] = 'Headlines/charts cover the filtered cohort; rows cover the chosen record metric summary and block status. Raw session attendance rows, source fields, internal histories and route URLs are excluded.';
         $label = $report['demo'] ? 'Demonstration — fictional data' : 'GTA authorised progress report';
         if ($format === 'json') {
             $body = json_encode($safe, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);

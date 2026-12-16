@@ -37,15 +37,20 @@ class MarkingQueueViews
         }
         $search = trim($search);
         if ($search !== '') {
-            $query->whereHas('apprentice', function (Builder $a) use ($search): void {
-                foreach (preg_split('/\s+/u', $search, -1, PREG_SPLIT_NO_EMPTY) as $term) {
-                    $pattern = '%'.$term.'%';
-                    $a->where(fn ($name) => $name
-                        ->where('reference', 'like', $pattern)
-                        ->orWhere('first_name', 'like', $pattern)
-                        ->orWhere('last_name', 'like', $pattern));
-                }
-            });
+            foreach (preg_split('/\s+/u', $search, -1, PREG_SPLIT_NO_EMPTY) as $term) {
+                $pattern = '%'.$term.'%';
+                $query->where(function (Builder $q) use ($term, $pattern): void {
+                    if (ctype_digit($term)) {
+                        $q->orWhere('learning_tasks.id', (int) $term);
+                    }
+                    $q->orWhere('learning_tasks.reference', 'like', $pattern)
+                        ->orWhere('learning_tasks.title', 'like', $pattern)
+                        ->orWhereHas('apprentice', fn (Builder $name) => $name
+                            ->where('reference', 'like', $pattern)
+                            ->orWhere('first_name', 'like', $pattern)
+                            ->orWhere('last_name', 'like', $pattern));
+                });
+            }
         }
         if ($type === 'practical') {
             $query->whereIn('template_kind', ['practical', 'jobcard']);

@@ -277,12 +277,11 @@ class SupportController extends Controller
             && $registerArea !== SupportRegisterArea::SUPPORT
             ? AttendanceSupportHandoff::forMeeting($people) : collect();
 
-        $latestRolScores = $registerArea !== SupportRegisterArea::SUPPORT
-            ? RolScore::whereIn('apprentice_id', $ids)
-                ->orderByDesc('calculated_at')->orderByDesc('id')
-                ->get()
-                ->unique('apprentice_id')
-                ->keyBy('apprentice_id')
+        $latestRolScores = $registerArea !== SupportRegisterArea::SUPPORT && $ids !== []
+            ? RolScore::whereIn(
+                'id',
+                RolScore::selectRaw('MAX(id)')->whereIn('apprentice_id', $ids)->groupBy('apprentice_id')
+            )->get()->keyBy('apprentice_id')
             : collect();
         $openRolActions = $registerArea !== SupportRegisterArea::SUPPORT
             ? RolReviewAction::whereIn('apprentice_id', $ids)
@@ -418,6 +417,7 @@ class SupportController extends Controller
                 'case_guidance' => $guidance,
                 'first_review' => $first->isNotEmpty(), 'oldest_review' => $oldest,
                 'has_markers' => $reviewable->isNotEmpty() || $unlinked->isNotEmpty() || $warning !== null || $rolAction !== null,
+                'has_open_markers' => $reviewable->contains(fn (SupportConcern $c) => filled($c->code)) || $unlinked->isNotEmpty(),
                 'has_active_in_area' => $hasActiveInArea,
                 'has_closed' => $closed->isNotEmpty()];
             $rowBase['agenda_reasons'] = SupportWeeklyMeetingService::agendaReasons($rowBase, $personPendingReferrals, null, $guidance, $today);
@@ -426,6 +426,7 @@ class SupportController extends Controller
         })->when(isset($filters['marker']), fn ($rows) => $rows->filter(fn ($row) => $row['codes']->contains($filters['marker']) || $row['closed_codes']->contains($filters['marker'])));
 
         $activeRows = $rows->where('has_active_in_area', true)->values();
+        $openMarkerRows = $activeRows->where('has_open_markers', true)->values();
         $closedRows = $rows->where('has_closed', true)->values();
 
         $closedCount = $closedRows->count();
@@ -434,9 +435,9 @@ class SupportController extends Controller
             'needs-review' => $dueCount,
             'overdue' => $activeRows->where('overdue', true)->count(),
             'first-review' => $activeRows->where('first_review', true)->count(),
-            'all' => $activeRows->count(),
+            'all' => $openMarkerRows->count(),
         ];
-        $allCount = $activeRows->count();
+        $allCount = $openMarkerRows->count();
         $reportRows = $rows;
         $actionRows = $activeRows->filter(fn ($row) => filled($row['next_action']['due'] ?? null) && $row['next_action']['due'] < $today)
             ->sortBy('next_action.due')->values();
@@ -468,7 +469,7 @@ class SupportController extends Controller
             'high-risk' => $activeRows->where('high_risk', true),
             'referrals' => $activeRows->where('has_referrals', true),
             'closed' => $closedRows,
-            default => $activeRows,
+            default => $openMarkerRows,
         };
         $meetingRows = $rows->where('has_markers', true)->sortBy(fn ($row) => [
             ($row['rol_action']?->priority === RolReviewAction::PRIORITY_URGENT) ? 0

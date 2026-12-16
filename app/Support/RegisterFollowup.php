@@ -129,7 +129,7 @@ class RegisterFollowup
             ],
         ];
     }
-    public static function canOpen(User $user, TrainingSession $session): bool
+    public static function canOpen(User $user, TrainingSession $session, ?array $memberTutors = null): bool
     {
         if (LearningAccess::manager($user)) {
             return true;
@@ -141,9 +141,23 @@ class RegisterFollowup
             return true;
         }
 
-        return $session->group->tutor_id === $user->id
-            && Apprentice::whereIn('id', $session->members)
-                ->where(fn ($q) => $q->whereNull('tutor_id')->orWhere('tutor_id', '!=', $user->id))->doesntExist();
+        if ($session->group?->tutor_id !== $user->id) {
+            return false;
+        }
+
+        if ($memberTutors !== null) {
+            foreach ($session->members ?? [] as $memberId) {
+                $id = (int) $memberId;
+                if (array_key_exists($id, $memberTutors) && (int) ($memberTutors[$id] ?? 0) !== (int) $user->id) {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        return Apprentice::whereIn('id', $session->members)
+            ->where(fn ($q) => $q->whereNull('tutor_id')->orWhere('tutor_id', '!=', $user->id))->doesntExist();
     }
 
     public static function visible(User $u, bool $includeInactive = false, bool $hydrateMarks = true): array
@@ -176,7 +190,20 @@ class RegisterFollowup
                 $session->setRelation('group', $group);
             }
         }
-        $sessions = $sessions->filter(fn (TrainingSession $session): bool => self::canOpen($u, $session));
+        $memberTutors = null;
+        if (! $manager && $sessions->isNotEmpty()) {
+            $allMemberIds = $sessions
+                ->filter(fn (TrainingSession $s): bool => is_array($s->members))
+                ->flatMap(fn (TrainingSession $s): array => array_map('intval', $s->members))
+                ->filter(fn (int $id): bool => $id > 0)
+                ->unique()
+                ->values()
+                ->all();
+            $memberTutors = $allMemberIds === []
+                ? []
+                : Apprentice::whereIn('id', $allMemberIds)->pluck('tutor_id', 'id')->all();
+        }
+        $sessions = $sessions->filter(fn (TrainingSession $session): bool => self::canOpen($u, $session, $memberTutors));
         if ($hydrateMarks) {
             return ['groups' => $groups, 'sessions' => $sessions];
         }

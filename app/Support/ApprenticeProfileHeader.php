@@ -61,24 +61,24 @@ final class ApprenticeProfileHeader
                 $attendancePct = AttendanceMath::report($attRows)['percent'];
                 $otjHeadline = OtjPosition::headline(OtjPosition::forApprentice($apprentice));
 
-                $blocks = ApprenticeExperience::blocks($apprentice);
-                $currentBlock = collect($blocks)
-                    ->first(fn (array $b): bool => (int) ($b['block'] ?? 0) <= 10 && ! ($b['complete'] ?? false) && (($b['allocated'] ?? 0) > 0))
-                    ?? collect($blocks)
-                        ->first(fn (array $b): bool => (int) ($b['block'] ?? 0) <= 10 && ! ($b['complete'] ?? false) && ($b['released'] ?? false));
-                if ($currentBlock) {
-                    $currentBlockLabel = BlockTitleResolver::format($apprentice, (int) $currentBlock['block']);
-                } elseif ($blocks !== []) {
-                    $allComplete = collect($blocks)->every(fn (array $b): bool => (bool) ($b['complete'] ?? false));
-                    $currentBlockLabel = $allComplete
-                        ? 'Gateway preparation'
-                        : BlockTitleResolver::format($apprentice, (int) ($blocks[0]['block'] ?? 1));
-                }
-
                 $openActionsCount = SmartAction::where('apprentice_id', $apprentice->id)
                     ->get()
                     ->reject(fn (SmartAction $s): bool => in_array($s->currentStatus(), ['Completed', 'Closed'], true))
                     ->count();
+            }
+
+            $blocks = ApprenticeExperience::blocks($apprentice);
+            $trainingBlocks = collect($blocks)->filter(fn (array $b): bool => (int) ($b['block'] ?? 0) >= 1 && (int) ($b['block'] ?? 0) <= 10);
+            if ($trainingBlocks->contains(fn (array $b): bool => (int) ($b['allocated'] ?? 0) > 0)) {
+                $currentBlock = $trainingBlocks
+                    ->first(fn (array $b): bool => ! ($b['complete'] ?? false) && (int) ($b['allocated'] ?? 0) > 0)
+                    ?? $trainingBlocks
+                        ->first(fn (array $b): bool => ! ($b['complete'] ?? false) && (bool) ($b['released'] ?? false));
+                if ($currentBlock) {
+                    $currentBlockLabel = BlockTitleResolver::format($apprentice, (int) $currentBlock['block']);
+                } elseif ($trainingBlocks->every(fn (array $b): bool => (bool) ($b['complete'] ?? false))) {
+                    $currentBlockLabel = 'Gateway preparation';
+                }
             }
 
             return [$brag, $attendancePct, $otjHeadline, $currentBlockLabel, $openActionsCount];

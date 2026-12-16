@@ -245,18 +245,25 @@ class OtjPosition
     /** Common read-only headline for the register history, progress and OTJ ledger. */
     public static function headline(array $position): array
     {
-        return self::summaryHeadline($position['summary'], $position['rows'] !== []);
+        $validRecorded = ($position['summary']['invalid_sources'] ?? 0) === 0
+            && isset($position['summary']['recorded_minutes']);
+
+        return self::summaryHeadline($position['summary'], $validRecorded);
     }
 
     public static function summaryHeadline(array $summary, ?bool $hasRecords = null): array
     {
-        // Older frozen review snapshots already displayed their saved subtotal.
-        $hasRecords ??= $summary['has_source_records'] ?? isset($summary['recorded_minutes']);
+        // Valid zero hours (0 invalid sources) stay distinct from unavailable targets or invalid source rows.
+        $hasValidRecorded = ($summary['invalid_sources'] ?? 0) === 0 && isset($summary['recorded_minutes']);
+        $hasRecords ??= $summary['has_source_records'] ?? $hasValidRecorded;
+        $recorded = ($hasValidRecorded && ($hasRecords || array_key_exists('recorded_minutes', $summary)))
+            ? round($summary['recorded_minutes'] / 60, 2)
+            : null;
 
         return [
-            'recorded_hours' => $hasRecords ? round($summary['recorded_minutes'] / 60, 2) : null,
+            'recorded_hours' => $recorded,
             'expected_hours' => $summary['progressive_expected_hours'] ?? null,
-            'gap_hours' => $hasRecords ? ($summary['progressive_gap_hours'] ?? null) : null,
+            'gap_hours' => $recorded !== null ? ($summary['progressive_gap_hours'] ?? null) : null,
             'target_hours' => $summary['target_hours'] ?? null,
             'needs_check' => ($summary['pending_sources'] ?? 0) > 0 || ($summary['invalid_sources'] ?? 0) > 0,
         ];

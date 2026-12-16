@@ -31,7 +31,7 @@
     <p class="muted">{{ $totals['apprentices'] }} apprentice(s) in scope · <strong>{{ $totals['with_overdue'] }}</strong> with overdue subjects ({{ $totals['total_overdue'] }} overdue total) · {{ $totals['with_legacy'] }} with legacy unmapped sessions.</p>
     <div class="table-scroll">
         <table>
-            <thead><tr><th>Apprentice</th><th>Group</th><th>Delivered</th><th>Overdue</th><th>Part delivered</th><th>Legacy sessions</th><th>Journey</th></tr></thead>
+            <thead><tr><th>Apprentice</th><th>Group</th><th>Delivered (mapped subjects)</th><th>Overdue</th><th>Part delivered</th><th>Banked receipts</th><th>Legacy sessions</th><th>Journey</th></tr></thead>
             <tbody>
             @forelse($rows as $row)
                 <tr>
@@ -40,11 +40,12 @@
                     <td>{{ $row['counts']['delivered'] }}</td>
                     <td>{{ $row['counts']['overdue'] }}</td>
                     <td>{{ $row['counts']['partial'] }}</td>
+                    <td>{{ $row['receipt_count'] }}</td>
                     <td>{{ $row['legacy_count'] }}</td>
                     <td><a class="button" href="{{ route('training-journey72.show', $row['apprentice']) }}">Training journey</a></td>
                 </tr>
             @empty
-                <tr><td colspan="7">No matching apprentices in your authorised scope.</td></tr>
+                <tr><td colspan="8">No matching apprentices in your authorised scope.</td></tr>
             @endforelse
             </tbody>
         </table>

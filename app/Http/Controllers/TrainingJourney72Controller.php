@@ -15,6 +15,7 @@ class TrainingJourney72Controller extends Controller
 
         return response()->view('training72.journey', [
             'apprentice' => $apprentice->load(['programmeRecord', 'groupRecord']),
+            'hasApprovedPlan' => \App\Support\DeliveryPlan::approved($apprentice) !== null,
             ...$data,
         ])->header('Cache-Control', 'no-store, private')->header('Referrer-Policy', 'no-referrer');
     }
@@ -30,8 +31,17 @@ class TrainingJourney72Controller extends Controller
         $groupId = isset($v['group']) ? (int) $v['group'] : null;
         $search = trim((string) ($v['search'] ?? ''));
 
+        $groups = TutorGroup::where('active', true)
+            ->when(! LearningAccess::manager($u), fn ($q) => $q->where(fn ($sub) => $sub
+                ->where('tutor_id', $u->id)
+                ->orWhereIn('id', Apprentice::visibleTo($u)->whereNotNull('tutor_group_id')->select('tutor_group_id'))))
+            ->orderBy('name')
+            ->get();
+        if ($groupId !== null && ! LearningAccess::manager($u) && ! $groups->contains('id', $groupId)) {
+            abort(403);
+        }
+
         $report = TrainingJourney72::gapsReport($u, $groupId, $search);
-        $groups = TutorGroup::where('active', true)->orderBy('name')->get();
 
         return response()->view('training72.gaps', [
             ...$report,
