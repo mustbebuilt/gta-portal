@@ -7,8 +7,15 @@
 <p>All configured checks are recorded as met. The provider must still review the complete requirements and make the separate Gateway decision.</p>
 @else
 <p>Start with these outstanding checks:</p><ul>@foreach($gatewaySummary['preview'] as $item)<li><a href="{{ $item['url'] }}">{{ $item['label'] }}</a> · {{ $item['category'] }} · {{ $item['state']==='Unknown'?'To check':$item['state'] }}</li>@endforeach</ul>
-@if(count($gatewaySummary['outstanding'])>3)<p>{{ count($gatewaySummary['outstanding'])-3 }} more outstanding check(s) are listed on the preparation page.</p>@endif
+@if(count($gatewaySummary['outstanding'])>3)<p>{{ count($gatewaySummary['outstanding'])-3 }} more outstanding check(s) are listed {{ !empty($onGatewayPage) ? 'below.' : 'on the preparation page.' }}</p>@endif
 @endif
 @endif
-<a class="button" href="{{ $gatewaySummary['url'] }}">Open Gateway preparation checks</a><p class="muted">Configured checks only; this does not confirm KSB achievement, complete training, approve Gateway or book EPA. Future plans do not move the journey marker.</p>
+@if(empty($onGatewayPage))
+<a class="button" href="{{ $gatewaySummary['url'] }}">Open Gateway preparation checks</a>
+@elseif($gatewaySummary['current'])
+<a class="button" href="#gateway-checks">Jump to configured checks</a>
+@elseif(!empty($onGatewayStaff))
+<p class="muted">Use <strong>Programme and cohort settings</strong> below to derive or prepare criteria for independent approval.</p>
+@endif
+<p class="muted">Configured checks only; this does not confirm KSB achievement, complete training, approve Gateway or book EPA. Future plans do not move the journey marker.</p>
 </section>
