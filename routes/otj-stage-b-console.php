@@ -301,9 +301,15 @@ Artisan::command('gta:otj-stage-b-apply {--session=1309} {--apprentice=261} {--o
                 'session_version' => (int) $session->version + 1,
             ];
 
+            $actorId = \App\Models\User::where('active', true)
+                ->whereIn('role', ['admin', 'ceo'])
+                ->orderBy('id')
+                ->value('id') ?? $session->created_by;
+
             $auditEntry = [
                 'event' => 'stage_b_d2_explicit_none_applied',
                 'decision' => 'D2',
+                'by' => $actorId,
                 'operator' => $operator,
                 'applied_at_uk' => $appliedAtUk,
                 'at' => $appliedAtUtc->toIso8601String(),
@@ -319,11 +325,6 @@ Artisan::command('gta:otj-stage-b-apply {--session=1309} {--apprentice=261} {--o
             $session->history = $history;
             $session->version = (int) $session->version + 1;
             $session->save();
-
-            $actorId = \App\Models\User::where('active', true)
-                ->whereIn('role', ['admin', 'ceo'])
-                ->orderBy('id')
-                ->value('id') ?? $session->created_by;
 
             if ($actorId && \Illuminate\Support\Facades\Schema::hasTable('learning_events')) {
                 \Illuminate\Support\Facades\DB::table('learning_events')->insert([

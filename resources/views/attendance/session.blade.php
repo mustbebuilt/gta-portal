@@ -167,7 +167,7 @@
         </form>
     </details>
 @endif
-<details class="panel"><summary>Register history</summary>@forelse(array_reverse($session->history??[]) as $h)<p>{{ $h['event'] === 'session_planned_subjects' ? 'Subjects planned' : $h['event'] }} · {{ $h['at'] }} · User {{ $h['by'] }}</p>@if($h['correction_reason']??$h['reason']??null)<p>{{ $h['correction_reason']??$h['reason'] }}</p>@endif
+<details class="panel"><summary>Register history</summary>@forelse(array_reverse($session->history??[]) as $h)<p>{{ ($h['event'] ?? '') === 'session_planned_subjects' ? 'Subjects planned' : ($h['event'] ?? 'Register update') }} · {{ $h['applied_at_uk'] ?? $h['at'] ?? 'Time not recorded' }} · {{ $h['operator'] ?? (isset($h['by']) ? 'User '.$h['by'] : 'System') }}</p>@if($h['correction_reason']??$h['reason']??null)<p>{{ $h['correction_reason']??$h['reason'] }}</p>@endif
 @empty<p>No register changes recorded.</p>@endforelse</details>
 <script src="{{ asset('assets/routine-workflows.js') }}?v=128-register-1" defer></script>
 <script src="{{ asset('assets/register120.js') }}?v=128-register-1" defer></script>
