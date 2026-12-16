@@ -31,12 +31,14 @@ use App\Support\CommunicationsPilotAudit;
 use App\Support\DeliveryPlan;
 use App\Support\ElectronicReviews;
 use App\Support\EmployerActions;
+use App\Support\GatewayReadiness;
 use App\Support\GuidedSetup68;
 use App\Support\OtjPosition;
 use App\Support\PortalPrivacy;
 use App\Support\PortalTerms;
 use App\Support\PrivateEvidence;
 use App\Support\ProgressDashboard66;
+use App\Support\ReviewBriefs;
 use App\Support\ReviewedImports;
 use App\Support\Rpl68;
 use App\Support\SignedReviews;
@@ -568,5 +570,133 @@ class FinalPack16DecFaultResolutionTest extends TestCase
 
         $audit = CommunicationsPilotAudit::inspect();
         $this->assertNotEmpty($audit['outstanding_terms_dates']['privacy_state']);
+    }
+
+    public function test_b9_gateway_preparation_page_does_not_self_link_while_other_pages_retain_link(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin', 'active' => true]);
+        $ceo = User::factory()->create(['role' => 'ceo', 'active' => true]);
+        $tutor = User::factory()->create(['role' => 'tutor', 'active' => true]);
+        $learnerUser = User::factory()->create(['role' => 'apprentice', 'active' => true]);
+        $programme = Programme::where('standard_code', 'ST0499')->where('version', '1.3')->first()
+            ?? Programme::factory()->create(['standard_code' => 'ST0499', 'version' => '1.3']);
+        $apprentice = Apprentice::factory()->create([
+            'reference' => 'FICT-B9-TEST',
+            'programme_id' => $programme->id,
+            'tutor_id' => $tutor->id,
+            'user_id' => $learnerUser->id,
+            'start_date' => today()->subDays(30),
+        ]);
+        ProgrammeOutcome::factory()->create([
+            'apprentice_id' => $apprentice->id,
+            'context' => ['status' => 'Active', 'sourceRef' => 'Checked active'],
+        ]);
+
+        // Unassessed Gateway criteria: gateway.show must NOT self-link, while Home & Journey keep the link
+        $this->signIn($admin)->get(route('gateway.show', $apprentice))
+            ->assertOk()
+            ->assertDontSee('Open Gateway preparation checks')
+            ->assertSee('Programme and cohort settings')
+            ->assertSee('id="gateway-settings"', false);
+
+        $this->signIn($learnerUser)->get(route('gateway.show', $apprentice))
+            ->assertOk()
+            ->assertDontSee('Open Gateway preparation checks');
+
+        $this->signIn($learnerUser)->get(route('experience.home'))
+            ->assertOk()
+            ->assertSee('Open Gateway preparation checks')
+            ->assertSee(route('gateway.show', $apprentice), false);
+
+        $this->signIn($admin)->get(route('journey.show', $apprentice))
+            ->assertOk()
+            ->assertSee('Open Gateway preparation checks')
+            ->assertSee(route('gateway.show', $apprentice), false);
+
+        // Approved Gateway criteria: gateway.show jumps to #gateway-checks rather than self-linking
+        $criteria = [];
+        foreach (array_keys(GatewayReadiness::CATEGORIES) as $category) {
+            $criteria[] = ['category' => $category, 'kind' => 'manual', 'label' => 'Fictional sourced '.$category.' check'];
+        }
+        $plan = GatewayReadiness::prepare($tutor, (int) $tutor->auth_version, $apprentice, [
+            'cohort' => 'Fictional B9 Cohort',
+            'source_reference' => 'Fictional source reference',
+            'criteria' => $criteria,
+        ]);
+        GatewayReadiness::change($ceo, (int) $ceo->auth_version, $plan, [
+            'version' => $plan->version,
+            'state' => 'Approved',
+            'note' => 'Independent approval for B9 test',
+        ]);
+
+        $this->signIn($admin)->get(route('gateway.show', $apprentice))
+            ->assertOk()
+            ->assertDontSee('Open Gateway preparation checks')
+            ->assertSee('href="#gateway-checks"', false);
+    }
+
+    public function test_b10_review_preparation_worksheet_marks_only_actual_current_block_and_preserves_b3_otj_consistency(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin', 'active' => true]);
+        $tutor = User::factory()->create(['role' => 'tutor', 'active' => true]);
+        $programme = Programme::where('standard_code', 'ST0499')->where('version', '1.3')->first()
+            ?? Programme::factory()->create(['standard_code' => 'ST0499', 'version' => '1.3']);
+        $apprentice = Apprentice::factory()->create([
+            'reference' => 'FICT-B10-TEST',
+            'programme_id' => $programme->id,
+            'tutor_id' => $tutor->id,
+            'start_date' => today()->subDays(30),
+        ]);
+        ProgrammeOutcome::factory()->create([
+            'apprentice_id' => $apprentice->id,
+            'context' => ['status' => 'Active', 'sourceRef' => 'Checked active'],
+        ]);
+
+        // Allocate all 50 Autocare tasks (Blocks 1-10) with no approved delivery plan and 0 OTJ
+        $this->signIn($admin)->post(route('learning.allocate', $apprentice), ['confirmed' => 1])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $from = today()->subDays(14)->toDateString();
+        $to = today()->toDateString();
+
+        $this->signIn($tutor)->get('/apprentices/'.$apprentice->id.'/review-worksheet?from='.$from.'&to='.$to)
+            ->assertOk()
+            ->assertSee('Block 1 (current): 0/5 allocated tasks approved')
+            ->assertSee('Block 2: 0/5 allocated tasks approved')
+            ->assertSee('Block 10: 0/5 allocated tasks approved')
+            ->assertDontSee('Current block 2')
+            ->assertDontSee('Current block 10')
+            ->assertDontSee('Block 2 (current)')
+            ->assertDontSee('Block 10 (current)')
+            ->assertSee('Current recorded OTJ subtotal: 0.00 hours; approved-plan occupational target not linked');
+
+        // Verify ReviewBriefs prepare/intact contract
+        $draft = ProgressReviewDraft::factory()->create(['apprentice_id' => $apprentice->id, 'author_id' => $tutor->id]);
+        $brief = ReviewBriefs::prepare($tutor, (int) $tutor->auth_version, $draft, [
+            'version' => $draft->version,
+            'period_from' => $from,
+            'period_to' => $to,
+        ]);
+        $this->assertTrue(ReviewBriefs::intact($brief));
+        $this->assertStringContainsString('Block 1 (current): 0/5 allocated tasks approved', $brief->suggested['progressDiscussion']);
+        $this->assertStringNotContainsString('Block 2 (current)', $brief->suggested['progressDiscussion']);
+
+        // Complete all 5 tasks in Block 1 -> Block 2 becomes current
+        LearningTask::where('apprentice_id', $apprentice->id)
+            ->where('block', 1)
+            ->update(['status' => 'Approved']);
+
+        $this->signIn($tutor)->get('/apprentices/'.$apprentice->id.'/review-worksheet?from='.$from.'&to='.$to)
+            ->assertOk()
+            ->assertSee('Block 1: 5/5 allocated tasks approved')
+            ->assertDontSee('Block 1 (current)')
+            ->assertSee('Block 2 (current): 0/5 allocated tasks approved')
+            ->assertSee('Block 3: 0/5 allocated tasks approved');
+
+        $pdf = $this->signIn($tutor)->get('/apprentices/'.$apprentice->id.'/review-worksheet.pdf?from='.$from.'&to='.$to)
+            ->assertOk()
+            ->assertHeader('Content-Type', 'application/pdf');
+        $this->assertStringStartsWith('%PDF', $pdf->getContent());
     }
 }

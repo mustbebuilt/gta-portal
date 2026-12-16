@@ -5,7 +5,7 @@
 @if($reviewUrl)
     <p><a href="{{ $reviewUrl }}">{{ $hasReview ? 'Open latest Progress Review' : 'Open Progress Review draft' }}</a></p>
 @endif
-@include('gateway.summary')
+@include('gateway.summary', ['onGatewayPage' => true, 'onGatewayStaff' => $staff])
 @if($staff && $apprentice->programme_id)
     <p>
         <a class="button" href="{{ route('apprentices.close-down', $apprentice) }}">Open Close-down</a>
@@ -25,7 +25,7 @@
     <a class="button" href="{{ $row['url'] }}">Open relevant source / check</a>
 @endif
 @if($staff && $row['criterion']['kind']==='manual')<details><summary>Record a shareable staff check</summary><form method="post" action="{{ route('gateway.check',$position['plan']) }}">@csrf<input type="hidden" name="plan_version" value="{{ $position['plan']->version }}"><input type="hidden" name="version" value="{{ $row['check']?->version??0 }}"><input type="hidden" name="criterion_key" value="{{ $row['criterion']['key'] }}"><label for="state-{{ $row['criterion']['key'] }}">Position</label><select id="state-{{ $row['criterion']['key'] }}" name="state">@foreach(['Unknown','Missing','Met'] as $v)<option>{{ $v }}</option>@endforeach</select><label for="date-{{ $row['criterion']['key'] }}">Date checked</label><input id="date-{{ $row['criterion']['key'] }}" name="checked_on" type="date" max="{{ today()->toDateString() }}" required><label for="ref-{{ $row['criterion']['key'] }}">Shareable evidence / source reference</label><textarea id="ref-{{ $row['criterion']['key'] }}" name="evidence_reference" maxlength="2000" required></textarea><label for="note-{{ $row['criterion']['key'] }}">Shareable explanation / next step</label><textarea id="note-{{ $row['criterion']['key'] }}" name="note" maxlength="4000" required></textarea><label class="check"><input type="checkbox" name="confirmed" value="1" required>I checked this criterion against its source and may share this note/reference with the apprentice.</label><button>Record check</button></form></details>@endif</section>@endforeach</div>@endif
-@if($staff)<details class="panel"><summary>Programme and cohort settings</summary>
+@if($staff)<details id="gateway-settings" class="panel"><summary>Programme and cohort settings</summary>
 @if(!empty($derivedTemplate))
 <section class="panel" data-derive-programme-criteria>
     <h2>Derive criteria from assigned programme version</h2>

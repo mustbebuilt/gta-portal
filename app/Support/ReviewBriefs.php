@@ -28,16 +28,24 @@ class ReviewBriefs
 
     public static function source(Apprentice $a, ProgressReviewDraft $review, string $from, string $to, bool $lock = false): array
     {
-        $tasks = LearningTask::where('apprentice_id', $a->id)->orderBy('id')->when($lock, fn ($q) => $q->lockForUpdate())->get()->map(function ($t) use ($from, $to): array {
+        $taskModels = LearningTask::where('apprentice_id', $a->id)->orderBy('id')->when($lock, fn ($q) => $q->lockForUpdate())->get();
+        $tasks = $taskModels->map(function ($t) use ($from, $to): array {
             $d = collect($t->submissions ?? [])->last()['decision'] ?? [];
             $date = $d['date'] ?? null;
             $valid = StaffTrainingRecords::validDate($date);
 
             return ['id' => $t->id, 'reference' => $t->reference, 'title' => $t->title, 'block' => $t->block, 'version' => $t->version, 'status' => $t->status, 'due' => $t->due_date?->toDateString(), 'decision_date' => $valid ? $date : null, 'feedback' => $valid && $date >= $from && $date <= $to ? Str::limit((string) ($d['feedback'] ?? ''), 800, ' [excerpt ends]') : null];
         })->all();
+        $blocks = ApprenticeExperience::blocks($a, $taskModels->sortBy(['block', 'reference'])->values());
+        $trainingBlocks = collect($blocks)->filter(fn (array $b): bool => (int) ($b['block'] ?? 0) >= 1 && (int) ($b['block'] ?? 0) <= 10);
+        $currentBlockRow = $trainingBlocks->contains(fn (array $b): bool => (int) ($b['allocated'] ?? 0) > 0)
+            ? ($trainingBlocks->first(fn (array $b): bool => ! ($b['complete'] ?? false) && (int) ($b['allocated'] ?? 0) > 0)
+                ?? $trainingBlocks->first(fn (array $b): bool => ! ($b['complete'] ?? false) && (bool) ($b['released'] ?? false)))
+            : null;
+        $currentBlock = $currentBlockRow ? (int) $currentBlockRow['block'] : null;
         $actions = SmartAction::with(['task' => fn ($q) => $q->where('apprentice_id', $a->id)])->where('apprentice_id', $a->id)->orderBy('id')->when($lock, fn ($q) => $q->lockForUpdate())->get()->map(fn ($x) => ['id' => $x->id, 'title' => $x->title, 'version' => $x->version, 'owner' => $x->owner, 'status' => $x->learning_task_id && ! $x->task ? 'Source needs checking' : $x->currentStatus(), 'due' => $x->learning_task_id && ! $x->task ? null : $x->deadline()?->toDateString(), 'completion' => $x->completion_date?->toDateString(), 'linked_task' => $x->learning_task_id])->all();
 
-        return ['as_of' => today()->toDateString(), 'period_from' => $from, 'period_to' => $to, 'profile' => $a->only('id', 'version', 'reference', 'tutor_id', 'mentor_id', 'programme_id'), 'review' => ['id' => $review->id, 'version' => $review->version, 'state' => $review->state, 'fields_hash' => ReviewedImports::hash($review->fields ?? []), 'snapshot_hash' => ReviewedImports::hash($review->source_snapshot ?? [])], 'automation'=>ReviewAutomation::capture($a,$from,$to,$lock), 'tasks' => $tasks, 'attendance' => StaffTrainingRecords::attendance($a, $from, $to, $lock), 'actions' => $actions];
+        return ['as_of' => today()->toDateString(), 'period_from' => $from, 'period_to' => $to, 'profile' => $a->only('id', 'version', 'reference', 'tutor_id', 'mentor_id', 'programme_id'), 'review' => ['id' => $review->id, 'version' => $review->version, 'state' => $review->state, 'fields_hash' => ReviewedImports::hash($review->fields ?? []), 'snapshot_hash' => ReviewedImports::hash($review->source_snapshot ?? [])], 'automation'=>ReviewAutomation::capture($a,$from,$to,$lock), 'tasks' => $tasks, 'current_block' => $currentBlock, 'attendance' => StaffTrainingRecords::attendance($a, $from, $to, $lock), 'actions' => $actions];
     }
 
     public static function suggest(array $s): array
@@ -79,10 +87,31 @@ class ReviewBriefs
         $summary[] = $report['percent'] === null ? 'Attendance percentage unavailable from this loaded period.' : 'Loaded-session attendance: '.round($report['percent'], 1).'%. Not whole-programme attendance.';
         $summary[] = 'Current task approvals: '.$approved->count().'/'.$tasks->count().'. OTJ hours, qualifications, support needs, employer participation and progress judgement require their own checked sources. Discuss learning, feedback and previous actions, then record the actual three-way discussion.';
 
-        if(isset($s['automation'])){
-            $notes=ReviewAutomation::notes($s['automation']);
-            $learning=[...$learning,...$notes['learning']];$progress=[...$progress,...$notes['progressDiscussion']];$summary=[...$summary,...$notes['summary']];
-            foreach($tasks->groupBy('block') as $block=>$rows){$progress[]='Current block '.$block.': '.$rows->where('status','Approved')->count().'/'.$rows->count().' allocated tasks approved. Check actual progress against the approved plan; this is not KSB achievement.';}
+        if (isset($s['automation'])) {
+            $notes = ReviewAutomation::notes($s['automation']);
+            $learning = [...$learning, ...$notes['learning']];
+            $progress = [...$progress, ...$notes['progressDiscussion']];
+            $summary = [...$summary, ...$notes['summary']];
+            $groupedBlocks = $tasks->groupBy('block')->sortKeys();
+            $currentBlock = array_key_exists('current_block', $s)
+                ? ($s['current_block'] !== null ? (int) $s['current_block'] : null)
+                : null;
+            if (! array_key_exists('current_block', $s)) {
+                foreach ($groupedBlocks as $block => $rows) {
+                    $blockNum = (int) $block;
+                    if ($blockNum >= 1 && $blockNum <= 10 && $rows->where('status', 'Approved')->count() < $rows->count()) {
+                        $currentBlock = $blockNum;
+                        break;
+                    }
+                }
+            }
+            foreach ($groupedBlocks as $block => $rows) {
+                $blockNum = (int) $block;
+                $label = ($currentBlock !== null && $blockNum === $currentBlock)
+                    ? 'Block '.$block.' (current)'
+                    : 'Block '.$block;
+                $progress[] = $label.': '.$rows->where('status', 'Approved')->count().'/'.$rows->count().' allocated tasks approved. Check actual progress against the approved plan; this is not KSB achievement.';
+            }
         }
         return ['learning' => implode("\n", $learning), 'progressDiscussion' => implode("\n\n", $progress), 'previousNotes' => implode("\n", $previous), 'summary' => implode("\n\n", $summary)];
     }
