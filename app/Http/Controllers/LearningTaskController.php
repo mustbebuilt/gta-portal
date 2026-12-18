@@ -35,17 +35,28 @@ class LearningTaskController extends Controller
         $statuses = ['Draft', 'Awaiting marking', 'Referred', 'Approved', 'Source required'];
         $status = $r->query('status');
         $status = in_array($status, $statuses, true) ? $status : null;
+        $scope = $r->query('scope') === 'released' ? 'released' : null;
+        $requestedBlock = is_numeric($r->query('block')) ? (int) $r->query('block') : null;
         $query = LearningTask::where('apprentice_id', $apprentice->id);
         $counts = (clone $query)->selectRaw('status, COUNT(*) AS total')->groupBy('status')->pluck('total', 'status');
-        $tasks = $query->when($status, fn ($query) => $query->where('status', $status))
-            ->orderBy('block')->orderBy('reference')->get();
-        $nextTask = $status === null && Access::learner($r->user(), $apprentice)
+        $allTasks = (clone $query)->orderBy('block')->orderBy('reference')->get();
+        $releaseStates = BlockRelease::states($allTasks);
+        $tasks = $allTasks
+            ->when($status, fn ($c) => $c->where('status', $status))
+            ->when($scope === 'released', fn ($c) => $c->filter(
+                fn (LearningTask $t) => in_array($t->status, ['Draft', 'Referred'], true) && ($releaseStates[$t->id]['open'] ?? true)
+            ))
+            ->values();
+        $nextTask = $status === null && $scope === null && Access::learner($r->user(), $apprentice)
             ? \App\Support\ApprenticeExperience::nextTask($tasks) : null;
-        $focusBlock = $nextTask?->block ?? $tasks->firstWhere('status', 'Awaiting marking')?->block
-            ?? $tasks->first(fn ($task) => $task->status !== 'Approved')?->block ?? $tasks->first()?->block;
+        $focusBlock = $requestedBlock
+            ?? $nextTask?->block
+            ?? $tasks->firstWhere('status', 'Awaiting marking')?->block
+            ?? $tasks->first(fn ($task) => $task->status !== 'Approved')?->block
+            ?? $tasks->first()?->block;
 
         $manage = Access::manager($r->user());
-        $approvedPlan = $manage && $status === null && $tasks->isNotEmpty()
+        $approvedPlan = $manage && $status === null && $scope === null && $tasks->isNotEmpty()
             ? \App\Support\DeliveryPlan::approved($apprentice)
             : null;
 
@@ -53,11 +64,12 @@ class LearningTaskController extends Controller
             'apprentice' => $apprentice,
             'tasks' => $tasks,
             'status' => $status,
+            'scope' => $scope,
             'statuses' => $statuses,
             'counts' => $counts,
             'nextTask' => $nextTask,
             'focusBlock' => $focusBlock,
-            'releaseStates' => BlockRelease::states($tasks),
+            'releaseStates' => $releaseStates,
             'manage' => $manage,
             'canPreviewDeadlines' => $approvedPlan !== null && $tasks->contains(
                 fn (LearningTask $task) => \App\Support\DeliveryPlan::deadline($task, $approvedPlan) !== null
@@ -242,7 +254,10 @@ class LearningTaskController extends Controller
                     $this->audit($r, $t->apprentice_id, $t->id, 'evidence_added');
                 }
                 if ($r->input('intent') === 'submit') {
-                    $r->validate(['own_work' => ['accepted']]);
+                    $r->validate(
+                        ['own_work' => ['accepted']],
+                        ['own_work.accepted' => 'Tick "I confirm this is my own work." before submitting to your tutor.']
+                    );
                     $names = array_filter($t->template['fields'], fn ($f) => $f['role'] === 'apprentice' && in_array($f['key'], ['apprentice_name', 'sign_apprentice_name', 'apprentice_signoff'], true));
                     if (! collect($names)->contains(fn ($f) => filled($answers[$f['name']] ?? null))) {
                         throw ValidationException::withMessages(['answers' => 'Enter the apprentice name before submitting.']);
@@ -304,10 +319,26 @@ class LearningTaskController extends Controller
             $fileInput = $batchSupplied
                 ? ['files' => ['required', 'array', 'list', 'min:1', 'max:'.$limit, 'prohibits:file'], 'files.*' => $fileRules]
                 : ['file' => $fileRules];
-            $request->validate($fileInput + [
-                'kind' => ['required', Rule::in(['supporting-evidence', 'inspection-checklist', 'workplace-photo'])],
-                'description' => ['nullable', 'required_if:kind,workplace-photo', 'string', 'max:5000'],
-            ]);
+            $allowedLabel = $kind === 'workplace-photo' ? 'JPG or PNG image' : 'PDF, Word (.docx), JPG or PNG file';
+            $fileAttributes = ['file' => 'Evidence file', 'files' => 'Evidence files'];
+            for ($i = 0; $i < 5; $i++) {
+                $fileAttributes['files.'.$i] = 'File '.($i + 1);
+            }
+            $request->validate(
+                $fileInput + [
+                    'kind' => ['required', Rule::in(['supporting-evidence', 'inspection-checklist', 'workplace-photo'])],
+                    'description' => ['nullable', 'required_if:kind,workplace-photo', 'string', 'max:5000'],
+                ],
+                [
+                    'files.*.mimes' => ':attribute must be a '.$allowedLabel.'.',
+                    'files.*.extensions' => ':attribute must be a '.$allowedLabel.'.',
+                    'files.*.max' => ':attribute must be 15 MB or smaller.',
+                    'file.mimes' => ':attribute must be a '.$allowedLabel.'.',
+                    'file.extensions' => ':attribute must be a '.$allowedLabel.'.',
+                    'file.max' => ':attribute must be 15 MB or smaller.',
+                ],
+                $fileAttributes
+            );
             foreach ($request->file('files') ?? [$request->file('file')] as $file) {
                 $evidence[] = ['file' => $file, 'kind' => $kind, 'description' => $request->input('description')];
             }

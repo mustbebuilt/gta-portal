@@ -3,6 +3,7 @@
 @section('content')
 <header class="page-heading"><div><p class="eyebrow">{{ $calendar['reference'] }}</p><h1>My calendar</h1><p>See your training sessions, deadlines and booked reviews.</p></div><a class="button" href="{{ route('calendar.download',['from'=>$calendar['from'],'to'=>$calendar['to']]) }}">Download calendar file</a></header>
 @include('learning.errors')
+@if(!empty($calendarError))<p class="notice" role="alert">{{ $calendarError }}</p>@endif
 <form method="get" class="search"><label>From <input type="date" name="from" value="{{ $calendar['from'] }}" required></label><label>To <input type="date" name="to" value="{{ $calendar['to'] }}" required></label><button>Show dates</button><a class="button" href="{{ route('calendar.index') }}">Today onwards</a></form>
 <p>Choose up to 93 days. Only booked reviews appear as appointments.</p>
 @if($calendar['source_checks'])<p>{{ $calendar['source_checks'] }} calendar items need checking before they can be shown as confirmed.</p>@endif
