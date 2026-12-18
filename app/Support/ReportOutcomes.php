@@ -42,13 +42,21 @@ final class ReportOutcomes
             if (CohortInsights::validDate($event) && ($event < $filters['from'] || $event > $filters['to'])) {
                 continue;
             }
+            $epaAttempts = is_array($context['epa_attempts'] ?? null) ? $context['epa_attempts'] : [];
+            $lastAttempt = $epaAttempts ? end($epaAttempts) : null;
+            $grade = $context['epa_closure']['grade']
+                ?? $context['epa_grade']
+                ?? $context['grade']
+                ?? (is_array($lastAttempt) ? ($lastAttempt['grade'] ?? $lastAttempt['result'] ?? null) : null);
+            $attempt = $context['epa_closure']['attempt']
+                ?? (count($epaAttempts) > 0 ? count($epaAttempts) : null);
             $row = [
                 'apprentice' => $a,
                 'date' => CohortInsights::validDate($event) ? $event : null,
                 'planned' => RetentionAnalysis::plannedEnd($a),
                 'exit_employment' => RetentionAnalysis::employmentAtExit($context),
-                'grade' => $context['epa_closure']['grade'] ?? null,
-                'attempt' => $context['epa_closure']['attempt'] ?? null,
+                'grade' => filled($grade) ? $grade : null,
+                'attempt' => filled($attempt) ? $attempt : null,
                 'reason' => $withdrawal ? ($context['reason'] ?? 'Not established') : null,
                 'reason_basis' => $withdrawal ? ($context['reasonBasis'] ?? 'Not confirmed') : null,
             ];
@@ -66,10 +74,17 @@ final class ReportOutcomes
             }
         }
 
+        $achieversSorted = $achievers->sortByDesc('date');
+
         return [
-            'achievers' => $achievers->sortByDesc('date'),
+            'achievers' => $achieversSorted,
             'earlyLeavers' => $earlyLeavers->sortByDesc('date'),
             'checks' => $checks->sortByDesc('date'),
+            'completeness' => [
+                'achievers_missing_grade' => $achieversSorted->filter(fn ($r) => ! filled($r['grade']))->count(),
+                'achievers_missing_attempt' => $achieversSorted->filter(fn ($r) => ! filled($r['attempt']))->count(),
+                'achievers_unknown_exit_employment' => $achieversSorted->filter(fn ($r) => in_array((string) $r['exit_employment'], ['', 'Not recorded', 'Unknown'], true))->count(),
+            ],
         ];
     }
 }

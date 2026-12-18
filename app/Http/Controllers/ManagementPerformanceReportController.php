@@ -238,7 +238,7 @@ class ManagementPerformanceReportController extends Controller
                 'progress' => 'On track: '.($area['on_track_percent'] !== null ? $area['on_track_percent'].'%' : 'Unknown').' · OTJ behind >= '.($targets['otj_behind_plan_flag']['target'] ?? 10).'%: '.$area['otj_behind_count'],
                 'achievement' => 'Achievers: '.$area['achievers_count'].', Early leavers: '.$area['early_leavers_count'],
                 'support_retention' => 'Active support plans: '.$area['active_support_plans'].', Open concerns: '.$area['open_concerns'],
-                'quality_delivery' => $area['marking_subset_note'].'; Reviews on time: '.($area['reviews_on_time_percent'] !== null ? $area['reviews_on_time_percent'].'%' : 'Unknown').'; Registers unmarked: '.$area['registers_unmarked'],
+                'quality_delivery' => $area['marking_subset_note'].'; Reviews on time: '.($area['reviews_on_time_percent'] !== null ? $area['reviews_on_time_percent'].'%' : 'Withheld / Unknown').' ('.($area['reviews_denominator_note'] ?? ('Known: '.$area['reviews_known'])).'); Registers unmarked: '.$area['registers_unmarked'],
                 default => '',
             };
 

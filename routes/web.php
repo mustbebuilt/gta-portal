@@ -402,6 +402,7 @@ Route::middleware(['auth', ActiveAccount::class, RequireSecondFactor::class, Req
     Route::post('/review-signing/{packet}/quality-sample', [ElectronicReviewController::class, 'sample'])->whereUuid('packet')->name('electronic-reviews.sample');
     Route::post('/review-signing/{packet}/withdraw', [ElectronicReviewController::class, 'withdraw'])->whereUuid('packet')->name('electronic-reviews.withdraw');
     Route::get('/review-signing/{packet}/record.pdf', [ElectronicReviewController::class, 'download'])->whereUuid('packet')->name('electronic-reviews.pdf');
+    Route::get('/review-signing/{packet}/reconciliation-addendum.pdf', [ElectronicReviewController::class, 'reconciliationAddendum'])->whereUuid('packet')->name('electronic-reviews.reconciliation-addendum');
 
     Route::get('/portal-questionnaires', [PortalQuestionnaireController::class, 'index'])->name('portal-questionnaires.index');
     Route::get('/portal-questionnaires/forms', [PortalQuestionnaireController::class, 'forms'])->name('portal-questionnaires.forms');
@@ -665,6 +666,7 @@ Route::middleware(['auth', ActiveAccount::class, RequireSecondFactor::class, Req
     Route::post('/signed-review-records/{record}/retry-pdf', [SignedReviewController::class, 'retryPdf'])->name('reviews.signed.retry-pdf');
     Route::post('/signed-review-records/{record}/sample', [SignedReviewController::class, 'sample'])->name('reviews.signed.sample');
     Route::get('/signed-review-records/{record}/source.pdf', [SignedReviewController::class, 'download'])->name('reviews.signed.download');
+    Route::get('/signed-review-records/{record}/reconciliation-addendum.pdf', [SignedReviewController::class, 'reconciliationAddendum'])->name('reviews.signed.reconciliation-addendum');
     Route::post('/reviews/reminders', [ReviewReminderController::class, 'record'])->name('reviews.reminders.record');
     Route::post('/reviews/reminders/{reminder}/seen', [ReviewReminderController::class, 'seen'])->name('reviews.reminders.seen');
     Route::get('/reviews', [ProgressReviewController::class, 'index'])->name('reviews.index');

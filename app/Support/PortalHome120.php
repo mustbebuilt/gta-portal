@@ -155,8 +155,8 @@ class PortalHome120
                 'scope' => 'Current allocated learning tasks',
                 'unit' => 'tasks',
                 'bars' => [
-                    ['label' => 'Overdue marking (>7 days)', 'count' => $overdueMarking, 'tone' => $overdueMarking > 0 ? 'attention' : 'complete', 'href' => route('marking.index')],
-                    ['label' => 'Awaiting marking', 'count' => $awaitingRecent, 'tone' => 'active', 'href' => route('marking.index')],
+                    ['label' => 'Overdue marking (>7 days)', 'count' => $overdueMarking, 'tone' => $overdueMarking > 0 ? 'attention' : 'complete', 'href' => route('marking.index', ['view' => 'overdue'])],
+                    ['label' => 'Within 7-day window', 'count' => $awaitingRecent, 'tone' => 'active', 'href' => route('marking.index')],
                     ['label' => 'Approved tasks', 'count' => $approvedTasks, 'tone' => 'complete', 'href' => route('dashboard.report')],
                 ],
             ],
@@ -250,8 +250,8 @@ class PortalHome120
                 'scope' => 'Your assigned apprentices ('.$apprenticeIds->count().')',
                 'unit' => 'tasks',
                 'bars' => [
-                    ['label' => 'Overdue (>7 days)', 'count' => $overdueMarking, 'tone' => $overdueMarking > 0 ? 'attention' : 'complete', 'href' => route('marking.index')],
-                    ['label' => 'Awaiting marking', 'count' => $awaitingRecent, 'tone' => 'active', 'href' => route('marking.index')],
+                    ['label' => 'Overdue (>7 days)', 'count' => $overdueMarking, 'tone' => $overdueMarking > 0 ? 'attention' : 'complete', 'href' => route('marking.index', ['view' => 'overdue'])],
+                    ['label' => 'Within 7-day window', 'count' => $awaitingRecent, 'tone' => 'active', 'href' => route('marking.index')],
                     ['label' => 'Approved', 'count' => $approvedTasks, 'tone' => 'complete', 'href' => route('apprentices.index')],
                 ],
             ],

@@ -165,7 +165,7 @@
 
     <article class="panel" id="area-achievement">
         <h2>{{ $areas['achievement']['title'] }}</h2>
-        <p>Recorded achievers: <strong>{{ $areas['achievement']['achievers_count'] }}</strong> · Recorded early leavers: <strong>{{ $areas['achievement']['early_leavers_count'] }}</strong></p>
+        <p>Recorded achievers ({{ $report['filters']['from'] }} to {{ $report['filters']['to'] }}): <strong>{{ $areas['achievement']['achievers_count'] }}</strong> · Recorded early leavers: <strong>{{ $areas['achievement']['early_leavers_count'] }}</strong>@if(($areas['achievement']['other_withdrawals_count'] ?? 0) > 0 || ($areas['achievement']['transferred_count'] ?? 0) > 0 || ($areas['achievement']['outcome_checks_count'] ?? 0) > 0) · Other withdrawals: {{ $areas['achievement']['other_withdrawals_count'] ?? 0 }} · Transferred: {{ $areas['achievement']['transferred_count'] ?? 0 }} · Outcome checks: {{ $areas['achievement']['outcome_checks_count'] ?? 0 }}@endif</p>
         <p>{{ $areas['achievement']['note'] }}</p>
     </article>
 
@@ -178,7 +178,7 @@
 
     <article class="panel" id="area-quality-delivery">
         <h2>{{ $areas['quality_delivery']['title'] }}</h2>
-        <p>Reviews on time: <strong>{{ $areas['quality_delivery']['reviews_on_time_percent'] !== null ? number_format($areas['quality_delivery']['reviews_on_time_percent'], 1).'%' : 'Unknown' }}</strong> (Target {{ $targets['reviews_on_time']['target'] }}% · Overdue: {{ $areas['quality_delivery']['overdue_reviews'] }})</p>
+        <p>Reviews on time: <strong>{{ $areas['quality_delivery']['reviews_on_time_percent'] !== null ? number_format($areas['quality_delivery']['reviews_on_time_percent'], 1).'%' : 'Withheld / Unknown' }}</strong> (Target {{ $targets['reviews_on_time']['target'] }}% · Overdue: {{ $areas['quality_delivery']['overdue_reviews'] }} · {{ $areas['quality_delivery']['reviews_denominator_note'] ?? ('Known: '.$areas['quality_delivery']['reviews_known']) }})</p>
         <p>Work marking within 7 days: <strong>{{ number_format($areas['quality_delivery']['marking_7d_percent'], 1) }}%</strong> (Target {{ $targets['marking_within_7_days']['target'] }}%) · {{ $areas['quality_delivery']['marking_subset_note'] }}</p>
         <p>Registers on time: <strong>{{ $areas['quality_delivery']['registers_on_time_percent'] !== null ? number_format($areas['quality_delivery']['registers_on_time_percent'], 1).'%' : 'Unknown' }}</strong> (Target {{ $targets['registers_on_time']['target'] }}% · Unmarked registers kept separate: {{ $areas['quality_delivery']['registers_unmarked'] }})</p>
         <p class="muted">Distinct workload items (no double counting overdue within awaiting): <strong>{{ $areas['quality_delivery']['distinct_workload_items'] }}</strong></p>

@@ -70,4 +70,21 @@ class SignedReviewController extends Controller
         abort_unless(SignedReviews::intact($record),409);abort_unless(PrivateEvidence::exists($record->file),404);abort_unless(PrivateEvidence::matchesHash($record->file),409);
         return PrivateEvidence::download($record->file);
     }
+
+    public function reconciliationAddendum(Request $r, SignedReviewRecord $record)
+    {
+        $a = \App\Models\Apprentice::findOrFail($record->apprentice_id);
+        abort_unless(SignedReviews::allowed($r->user(), $a), 403);
+        abort_unless(SignedReviews::intact($record), 409);
+        abort_unless(PrivateEvidence::exists($record->file), 404);
+        abort_unless(PrivateEvidence::matchesHash($record->file), 409);
+        $chronology = \App\Support\ElectronicReviews::reconciliationChronology(null, $record);
+        abort_unless($chronology !== null, 404);
+
+        return \App\Support\PortalPdf::response(
+            'pdf.review-reconciliation-addendum',
+            ['chronology' => $chronology, 'issuedAt' => now()],
+            'GTA-reconciliation-addendum-review-'.$record->progress_review_draft_id.'-v'.$record->review_version
+        );
+    }
 }

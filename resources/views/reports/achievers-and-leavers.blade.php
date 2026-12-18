@@ -24,6 +24,9 @@
     ],
 ])
 <section class="panel"><h2>Achievers</h2>
+@if(($completeness['achievers_missing_grade'] ?? 0) > 0 || ($completeness['achievers_missing_attempt'] ?? 0) > 0 || ($completeness['achievers_unknown_exit_employment'] ?? 0) > 0)
+    <p class="muted">EPA closure metadata completeness (separate from date/source checks above): {{ $completeness['achievers_missing_grade'] ?? 0 }} missing grade · {{ $completeness['achievers_missing_attempt'] ?? 0 }} missing EPA attempt · {{ $completeness['achievers_unknown_exit_employment'] ?? 0 }} unknown employment at exit. Historic outcomes remain distinct from complete EPA closure records.</p>
+@endif
 <div class="table-scroll"><table><thead><tr><th>Apprentice</th><th>Programme</th><th>Achievement date</th><th>Grade</th><th>EPA attempt</th><th>Employment at exit</th></tr></thead><tbody>
 @forelse($achievers as $row)
     <tr><td><a href="{{ route('apprentices.close-down', $row['apprentice']) }}">{{ $row['apprentice']->first_name }} {{ $row['apprentice']->last_name }} · {{ $row['apprentice']->reference }}</a></td><td>{{ $row['apprentice']->programmeLabel() ?? 'Not recorded' }}</td><td>{{ $row['date'] }}</td><td>{{ $row['grade'] ?? 'Not recorded' }}</td><td>{{ $row['attempt'] ?? 'Not recorded' }}</td><td>{{ $row['exit_employment'] }}</td></tr>

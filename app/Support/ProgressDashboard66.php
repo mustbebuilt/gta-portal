@@ -135,7 +135,7 @@ return $result;
             $ids = $people->pluck('id');
             $ledger = AttendanceLedger::forIds($ids->all(), false);
             $tasks = LearningTask::whereIn('apprentice_id', $ids)
-                ->get(['id', 'apprentice_id', 'reference', 'block', 'title', 'status', 'due_date', 'submitted_at', 'template->kind as summary_kind', 'template->catalogueId as summary_catalogue'])
+                ->get(['id', 'apprentice_id', 'reference', 'block', 'title', 'status', 'version', 'due_date', 'submitted_at', 'template->kind as summary_kind', 'template->catalogueId as summary_catalogue'])
                 ->each(function (LearningTask $task): void {
                     $template = [];
                     if ($task->summary_kind !== null) {
@@ -274,7 +274,7 @@ return $result;
                     $outcome = $outcomeRow?->context['status'] ?? 'Not recorded';
                     $estimate = $forecasts->get($a->id);
                     if ($estimate) {
-                        $source = CohortForecasts::source($a);
+                        $source = CohortForecasts::sourceFromPreloaded($a, $outcomeRow, DeliveryPlan::approved($a), $set);
                         $forecast = CohortForecasts::current($estimate, $source) ? 'Estimate '.$estimate->details['target_date'].' — '.$estimate->details['basis'] : 'Estimate needs review';
                     } else {
                         $forecast = 'Not recorded';
@@ -288,16 +288,18 @@ return $result;
                     }
                 }
 
-                $roadmap = ($u->role === 'apprentice' || $people->count() === 1) ? ApprenticeRoadmap67::live($u, $a, $home['blocks'] ?? ApprenticeExperience::blocks($a, $set), $o['rows']) : null;
-                $rows[] = [...$personal, 'id' => (string) $a->id, 'reference' => $a->reference, 'name' => $a->first_name.' '.$a->last_name, 'group_id' => $a->tutor_group_id, 'programme' => $a->programmeLabel() ?? 'Not recorded', 'group' => $a->groupLabel() ?? 'Not recorded', 'tutor' => $a->tutor?->name ?? 'Not recorded', 'scenario' => '', 'task_status' => $set->count() ? $status : null, 'expected_tasks' => $expected, 'attendance_rows' => $attendance, 'attendance' => AttendanceMath::report($attendance), 'otj' => ['recorded_hours' => ($o['summary']['invalid_sources'] ?? 0) === 0 ? round($o['summary']['recorded_minutes'] / 60, 2) : null, 'target_hours' => $o['summary']['target_hours'], 'planned_due_hours' => $o['summary']['planned_due_hours'], 'pending_sources' => $o['summary']['pending_sources'], 'invalid_sources' => $o['summary']['invalid_sources'], 'delivered_hours' => null, 'approved_extra_hours' => ($o['summary']['invalid_sources'] ?? 0) === 0 ? round($o['summary']['extra_minutes'] / 60, 2) : null], 'review_due' => $cycle['next_due'], 'review_state' => $cycle['status'] ?? 'Not available', 'topics' => $topicRows, 'actions' => $act, 'checks' => $checks, 'feedback' => $feedback, 'roadmap' => $roadmap, 'milestones' => array_values(array_filter($roadmap['events'] ?? [], fn ($e) => $e['status'] === 'Recorded')), 'blocks' => $home['blocks'] ?? ApprenticeExperience::blocks($a, $set), 'next_title' => $home['next']['title'] ?? 'Open your training tasks', 'next_url' => $home['next']['url'] ?? route('learning.index', $a), 'url' => route('progress66.index', ['apprentice' => $a->id]).'#records', 'review_url' => $u->role === 'apprentice' ? route('electronic-reviews.index', ['filter' => 'mine']) : route('reviews.create', $a), 'outcome' => $outcome, 'forecast' => $forecast, 'otj_ledger' => $o['rows'], 'otj_plan' => DeliveryPlan::approved($a)['blocks'] ?? [], 'appointment' => $appointment ? $appointment->starts_at->timezone('Europe/London')->format('d M Y H:i') : 'Not recorded'];
+                $needBlocks = $u->role === 'apprentice' || $people->count() === 1;
+                $blocks = $needBlocks ? ($home['blocks'] ?? ApprenticeExperience::blocks($a, $set)) : [];
+                $roadmap = $needBlocks ? ApprenticeRoadmap67::live($u, $a, $blocks, $o['rows']) : null;
+                $rows[] = [...$personal, 'id' => (string) $a->id, 'reference' => $a->reference, 'name' => $a->first_name.' '.$a->last_name, 'group_id' => $a->tutor_group_id, 'programme' => $a->programmeLabel() ?? 'Not recorded', 'group' => $a->groupLabel() ?? 'Not recorded', 'tutor' => $a->tutor?->name ?? 'Not recorded', 'scenario' => '', 'task_status' => $set->count() ? $status : null, 'expected_tasks' => $expected, 'attendance_rows' => $attendance, 'attendance' => AttendanceMath::report($attendance), 'otj' => ['recorded_hours' => ($o['summary']['invalid_sources'] ?? 0) === 0 ? round($o['summary']['recorded_minutes'] / 60, 2) : null, 'target_hours' => $o['summary']['target_hours'], 'planned_due_hours' => $o['summary']['planned_due_hours'], 'pending_sources' => $o['summary']['pending_sources'], 'invalid_sources' => $o['summary']['invalid_sources'], 'delivered_hours' => null, 'approved_extra_hours' => ($o['summary']['invalid_sources'] ?? 0) === 0 ? round($o['summary']['extra_minutes'] / 60, 2) : null], 'review_due' => $cycle['next_due'], 'review_state' => $cycle['status'] ?? 'Not available', 'topics' => $topicRows, 'actions' => $act, 'checks' => $checks, 'feedback' => $feedback, 'roadmap' => $roadmap, 'milestones' => array_values(array_filter($roadmap['events'] ?? [], fn ($e) => $e['status'] === 'Recorded')), 'blocks' => $blocks, 'next_title' => $home['next']['title'] ?? 'Open your training tasks', 'next_url' => $home['next']['url'] ?? route('learning.index', $a), 'url' => route('progress66.index', ['apprentice' => $a->id]).'#records', 'review_url' => $u->role === 'apprentice' ? route('electronic-reviews.index', ['filter' => 'mine']) : route('reviews.create', $a), 'outcome' => $outcome, 'forecast' => $forecast, 'otj_ledger' => $o['rows'], 'otj_plan' => DeliveryPlan::approved($a)['blocks'] ?? [], 'appointment' => $appointment ? $appointment->starts_at->timezone('Europe/London')->format('d M Y H:i') : 'Not recorded'];
             }
             $notice = 'Task decisions and plan references are current records at capture. The date filter applies to attendance only. No official achievement rate or historical progress curve is inferred.';
             $result = self::assemble($rows, $f, $role, false, ['as_of' => today()->toDateString(), 'notice' => $notice, 'task_history' => false]);
             if ($u->role !== 'apprentice') {
                 $selectedIds = array_map('intval', array_column($result['rows'], 'id'));
-                $visible = RegisterFollowup::visible($u);
-                $sessions = $visible['sessions']->filter(fn ($s) => $s->session_date->toDateString() >= $f['from'] && $s->session_date->toDateString() <= $f['to'] && array_intersect(RegisterFollowup::roster($s)['ids'], $selectedIds));
-                $registers = RegisterFollowup::for($sessions);
+                $visible = RegisterFollowup::visible($u, false, false, $f['from'], $f['to']);
+                $sessions = $visible['sessions']->filter(fn ($s) => array_intersect(RegisterFollowup::roster($s)['ids'], $selectedIds));
+                $registers = RegisterFollowup::for($sessions, $visible['marksBySession']);
                 $result['registers'] = $registers['rows']->whereIn('bucket', ['needs-register', 'checks'])->map(fn ($v) => ['title' => $v['session']->name, 'date' => $v['session']->session_date->toDateString(), 'state' => $v['bucket'], 'url' => route('attendance.show', $v['session'])])->values()->all();
                 if ($role === 'admin') {
                     $result['metrics'][3] = ['key' => 'registers', 'label' => 'Registers needing attention', 'value' => count($result['registers']), 'unit' => 'registers', 'note' => 'Saved registers in the attendance period. Use Apprentice Register to check any invalid apprentice lists.'];

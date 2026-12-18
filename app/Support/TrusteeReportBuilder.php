@@ -37,7 +37,10 @@ final class TrusteeReportBuilder
         $attExpected = 0;
         $attUnmarked = 0;
         $onTimeReviews = 0;
+        $eligibleReviews = 0;
         $knownReviews = 0;
+        $unknownReviews = 0;
+        $excludedReviews = 0;
         $tasksAwaiting = 0;
         $tasksOverdue = 0;
         $otjBehindCount = 0;
@@ -64,11 +67,18 @@ final class TrusteeReportBuilder
             $tasksOverdue += (int) ($tc['overdue_marking'] ?? 0);
 
             $cycleStatus = $row['reviews']['cycle']['status'] ?? '';
-            if (! empty($row['reviews']['cycle']['next_due'])) {
-                $knownReviews++;
-                if ($cycleStatus !== 'Overdue tracked reference') {
-                    $onTimeReviews++;
+            if ($status === 'Active') {
+                $eligibleReviews++;
+                if (! empty($row['reviews']['cycle']['next_due'])) {
+                    $knownReviews++;
+                    if ($cycleStatus !== 'Overdue tracked reference') {
+                        $onTimeReviews++;
+                    }
+                } else {
+                    $unknownReviews++;
                 }
+            } else {
+                $excludedReviews++;
             }
 
             $otj = $row['otj'] ?? [];
@@ -85,7 +95,9 @@ final class TrusteeReportBuilder
         $attendancePct = $attExpected > 0 && $attUnmarked === 0
             ? round(100 * $attAttended / $attExpected, 1)
             : null;
-        $reviewsOnTimePct = $knownReviews > 0 ? round(100 * $onTimeReviews / $knownReviews, 1) : null;
+        $reviewsOnTimePct = ($eligibleReviews > 0 && $unknownReviews === 0 && $knownReviews > 0)
+            ? round(100 * $onTimeReviews / $knownReviews, 1)
+            : null;
         $marking7dPct = $tasksAwaiting > 0
             ? round(100 * max(0, $tasksAwaiting - $tasksOverdue) / $tasksAwaiting, 1)
             : 100.0;
@@ -153,6 +165,10 @@ final class TrusteeReportBuilder
                 'marking_within_7d_percent' => $marking7dPct,
                 'marking_eval' => ReportTargetsService::evaluate('marking_within_7_days', $marking7dPct, $targets),
                 'reviews_on_time_percent' => $reviewsOnTimePct,
+                'reviews_eligible' => $eligibleReviews,
+                'reviews_known' => $knownReviews,
+                'reviews_unknown' => $unknownReviews,
+                'reviews_excluded' => $excludedReviews,
                 'reviews_eval' => ReportTargetsService::evaluate('reviews_on_time', $reviewsOnTimePct, $targets),
                 'otj_behind_count' => $otjBehindCount,
                 'records_with_checks' => (int) ($summary['records_with_checks'] ?? 0),

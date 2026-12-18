@@ -58,7 +58,15 @@
         @else
             <p>Independently checked {{ $packet->checked_at?->timezone(config('app.timezone'))?->format('d M Y H:i') }}.</p>
         @endif
-        <a class="button primary" href="{{ route('electronic-reviews.pdf', $packet) }}">Download signed review PDF</a>
+        <div class="toolbar">
+            <a class="button primary" href="{{ route('electronic-reviews.pdf', $packet) }}">Download signed review PDF</a>
+            @if(\App\Support\ElectronicReviews::reconciliationChronology($packet))
+                <a class="button" href="{{ route('electronic-reviews.reconciliation-addendum', $packet) }}">Download reconciliation addendum PDF</a>
+            @endif
+        </div>
+        @if(\App\Support\ElectronicReviews::reconciliationChronology($packet))
+            <p class="muted">The original retained signed PDF is preserved unchanged. Download the separately dated reconciliation addendum above to show the verified final signature time alongside the later reconciliation timestamp.</p>
+        @endif
     @elseif($packet->state === 'All signed')
         <h2 id="signoff-status">All three signatures recorded</h2>
         @if($staff && $completionProblem)

@@ -335,6 +335,18 @@ final class ManagementPerformanceReportService
                     $hasOutcomeDate = CohortInsights::validDate($ctx['endDate'] ?? null)
                         || CohortInsights::validDate($ctx['achievementDate'] ?? null);
                     $isOutcomeUndated = in_array($statusNorm, ['Completed', 'Withdrawn', 'Transferred'], true) && ! $hasOutcomeDate;
+                    $outcomeEventDate = match ($statusNorm) {
+                        'Withdrawn', 'Transferred' => CohortInsights::validDate($ctx['endDate'] ?? null) ? (string) $ctx['endDate'] : null,
+                        'Completed' => CohortInsights::validDate($ctx['achievementDate'] ?? null) ? (string) $ctx['achievementDate'] : null,
+                        default => null,
+                    };
+                    $outcomeInPeriod = $outcomeEventDate !== null
+                        && $outcomeEventDate >= $filters['from']
+                        && $outcomeEventDate <= $filters['to'];
+                    $outcomeNeedsCheck = (bool) ($parsedOutcome['needs_check'] ?? false);
+                    $withdrawalTiming = $statusNorm === 'Withdrawn'
+                        ? RetentionAnalysis::withdrawalTiming($a, $ctx)
+                        : null;
 
                     $attRows = array_values(array_filter(
                         $ledger[$a->id]['rows'] ?? [],
@@ -502,6 +514,10 @@ final class ManagementPerformanceReportService
                         'tasks_allocated' => $knownTasks->count(),
                         'tasks_awaiting' => $awaitingCount,
                         'tasks_overdue' => $overdueMarkingCount,
+                        'outcome_event_date' => $outcomeEventDate,
+                        'outcome_in_period' => $outcomeInPeriod,
+                        'outcome_needs_check' => $outcomeNeedsCheck,
+                        'withdrawal_timing' => $withdrawalTiming,
                         'review_due' => $reviewDue,
                         'review_overdue' => $reviewOverdue,
                         'active_support_plans' => $activePlans->get($a->id, collect())->count(),
@@ -542,12 +558,18 @@ final class ManagementPerformanceReportService
         $otjBehindCount = 0;
         $achieversCount = 0;
         $earlyLeaversCount = 0;
+        $otherWithdrawalsCount = 0;
+        $transferredCount = 0;
+        $outcomeChecksCount = 0;
         $undatedOutcomesCount = 0;
         $activeSupportPlansTotal = 0;
         $openConcernsTotal = 0;
         $awaitingTotal = 0;
         $overdueMarkingTotal = 0;
+        $reviewEligibleCount = 0;
         $reviewKnownCount = 0;
+        $reviewUnknownCount = 0;
+        $reviewExcludedCount = 0;
         $reviewOverdueCount = 0;
 
         foreach ($allRows as $r) {
@@ -640,11 +662,36 @@ final class ManagementPerformanceReportService
             if ($r['otj_behind_flag']) {
                 $otjBehindCount++;
             }
-            if ($r['achievement'] === 'Achieved' || $r['status'] === 'Completed') {
-                $achieversCount++;
-            }
-            if (in_array($r['status'], ['Withdrawn', 'Transferred'], true)) {
-                $earlyLeaversCount++;
+            if ($r['status'] === 'Completed') {
+                if ($r['outcome_event_date'] === null) {
+                    // Undated completed record: include in counts-only fallback (trend_available becomes false via undatedOutcomesCount).
+                    if ($r['achievement'] === 'Achieved' || $r['achievement'] === 'Unknown') {
+                        $achieversCount++;
+                    } else {
+                        $outcomeChecksCount++;
+                    }
+                } elseif ($r['outcome_in_period']) {
+                    if ($r['achievement'] === 'Achieved' && ! $r['outcome_needs_check']) {
+                        $achieversCount++;
+                    } else {
+                        $outcomeChecksCount++;
+                    }
+                }
+            } elseif ($r['status'] === 'Withdrawn') {
+                if ($r['outcome_event_date'] === null) {
+                    // Undated withdrawal: include in counts-only fallback (trend_available becomes false via undatedOutcomesCount).
+                    $earlyLeaversCount++;
+                } elseif ($r['outcome_in_period']) {
+                    if ($r['withdrawal_timing'] === 'Early leaver') {
+                        $earlyLeaversCount++;
+                    } elseif ($r['withdrawal_timing'] === 'Withdrawn on or after planned end') {
+                        $otherWithdrawalsCount++;
+                    } else {
+                        $outcomeChecksCount++;
+                    }
+                }
+            } elseif ($r['status'] === 'Transferred' && ($r['outcome_event_date'] === null || $r['outcome_in_period'])) {
+                $transferredCount++;
             }
             if ($r['outcome_undated']) {
                 $undatedOutcomesCount++;
@@ -653,11 +700,18 @@ final class ManagementPerformanceReportService
             $openConcernsTotal += $r['open_concerns'];
             $awaitingTotal += $r['tasks_awaiting'];
             $overdueMarkingTotal += $r['tasks_overdue'];
-            if ($r['review_due'] !== null) {
-                $reviewKnownCount++;
-                if ($r['review_overdue']) {
-                    $reviewOverdueCount++;
+            if ($r['status'] === 'Active') {
+                $reviewEligibleCount++;
+                if ($r['review_due'] !== null) {
+                    $reviewKnownCount++;
+                    if ($r['review_overdue']) {
+                        $reviewOverdueCount++;
+                    }
+                } else {
+                    $reviewUnknownCount++;
                 }
+            } else {
+                $reviewExcludedCount++;
             }
         }
 
@@ -687,9 +741,14 @@ final class ManagementPerformanceReportService
             ? round(100 * ($bragCounts['Blue'] + $bragCounts['Green']) / $evaluableBrag, 1)
             : null;
 
-        $reviewsOnTimePct = $reviewKnownCount > 0
+        $reviewsOnTimePct = ($reviewEligibleCount > 0 && $reviewUnknownCount === 0 && $reviewKnownCount > 0)
             ? round(100 * ($reviewKnownCount - $reviewOverdueCount) / $reviewKnownCount, 1)
             : null;
+        $reviewsDenominatorNote = $reviewEligibleCount === 0
+            ? 'No eligible active apprentices in scope ('.$reviewExcludedCount.' non-active excluded).'
+            : ($reviewUnknownCount > 0
+                ? 'Withheld — '.$reviewKnownCount.' known of '.$reviewEligibleCount.' active ('.$reviewUnknownCount.' history to check, '.$reviewExcludedCount.' non-active excluded).'
+                : $reviewKnownCount.' known of '.$reviewEligibleCount.' active ('.$reviewExcludedCount.' non-active excluded).');
         $marking7dPct = $awaitingTotal > 0
             ? round(100 * max(0, $awaitingTotal - $overdueMarkingTotal) / $awaitingTotal, 1)
             : 100.0;
@@ -830,6 +889,9 @@ final class ManagementPerformanceReportService
                 'title' => self::AREAS['achievement'],
                 'achievers_count' => $achieversCount,
                 'early_leavers_count' => $earlyLeaversCount,
+                'other_withdrawals_count' => $otherWithdrawalsCount,
+                'transferred_count' => $transferredCount,
+                'outcome_checks_count' => $outcomeChecksCount,
                 'undated_outcomes_count' => $undatedOutcomesCount,
                 'trend_available' => $trendAvailable,
                 'note' => $achievementNote,
@@ -848,7 +910,11 @@ final class ManagementPerformanceReportService
                 'key' => 'quality_delivery',
                 'title' => self::AREAS['quality_delivery'],
                 'reviews_on_time_percent' => $reviewsOnTimePct,
+                'reviews_eligible' => $reviewEligibleCount,
                 'reviews_known' => $reviewKnownCount,
+                'reviews_unknown' => $reviewUnknownCount,
+                'reviews_excluded' => $reviewExcludedCount,
+                'reviews_denominator_note' => $reviewsDenominatorNote,
                 'overdue_reviews' => $reviewOverdueCount,
                 'reviews_eval' => ReportTargetsService::evaluate('reviews_on_time', $reviewsOnTimePct, $targets),
                 'awaiting_marking' => $awaitingTotal,
