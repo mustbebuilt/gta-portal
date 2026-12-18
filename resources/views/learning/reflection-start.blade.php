@@ -5,7 +5,9 @@
         <h3>What you’ll learn in this block</h3>
         <p>{{ $reflection['brief'] }}</p>
     @endif
-    @if($reflectionLearner && $task->editable() && !$reflection['baseline'] && !$task->submissions)
+    @if($reflectionLearner && !($release['open'] ?? true) && !$reflection['baseline'] && !$task->submissions)
+        <p class="muted">{{ $release['label'] ?? 'This block is not yet open.' }}</p>
+    @elseif($reflectionLearner && $task->editable() && !$reflection['baseline'] && !$task->submissions)
         <p>Rate what you can do before this block. Your answers are locked once saved.</p>
         <form method="post" action="{{ route('tasks.reflection-start', $task) }}">
             @csrf

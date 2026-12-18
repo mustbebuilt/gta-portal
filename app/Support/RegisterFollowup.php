@@ -160,7 +160,7 @@ class RegisterFollowup
             ->where(fn ($q) => $q->whereNull('tutor_id')->orWhere('tutor_id', '!=', $user->id))->doesntExist();
     }
 
-    public static function visible(User $u, bool $includeInactive = false, bool $hydrateMarks = true): array
+    public static function visible(User $u, bool $includeInactive = false, bool $hydrateMarks = true, ?string $fromDate = null, ?string $toDate = null): array
     {
         abort_unless($u->active && (LearningAccess::manager($u) || $u->role === 'tutor'), 403);
         $manager = LearningAccess::manager($u);
@@ -174,6 +174,12 @@ class RegisterFollowup
             $query->whereIn('tutor_group_id', $groups->pluck('id'));
         } else {
             $query->where(fn ($q) => $q->whereIn('tutor_group_id', $groups->pluck('id'))->orWhere('cover_tutor_id', $u->id));
+        }
+        if ($fromDate !== null) {
+            $query->whereDate('session_date', '>=', $fromDate);
+        }
+        if ($toDate !== null) {
+            $query->whereDate('session_date', '<=', $toDate);
         }
         if ($hydrateMarks) {
             $query->with(['marks' => fn ($q) => $q->select('id', 'training_session_id', 'apprentice_id', 'code')]);
@@ -204,6 +210,12 @@ class RegisterFollowup
                 : Apprentice::whereIn('id', $allMemberIds)->pluck('tutor_id', 'id')->all();
         }
         $sessions = $sessions->filter(fn (TrainingSession $session): bool => self::canOpen($u, $session, $memberTutors));
+        if ($fromDate !== null) {
+            $query->whereDate('session_date', '>=', $fromDate);
+        }
+        if ($toDate !== null) {
+            $query->whereDate('session_date', '<=', $toDate);
+        }
         if ($hydrateMarks) {
             return ['groups' => $groups, 'sessions' => $sessions];
         }

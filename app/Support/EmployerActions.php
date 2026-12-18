@@ -61,6 +61,18 @@ class EmployerActions
         $matches = User::whereRaw('LOWER(email) = ?', [$email])->limit(2)->get();
         $user = $matches->count() === 1 ? $matches->first() : null;
         if (! $user || $user->role !== 'employer' || ! $user->active) {
+            $activeGrant = EmployerApprenticeGrant::where('apprentice_id', $profile->id)
+                ->where('active', true)
+                ->get()
+                ->first(fn (EmployerApprenticeGrant $g): bool => self::valid($g, $profile));
+            if ($activeGrant) {
+                return [
+                    'state' => 'assigned_other',
+                    'label' => 'Active verified employer portal grant exists for another named workplace user (directory contact email has no separate login)',
+                    'user' => User::find($activeGrant->user_id),
+                ];
+            }
+
             return ['state' => 'none', 'label' => 'No active employer portal account matches this directory email', 'user' => null];
         }
 

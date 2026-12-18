@@ -34,7 +34,7 @@
                     @elseif($key === 'support_retention')
                         Active plans: {{ $area['active_support_plans'] }}, Open concerns: {{ $area['open_concerns'] }}
                     @elseif($key === 'quality_delivery')
-                        {{ $area['marking_subset_note'] }}; Reviews on time: {{ $area['reviews_on_time_percent'] !== null ? number_format($area['reviews_on_time_percent'], 1).'%' : 'Unknown' }}; Unmarked registers: {{ $area['registers_unmarked'] }}
+                        {{ $area['marking_subset_note'] }}; Reviews on time: {{ $area['reviews_on_time_percent'] !== null ? number_format($area['reviews_on_time_percent'], 1).'%' : 'Withheld / Unknown' }} ({{ $area['reviews_denominator_note'] ?? ('Known: '.$area['reviews_known']) }}); Unmarked registers: {{ $area['registers_unmarked'] }}
                     @endif
                 </td>
                 <td>

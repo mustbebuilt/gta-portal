@@ -33,7 +33,7 @@
 @if(in_array($subject, $editableSubjects, true))
     <div class="toolbar">
         @unless(in_array($subject, $subjectsWithFunctionalSkillsRecord, true) || ($subjectState['omit_qualification_prompts'] ?? false))
-            <a class="button primary" href="{{ route('qualifications.create', ['apprentice'=>$apprentice, 'subject'=>$subject]) }}">Add {{ ucfirst($subject) }} training</a>
+            <a class="button primary" href="{{ route('em.index', ['apprentice'=>$apprentice, 'subject'=>$subject]) }}#em-topic-assignment">Add {{ ucfirst($subject) }} training</a>
         @endunless
         <a href="#assigned-topics">Assigned topics</a>
         <a href="#em-qualification-results">Qualification results</a>

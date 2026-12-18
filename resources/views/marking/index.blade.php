@@ -11,7 +11,7 @@
     <h2 id="marking-counts-title">Awaiting a tutor decision</h2>
     <p class="muted">{{ $counts['awaiting'] }} awaiting including {{ $counts['overdue'] }} overdue ({{ $overduePct }}%).</p>
     <div class="priority-summary">
-        <span class="status green"><strong>{{ $counts['awaiting'] - $counts['overdue'] - $counts['due_today'] - $counts['date_checks'] }}</strong>&nbsp;awaiting marking</span>
+        <span class="status green"><strong>{{ $counts['awaiting'] - $counts['overdue'] - $counts['due_today'] - $counts['date_checks'] }}</strong>&nbsp;within 7-day window</span>
         <span class="status red"><strong>{{ $counts['overdue'] }}</strong>&nbsp;overdue</span>
         @if($counts['due_today'])<span class="status amber"><strong>{{ $counts['due_today'] }}</strong>&nbsp;due today</span>@endif
         @if($counts['date_checks'])<span class="status amber"><strong>{{ $counts['date_checks'] }}</strong>&nbsp;date checks</span>@endif

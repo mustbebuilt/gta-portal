@@ -18,7 +18,7 @@
 </header>
 @include('learning.errors')
 @include('learning.source-warnings')
-@if(\App\Support\DeliveryPlan::hasStagingPlaceholderDetails($approved['details'] ?? null) || \App\Support\DeliveryPlan::hasStagingPlaceholderDetails($draft['details'] ?? null))
+@if($manage && (\App\Support\DeliveryPlan::hasStagingPlaceholderDetails($approved['details'] ?? null) || \App\Support\DeliveryPlan::hasStagingPlaceholderDetails($draft['details'] ?? null)))
     <p class="errors" role="alert"><strong>Action needed:</strong> One or more controlled plan references still contain staging or importer placeholder text. Refresh from approved live references before confirming.</p>
 @endif
 @if($manage && ($approvalStatus['needs_refresh'] ?? false))

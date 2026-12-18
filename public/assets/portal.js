@@ -86,4 +86,13 @@ window.addEventListener('beforeprint',()=>{
 
 // A rejected apprentice/directory submission lands at the server-rendered summary.
 // Its native fragment links remain usable when JavaScript is unavailable.
-document.querySelector('[data-error-summary]')?.focus();
+const errorSummary=document.querySelector('[data-error-summary]');
+if(errorSummary){
+  errorSummary.focus();
+}else if(location.hash&&location.hash.length>1){
+  const hashTarget=document.getElementById(decodeURIComponent(location.hash.slice(1)));
+  if(hashTarget&&hashTarget.matches('input,select,textarea')){
+    hashTarget.scrollIntoView({block:'center'});
+    hashTarget.focus({preventScroll:true});
+  }
+}

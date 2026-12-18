@@ -875,6 +875,58 @@ class ElectronicReviews
         }
     }
 
+    /**
+     * Returns structured chronology metadata when a completed electronic review was
+     * reconciled after the final participant signature (without modifying retained PDF bytes).
+     *
+     * @return array<string, mixed>|null
+     */
+    public static function reconciliationChronology(?Packet $packet = null, ?SignedReviewRecord $record = null): ?array
+    {
+        if (! $packet && $record && ($record->snapshot['origin'] ?? null) === 'electronic' && filled($record->snapshot['electronic_packet_id'] ?? null)) {
+            $packet = Packet::find($record->snapshot['electronic_packet_id']);
+        }
+        if (! $record && $packet && $packet->signed_review_record_id) {
+            $record = SignedReviewRecord::find($packet->signed_review_record_id);
+        }
+        if (! $packet || ! $record || ! $record->checked_at) {
+            return null;
+        }
+        $signers = $packet->relationLoaded('signers')
+            ? $packet->signers->sortBy('role')->values()
+            : Signer::where('packet_id', $packet->id)->orderBy('role')->get();
+        $finalSig = $signers->where('state', 'Signed')->whereNotNull('attested_at')->sortBy('attested_at')->last();
+        if (! $finalSig) {
+            return null;
+        }
+        $trigger = $record->snapshot['completion_trigger'] ?? $packet->completion['trigger'] ?? null;
+        $isLegacy = $trigger === 'legacy_reconciliation'
+            || abs($record->checked_at->diffInSeconds($finalSig->attested_at)) > 300;
+        if (! $isLegacy) {
+            return null;
+        }
+        $doc = $packet->snapshot['document'] ?? [];
+
+        return [
+            'apprentice_reference' => (string) ($doc['reference'] ?? ($record->apprentice?->reference ?? '')),
+            'apprentice_name' => (string) ($doc['apprentice_name'] ?? ''),
+            'review_id' => $record->progress_review_draft_id,
+            'review_version' => $record->review_version,
+            'packet_id' => $packet->id,
+            'record_id' => $record->id,
+            'meeting_date' => $record->meeting_date?->toDateString(),
+            'next_due' => $record->meeting_date?->copy()->addDays(70)->toDateString(),
+            'final_signed_at' => $finalSig->attested_at,
+            'reconciled_at' => $record->checked_at,
+            'original_file_sha256' => (string) ($record->file['sha256'] ?? ''),
+            'signers' => $signers->map(fn ($s) => [
+                'role' => $s->role,
+                'name' => $s->expected_name,
+                'attested_at' => $s->attested_at,
+            ])->all(),
+        ];
+    }
+
     public static function withdraw(User $u, int $auth, Packet $packet, int $v, string $reason): void
     {
         DB::transaction(function () use ($u, $auth, $packet, $v, $reason): void {

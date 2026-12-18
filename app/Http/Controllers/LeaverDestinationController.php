@@ -18,8 +18,10 @@ class LeaverDestinationController extends Controller {
   $rows=Destinations::rows($r->user());$search=trim($d['search']??'');
   $rows=$rows->filter(function($row)use($d,$search){$a=$row['apprentice'];$end=$row['outcome']->context['endDate']??'';return (!$search||Str::contains(Str::lower($a->first_name.' '.$a->last_name.' '.$a->reference),Str::lower($search)))&& (empty($d['end_from'])||$end>=$d['end_from'])&&(empty($d['end_to'])||($end!==''&&$end<=$d['end_to']));})->values();
   $counts=['all'=>$rows->count()];foreach(['source','unknown','reported','pending','overdue','today','assignments']as$key){$counts[$key]=$rows->filter(fn($row)=>(bool)$row['flags'][$key])->count();}
-  $summary=['all'=>$rows->count(),'verified'=>$rows->where('basis','Verified')->count(),'reported'=>$rows->where('basis','Reported')->count(),'unknown'=>$rows->where('basis','Unknown')->count(),'checked'=>$rows->where('checked',true)->count()];
-  $show=$d['show']??'all';return ['rows'=>$rows->filter(fn($row)=>$show==='all'||$row['flags'][$show])->values(),'counts'=>$counts,'summary'=>$summary,'search'=>$search,'show'=>$show];
+  $show=$d['show']??'all';
+  $filtered=$rows->filter(fn($row)=>$show==='all'||$row['flags'][$show])->values();
+  $summary=['all'=>$filtered->count(),'verified'=>$filtered->where('basis','Verified')->count(),'reported'=>$filtered->where('basis','Reported')->count(),'unknown'=>$filtered->where('basis','Unknown')->count(),'checked'=>$filtered->where('checked',true)->count()];
+  return ['rows'=>$filtered,'counts'=>$counts,'summary'=>$summary,'search'=>$search,'show'=>$show];
  }
  public function index(Request $r) {
   $data=$this->matches($r);$page=(int)$r->query('page',1);$data['items']=new LengthAwarePaginator($data['rows']->forPage($page,20),$data['rows']->count(),20,$page,['path'=>route('destinations.index'),'query'=>$r->except('page')]);

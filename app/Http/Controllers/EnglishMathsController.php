@@ -199,7 +199,8 @@ class EnglishMathsController extends Controller
             $this->audit($r, $apprentice->id, 'topic', $t->id, 'assigned');
         });
 
-        return back()->with('status', 'Topic and individually planned training hours saved. Zero hours means secure, not completed training.');
+        return redirect(route('em.index', ['apprentice' => $apprentice, 'subject' => $subject]).'#assigned-topics')
+            ->with('status', 'Topic and individually planned training hours saved. Zero hours means secure, not completed training.');
     }
 
     public function topic(Request $r, TrainingTopic $topic): View

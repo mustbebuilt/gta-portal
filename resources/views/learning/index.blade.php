@@ -31,7 +31,7 @@
         <p>{{ $counts['Awaiting marking'] ?? 0 }} with the tutor for marking · {{ $counts['Referred'] ?? 0 }} returned for changes</p>
     @endif
 </section>
-<details class="panel" @if($status) open @endif>
+<details class="panel" @if($status || ($scope ?? null)) open @endif>
     <summary>Filter tasks</summary>
     <form class="search" method="get">
         <div><label for="task-status">Show tasks</label><select id="task-status" name="status">
@@ -39,19 +39,20 @@
             @foreach($statuses as $option)<option value="{{ $option }}" @selected($status === $option)>{{ ['Referred' => 'Returned for changes', 'Awaiting marking' => 'With tutor for marking'][$option] ?? $option }}</option>@endforeach
         </select></div>
         <button>Apply filter</button>
-        @if($status)<a class="button" href="{{ route('learning.index', $apprentice) }}">Clear</a>@endif
+        @if($status || ($scope ?? null))<a class="button" href="{{ route('learning.index', $apprentice) }}">Clear</a>@endif
     </form>
+    @if(($scope ?? null) === 'released')<p class="muted">Showing open released tasks ready to work on. Clear the filter to view all programme blocks.</p>@endif
 </details>
 @forelse($tasks->groupBy('block') as $block => $items)
-    <details class="panel" @if($status || $block === $focusBlock) open @endif>
+    <details class="panel" @if($status || ($scope ?? null) || $block === $focusBlock) open @endif>
         <summary>Block {{ $block }} · {{ $items->first()->theme }}
-            @if(!$status) · {{ $items->where('status', 'Approved')->count() }} of {{ $items->count() }} approved @endif
+            @if(!$status && !($scope ?? null)) · {{ $items->where('status', 'Approved')->count() }} of {{ $items->count() }} approved @endif
         </summary>
         <div class="work-list">
             @foreach($items as $task)
                 @php($release = $releaseStates[$task->id])
                 @php($isReflection = \App\Support\BlockReflection::applies($task))
-                <article class="work-row">
+                <article class="work-row" id="task-{{ $task->id }}">
                     <div>
                         <h3><a href="{{ route('tasks.show', $task) }}">{{ $task->title }}</a></h3>
                         @if($isReflection)

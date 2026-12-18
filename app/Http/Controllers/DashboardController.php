@@ -240,7 +240,7 @@ class DashboardController extends Controller
                 $action->setRelation('apprentice', $person);
             }
         }
-        $metrics = ['apprentices' => $scope->count(), 'approved' => $approvedTasksCount, 'tasks' => $totalTasksCount, 'awaiting' => $waitingTasks->count(), 'overdue_marking' => $waitingTasks->filter(fn ($t) => $t->markingOverdue())->count(), 'marking_date_checks' => $waitingTasks->filter(fn ($t) => ! $t->submitted_at)->count(), 'overdue_actions' => $actions->filter(fn ($a) => $a->overdue())->count(), 'qualifications_achieved' => $qualifications->filter(fn ($q) => $q->achieved())->count(), 'qualifications_overdue' => $qualifications->filter(fn ($q) => $q->position() === 'Overdue')->count(), 'qualification_date_checks' => $qualifications->filter(fn ($q) => $q->position() === 'Date check')->count()];
+        $metrics = ['apprentices' => $scope->count(), 'approved' => $approvedTasksCount, 'tasks' => $totalTasksCount, 'awaiting' => $waitingTasks->count(), 'overdue_marking' => $waitingTasks->filter(fn ($t) => $t->markingOverdue())->count(), 'marking_date_checks' => $waitingTasks->filter(fn ($t) => ! $t->submitted_at || $t->submitted_at->gt(now()))->count(), 'overdue_actions' => $actions->filter(fn ($a) => $a->overdue())->count(), 'qualifications_achieved' => $qualifications->filter(fn ($q) => $q->achieved())->count(), 'qualifications_overdue' => $qualifications->filter(fn ($q) => $q->position() === 'Overdue')->count(), 'qualification_date_checks' => $qualifications->filter(fn ($q) => $q->position() === 'Date check')->count()];
 
         $tutorMarking = [];
         if ($r->user()->role !== 'apprentice') {

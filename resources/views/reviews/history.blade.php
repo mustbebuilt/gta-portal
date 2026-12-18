@@ -80,6 +80,9 @@
                                 @endif
                                 @if($record && $record->checked_at && !$record->withdrawn_at)
                                     <a class="button" href="{{ $packet ? route('electronic-reviews.pdf', $packet) : route('reviews.signed.download', $record) }}">Completed PDF</a>
+                                    @if(\App\Support\ElectronicReviews::reconciliationChronology($packet, $record))
+                                        <a class="button" href="{{ $packet ? route('electronic-reviews.reconciliation-addendum', $packet) : route('reviews.signed.reconciliation-addendum', $record) }}">Reconciliation addendum PDF</a>
+                                    @endif
                                 @endif
                             </td>
                         </tr>

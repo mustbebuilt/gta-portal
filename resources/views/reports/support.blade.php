@@ -55,7 +55,7 @@
                     <tr><th scope="row">{{ $code }} · {{ $codes[$code] ?? 'Code needs checking' }}</th>
                         <td>{{ $count }}</td>
                         <td>@if(isset($codes[$code]))
-                            <a href="{{ route('support.worklist', [...$filters, 'view' => 'needs-review', 'marker' => $code]) }}">Reviews for {{ $code }}</a>
+                            <a href="{{ route('support.worklist', [...$filters, 'view' => 'all', 'marker' => $code]) }}">View learners with {{ $code }}</a>
                         @endif</td>
                     </tr>
                 @endforeach</tbody>

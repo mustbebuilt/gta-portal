@@ -155,8 +155,8 @@ class PortalHome120
                 'scope' => 'Current allocated learning tasks',
                 'unit' => 'tasks',
                 'bars' => [
-                    ['label' => 'Overdue marking (>7 days)', 'count' => $overdueMarking, 'tone' => $overdueMarking > 0 ? 'attention' : 'complete', 'href' => route('marking.index')],
-                    ['label' => 'Awaiting marking', 'count' => $awaitingRecent, 'tone' => 'active', 'href' => route('marking.index')],
+                    ['label' => 'Overdue marking (>7 days)', 'count' => $overdueMarking, 'tone' => $overdueMarking > 0 ? 'attention' : 'complete', 'href' => route('marking.index', ['view' => 'overdue'])],
+                    ['label' => 'Within 7-day window', 'count' => $awaitingRecent, 'tone' => 'active', 'href' => route('marking.index')],
                     ['label' => 'Approved tasks', 'count' => $approvedTasks, 'tone' => 'complete', 'href' => route('dashboard.report')],
                 ],
             ],
@@ -250,8 +250,8 @@ class PortalHome120
                 'scope' => 'Your assigned apprentices ('.$apprenticeIds->count().')',
                 'unit' => 'tasks',
                 'bars' => [
-                    ['label' => 'Overdue (>7 days)', 'count' => $overdueMarking, 'tone' => $overdueMarking > 0 ? 'attention' : 'complete', 'href' => route('marking.index')],
-                    ['label' => 'Awaiting marking', 'count' => $awaitingRecent, 'tone' => 'active', 'href' => route('marking.index')],
+                    ['label' => 'Overdue (>7 days)', 'count' => $overdueMarking, 'tone' => $overdueMarking > 0 ? 'attention' : 'complete', 'href' => route('marking.index', ['view' => 'overdue'])],
+                    ['label' => 'Within 7-day window', 'count' => $awaitingRecent, 'tone' => 'active', 'href' => route('marking.index')],
                     ['label' => 'Approved', 'count' => $approvedTasks, 'tone' => 'complete', 'href' => route('apprentices.index')],
                 ],
             ],
@@ -273,9 +273,21 @@ class PortalHome120
 
         $home = ApprenticeExperience::home($apprentice);
         $next = $home['next'] ?? null;
-        $approved = LearningTask::where('apprentice_id', $apprentice->id)->where('status', 'Approved')->count();
-        $awaiting = LearningTask::where('apprentice_id', $apprentice->id)->where('status', 'Awaiting marking')->count();
-        $remaining = LearningTask::where('apprentice_id', $apprentice->id)->whereNotIn('status', ['Approved', 'Awaiting marking'])->count();
+        $allTasks = LearningTask::where('apprentice_id', $apprentice->id)->get();
+        $releaseStates = BlockRelease::states($allTasks);
+        $approved = $allTasks->where('status', 'Approved')->count();
+        $awaiting = $allTasks->where('status', 'Awaiting marking')->count();
+        $releasedTodo = $allTasks->filter(fn (LearningTask $t) => in_array($t->status, ['Draft', 'Referred'], true) && ($releaseStates[$t->id]['open'] ?? true))->count();
+        $lockedFuture = $allTasks->filter(fn (LearningTask $t) => in_array($t->status, ['Draft', 'Referred'], true) && ! ($releaseStates[$t->id]['open'] ?? true))->count();
+
+        $bars = [
+            ['label' => 'Completed', 'count' => $approved, 'tone' => 'complete', 'href' => route('learning.index', ['apprentice' => $apprentice, 'status' => 'Approved'])],
+            ['label' => 'Awaiting marking', 'count' => $awaiting, 'tone' => 'active', 'href' => route('learning.index', ['apprentice' => $apprentice, 'status' => 'Awaiting marking'])],
+            ['label' => 'Open to work on', 'count' => $releasedTodo, 'tone' => 'neutral', 'href' => route('learning.index', ['apprentice' => $apprentice, 'scope' => 'released'])],
+        ];
+        if ($lockedFuture > 0) {
+            $bars[] = ['label' => 'Future blocks (locked)', 'count' => $lockedFuture, 'tone' => 'neutral', 'href' => route('learning.index', ['apprentice' => $apprentice, 'status' => 'Draft'])];
+        }
 
         return [
             'scope' => 'You can see your own training, feedback and review actions.',
@@ -296,11 +308,7 @@ class PortalHome120
                 'title' => 'Assigned learning tasks',
                 'scope' => 'Your current programme tasks',
                 'unit' => 'tasks',
-                'bars' => [
-                    ['label' => 'Completed', 'count' => $approved, 'tone' => 'complete', 'href' => route('learning.index', $apprentice)],
-                    ['label' => 'Awaiting marking', 'count' => $awaiting, 'tone' => 'active', 'href' => route('learning.index', $apprentice)],
-                    ['label' => 'In progress / to do', 'count' => $remaining, 'tone' => 'neutral', 'href' => route('learning.index', $apprentice)],
-                ],
+                'bars' => $bars,
             ],
         ];
     }

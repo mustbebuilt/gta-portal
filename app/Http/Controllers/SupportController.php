@@ -529,6 +529,7 @@ class SupportController extends Controller
                 fputcsv($out, SpreadsheetSafeExport::row(['Metric', 'Count', 'Notes']), ',', '"', '');
                 fputcsv($out, SpreadsheetSafeExport::row(['Current support and retention caseload', $registerCount, 'Distinct apprentices']), ',', '"', '');
                 fputcsv($out, SpreadsheetSafeExport::row(['Need review or marker check', $registerCount ? $data['statusCounts']['needs-review'] : 0, '']), ',', '"', '');
+                fputcsv($out, SpreadsheetSafeExport::row(['First marker review', $registerCount ? ($data['statusCounts']['first-review'] ?? 0) : 0, '']), ',', '"', '');
                 fputcsv($out, SpreadsheetSafeExport::row(['Overdue marker review', $registerCount ? $data['statusCounts']['overdue'] : 0, '']), ',', '"', '');
                 fputcsv($out, SpreadsheetSafeExport::row(['Overdue support action', $registerCount ? $data['statusCounts']['overdue-actions'] : 0, '']), ',', '"', '');
                 fputcsv($out, SpreadsheetSafeExport::row(['Active support plans', $activeSupport->count(), '']), ',', '"', '');

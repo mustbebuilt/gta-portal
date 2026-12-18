@@ -91,16 +91,37 @@ return response()->view('progress66.state', ['message' => $e->getMessage(), 'dem
 
             return response($body)->header('Content-Type', $type)->header('Content-Disposition', 'attachment; filename="GTA-'.($report['demo'] ? 'Demonstration-' : '').'Journey-67.'.$format.'"')->header('Cache-Control', 'private, no-store')->header('Referrer-Policy', 'no-referrer')->header('X-Content-Type-Options', 'nosniff');
         }
+        $stripUrls = function (mixed $node) use (&$stripUrls): mixed {
+            if (! is_array($node)) {
+                return $node;
+            }
+            foreach (['url', 'next_url', 'review_url', 'href'] as $urlKey) {
+                unset($node[$urlKey]);
+            }
+            foreach ($node as $k => $v) {
+                if (is_array($v)) {
+                    $node[$k] = $stripUrls($v);
+                }
+            }
+
+            return $node;
+        };
         $safe = $report;
         unset($safe['selected']);
         $selectedIds = array_column($report['details'], 'id');
-        $safe['rows'] = array_values(array_map(function (array $row): array {
+        $safe['rows'] = array_values(array_map(function (array $row) use ($stripUrls): array {
             unset($row['attendance_rows'], $row['scenario'], $row['roadmap'], $row['url'], $row['next_url'], $row['review_url']);
 
-            return $row;
+            return $stripUrls($row);
         }, $report['details']));
         unset($safe['details']);
-        $safe['actions'] = array_values(array_filter($safe['actions'], fn ($a) => in_array($a['person_id'], $selectedIds, true)));
+        $safe['actions'] = array_values(array_map(
+            $stripUrls,
+            array_filter($safe['actions'], fn ($a) => in_array($a['person_id'], $selectedIds, true))
+        ));
+        if (isset($safe['registers']) && is_array($safe['registers'])) {
+            $safe['registers'] = array_values(array_map($stripUrls, $safe['registers']));
+        }
         $safe['export_scope'] = 'Headlines/charts cover the filtered cohort; rows cover the chosen record metric summary and block status. Raw session attendance rows, source fields, internal histories and route URLs are excluded.';
         $label = $report['demo'] ? 'Demonstration — fictional data' : 'GTA authorised progress report';
         if ($format === 'json') {

@@ -85,6 +85,10 @@ final class FunctionalSkillsStatus
                 $statusKey = 'maintaining';
                 $conflictMessage = null;
                 $omitPrompts = true;
+            } elseif ($step6Status === null && $subjectQuals->isEmpty()) {
+                $statusKey = 'needs_checking';
+                $conflictMessage = null;
+                $omitPrompts = false;
             } else {
                 $statusKey = 'working_towards';
                 $conflictMessage = null;

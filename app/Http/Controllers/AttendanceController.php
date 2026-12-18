@@ -697,6 +697,22 @@ class AttendanceController extends Controller
             $s = TrainingSession::whereKey($session->id)->lockForUpdate()->firstOrFail();
             $this->version($r, $s);
             $coverId = filled($data['cover_tutor_id'] ?? null) ? (int) $data['cover_tutor_id'] : null;
+            if ($coverId !== null) {
+                $coverClash = TrainingSession::query()
+                    ->where('id', '!=', $s->id)
+                    ->whereDate('session_date', $s->session_date->toDateString())
+                    ->where('state', '!=', 'Cancelled')
+                    ->where('start_time', '<', $s->end_time)
+                    ->where('end_time', '>', $s->start_time)
+                    ->where(fn ($q) => $q->where('cover_tutor_id', $coverId)
+                        ->orWhere(fn ($q2) => $q2->whereNull('cover_tutor_id')->whereHas('group', fn ($gq) => $gq->where('tutor_id', $coverId))))
+                    ->first();
+                if ($coverClash) {
+                    throw ValidationException::withMessages([
+                        'cover_tutor_id' => 'This cover tutor already has an overlapping session on '.$s->session_date->toDateString().' (Register #'.$coverClash->id.').',
+                    ]);
+                }
+            }
             $s->cover_tutor_id = $coverId;
             $s->cover_authorized_by = $coverId ? $r->user()->id : null;
             $s->cover_authorized_at = $coverId ? now() : null;

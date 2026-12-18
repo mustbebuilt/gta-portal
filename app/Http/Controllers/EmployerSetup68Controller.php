@@ -24,8 +24,16 @@ class EmployerSetup68Controller extends Controller
             'link' => ['nullable', 'integer', 'min:1'],
             'apprentice' => ['nullable', 'integer', 'min:1', 'required_with:link_selection'],
         ]);
+        $ineligibleIds = ProgrammeOutcome::get(['apprentice_id', 'context'])
+            ->filter(fn (ProgrammeOutcome $o): bool => in_array($o->context['status'] ?? null, ['Completed', 'Withdrawn', 'Transferred'], true)
+                || ! empty($o->context['epa_closure']['closed_at'])
+                || ! empty($o->context['epa_closure']['archived_at']))
+            ->pluck('apprentice_id')
+            ->unique()
+            ->values()
+            ->all();
         $person = isset($input['apprentice'])
-            ? Apprentice::visibleTo($request->user())->whereNotIn('id', ProgrammeOutcome::closed()->select('apprentice_id'))->findOrFail($input['apprentice'])
+            ? Apprentice::visibleTo($request->user())->whereNotIn('id', $ineligibleIds)->findOrFail($input['apprentice'])
             : null;
         $search = trim($input['search'] ?? '');
         $matches = $search === '' ? collect() : Employer::where(fn ($query) => $query
@@ -33,7 +41,7 @@ class EmployerSetup68Controller extends Controller
             ->orWhereRaw('UPPER(reference)=?', [strtoupper($search)]))->limit(20)->get();
         $employer = isset($input['link']) ? Employer::where('active', true)->findOrFail($input['link']) : null;
         $people = $employer ? Apprentice::visibleTo($request->user())
-            ->whereNotIn('id', ProgrammeOutcome::closed()->select('apprentice_id')) : null;
+            ->whereNotIn('id', $ineligibleIds) : null;
 
         if ($employer && $person) {
             return to_route('apprentices.edit', ['apprentice'=>$person, 'link_employer'=>$employer->id]);

@@ -290,4 +290,20 @@ class ElectronicReviewController extends Controller
 
         return PrivateEvidence::download($file);
     }
+
+    public function reconciliationAddendum(Request $r, Packet $packet)
+    {
+        abort_unless(E::visible($r->user(), $packet), 403);
+        abort_unless(E::completedIntact($packet), 409, 'A checked intact record is required.');
+        $record = SignedReviewRecord::findOrFail($packet->signed_review_record_id);
+        abort_unless(SignedReviews::intact($record) && PrivateEvidence::matchesHash($record->file), 409, 'This signed review evidence needs checking.');
+        $chronology = E::reconciliationChronology($packet, $record);
+        abort_unless($chronology !== null, 404);
+
+        return \App\Support\PortalPdf::response(
+            'pdf.review-reconciliation-addendum',
+            ['chronology' => $chronology, 'issuedAt' => now()],
+            'GTA-reconciliation-addendum-review-'.$record->progress_review_draft_id.'-v'.$record->review_version
+        );
+    }
 }

@@ -256,7 +256,7 @@ class ApprenticeController extends Controller
             'group_tutor' => $apprentice->groupRecord?->tutor?->name ?? 'Not assigned',
             'programme_label' => $apprentice->programmeLabel() ?? 'Programme not recorded',
             'awaiting_marking_count' => LearningTask::where('apprentice_id', $apprentice->id)->where('status', 'Awaiting marking')->count(),
-            'open_reviews_count' => \App\Models\ProgressReviewDraft::where('apprentice_id', $apprentice->id)->whereNotIn('state', ['Completed', 'Cancelled', 'Superseded'])->count(),
+            'open_reviews_count' => \App\Models\ProgressReviewDraft::where('apprentice_id', $apprentice->id)->openWork()->count(),
             'upcoming_appointments_count' => \App\Models\ReviewAppointment::where('apprentice_id', $apprentice->id)->where('state', 'Published')->where('starts_at', '>=', now())->count(),
             'open_tutor_actions_count' => \App\Models\SmartAction::where('apprentice_id', $apprentice->id)->where('owner', 'Tutor')->get()->reject(fn ($a) => in_array($a->currentStatus(), ['Completed', 'Closed'], true))->count(),
         ];
