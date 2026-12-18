@@ -63,8 +63,8 @@ final class BlockReflection
         if ($task->submissions) {
             return true;
         }
-        // Approved delivery plans store a block end date without a time.
-        if ($end !== null && today()->toDateString() > $end) {
+        // Approved delivery plans store a block end date without a time; open on the block end / due date.
+        if ($end !== null && today()->toDateString() >= $end) {
             return true;
         }
 

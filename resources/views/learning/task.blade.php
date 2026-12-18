@@ -81,7 +81,7 @@
         <p>This assessment is completed on paper. The tutor records the result and feedback below.</p>
     @elseif($reflection && !$reflection['end_open'] && $task->editable() && !$task->submissions)
         @if($reflection['end'])
-            <p>Opens after {{ \Carbon\Carbon::parse($reflection['end'])->format('j M Y') }} or as soon as Tasks 1–4 in this block are approved.</p>
+            <p>Opens on {{ \Carbon\Carbon::parse($reflection['end'])->format('j M Y') }} or as soon as Tasks 1–4 in this block are approved.</p>
         @else
             <p>Opens as soon as Tasks 1–4 in this block are approved. This block has no scheduled end date.</p>
         @endif
@@ -162,7 +162,12 @@
         <p data-task-mentor-status><span class="status {{ $jobcardMentorStatus['recorded'] ? 'achieved' : 'neutral' }}">{{ $jobcardMentorStatus['label'] }}</span> — {{ $jobcardMentorStatus['detail'] }}</p>
     @endif
     @if($tutor && \App\Support\EmployerActions::staff(auth()->user(), $apprentice))
-        <p><a class="button" href="{{ route('employer-actions.staff', ['apprentice' => $apprentice, 'source' => 'task_verification:'.$task->id]) }}">Request workplace mentor verification</a></p>
+        @php($hasRecordedWork = $task->status !== 'Draft' || ! empty($task->submissions) || collect($task->answers ?? [])->contains(fn ($v) => filled($v)) || $task->evidence()->exists())
+        @if($hasRecordedWork)
+            <p><a class="button" href="{{ route('employer-actions.staff', ['apprentice' => $apprentice, 'source' => 'task_verification:'.$task->id]) }}">Request workplace mentor verification</a></p>
+        @else
+            <p class="muted">Apprentice work must be saved or submitted before requesting workplace mentor verification.</p>
+        @endif
     @endif
 </section>
 <details class="panel"><summary>Task instructions and source</summary><p class="recorded-answer">{{ $task->template['instructions'] ?? '' }}</p><p class="muted">Source: {{ $task->template['filename'] }} · Version {{ $task->template['version'] ?? '' }}.</p></details>

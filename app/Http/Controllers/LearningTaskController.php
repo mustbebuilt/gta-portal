@@ -194,6 +194,10 @@ class LearningTaskController extends Controller
             abort_unless(Access::learner($r->user(), $t->apprentice), 403);
             abort_unless(BlockReflection::applies($t), 404);
             $stored = $t->answers ?? [];
+            $release = BlockRelease::state($t);
+            if (! $release['open']) {
+                throw ValidationException::withMessages(['reflection' => $release['label']]);
+            }
             // The same baseline must survive retries, referrals and later submissions.
             if (isset($stored[BlockReflection::BASELINE]) || ! $t->editable() || $t->submissions) {
                 throw ValidationException::withMessages(['reflection' => 'The starting assessment is locked.']);

@@ -40,7 +40,12 @@
     </details>
 @endif
 @if($open->isEmpty() && $completed->isEmpty() && ($closed ?? collect())->isEmpty())
-    <section class="panel"><h2>No matching actions</h2><p>Clear the filters to see other actions.</p></section>
+    @php($hasActionFilters = request()->filled('owner') || request()->filled('state') || request()->filled('due'))
+    @if($hasActionFilters && $counts->sum() > 0)
+        <section class="panel"><h2>No matching actions</h2><p>No actions match the selected filters. <a href="{{ route('actions.index', ['apprentice'=>$apprentice, 'review'=>$review?->id, ...$workContext]) }}">Clear the filters</a> to see all recorded actions.</p></section>
+    @else
+        <section class="panel"><h2>No actions recorded yet</h2><p>No agreed SMART actions have been added to this Action Plan yet.</p></section>
+    @endif
 @endif
 @if($manage)<p><a href="{{ route('actions.proposals', $apprentice) }}">Review source action proposals</a></p>@endif
 <details class="panel"><summary>How the Action Plan works</summary><p>To do includes returned actions. With tutor means the apprentice has submitted work for checking. Completed needs tutor confirmation or approval of the linked task.</p><p>Linked actions follow their source task’s status and deadline. Confidential support and Careers discussions belong in their restricted records.</p><p>Red means an open action is overdue. Blue means completed. Grey means no rating or insufficient dates. A missing date does not mean on track.</p></details>
