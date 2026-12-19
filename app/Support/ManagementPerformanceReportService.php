@@ -860,7 +860,7 @@ final class ManagementPerformanceReportService
                 'title' => self::AREAS['apprentices'],
                 'total' => $overallCount,
                 'status_counts' => $statusCounts,
-                'summary' => "{$overallCount} authorised apprentice(s): {$statusCounts['Active']} Active, {$statusCounts['Break in learning']} Break, {$statusCounts['Completed']} Completed, ".($statusCounts['Withdrawn'] + $statusCounts['Transferred']).' Withdrawn/Transferred.',
+                'summary' => "{$overallCount} authorised apprentice(s): {$statusCounts['Active']} Active, {$statusCounts['Break in learning']} Break, {$statusCounts['Completed']} Completed, ".($statusCounts['Withdrawn'] + $statusCounts['Transferred']).' Withdrawn/Transferred'.($statusCounts['Unknown'] > 0 ? ", {$statusCounts['Unknown']} Unknown" : '').'.',
                 'commentary' => $commentaries['apprentices'] ?? null,
             ],
             'attendance' => [

@@ -169,6 +169,7 @@ class AttendanceController extends Controller
             'timing' => ['required', Rule::in(['weekly', 'custom'])],
             'start_time' => ['exclude_unless:timing,custom', 'required', 'date_format:H:i'],
             'end_time' => ['exclude_unless:timing,custom', 'required', 'date_format:H:i', 'after:start_time'],
+            'room_id' => ['nullable', 'integer', Rule::exists('timetable_rooms', 'id')->where('active', true)],
             'breaks_checked' => ['exclude_unless:timing,custom', 'accepted'],
             'breaks' => ['exclude_unless:timing,custom', 'nullable', 'array', 'max:10'],
             'breaks.*.start' => ['nullable', 'required_with:breaks.*.end', 'date_format:H:i'],
@@ -208,6 +209,7 @@ class AttendanceController extends Controller
                 'session_date' => $data['session_date'],
                 'start_time' => $timing['start'],
                 'end_time' => $timing['end'],
+                'room_id' => $data['room_id'] ?? null,
             ], $breaks);
             $session->history = [SessionPlanning::plannedSubjectsEvent($actor, $subjects, $data['other_subject'] ?? null)];
             $session->regular_week = $weekly['week'] ?? null;
@@ -225,7 +227,7 @@ class AttendanceController extends Controller
         if ($r->input('planner') === 'subjects') {
             return $this->planFromSubjects($r);
         }
-        $data = $r->validate(['repeat_weeks' => ['nullable', 'integer', 'min:1', 'max:52'], 'tutor_group_id' => ['required', 'integer', Rule::exists('tutor_groups', 'id')->where('active', true)], 'name' => ['required', 'string', 'max:250'], 'session_date' => ['required', 'date_format:Y-m-d'], 'start_time' => ['required', 'date_format:H:i'], 'end_time' => ['required', 'date_format:H:i', 'after:start_time'], 'planned_learning' => ['required', 'string', 'max:10000'], 'breaks_checked' => ['accepted'], 'breaks' => ['nullable', 'array', 'max:10'], 'breaks.*.start' => ['nullable', 'required_with:breaks.*.end', 'date_format:H:i'], 'breaks.*.end' => ['nullable', 'required_with:breaks.*.start', 'date_format:H:i']]);
+        $data = $r->validate(['repeat_weeks' => ['nullable', 'integer', 'min:1', 'max:52'], 'tutor_group_id' => ['required', 'integer', Rule::exists('tutor_groups', 'id')->where('active', true)], 'room_id' => ['nullable', 'integer', Rule::exists('timetable_rooms', 'id')->where('active', true)], 'name' => ['required', 'string', 'max:250'], 'session_date' => ['required', 'date_format:Y-m-d'], 'start_time' => ['required', 'date_format:H:i'], 'end_time' => ['required', 'date_format:H:i', 'after:start_time'], 'planned_learning' => ['required', 'string', 'max:10000'], 'breaks_checked' => ['accepted'], 'breaks' => ['nullable', 'array', 'max:10'], 'breaks.*.start' => ['nullable', 'required_with:breaks.*.end', 'date_format:H:i'], 'breaks.*.end' => ['nullable', 'required_with:breaks.*.start', 'date_format:H:i']]);
         $group = TutorGroup::findOrFail($data['tutor_group_id']);
         abort_unless($this->groupAllowed($r, $group), 403);
         $members = Apprentice::where('tutor_group_id', $group->id)->orderBy('id')->get();

@@ -32,6 +32,19 @@
                 @endforeach
             </select></label>
             <label>Date <input type="date" name="session_date" value="{{ $plannerDate }}" required></label>
+            @php($activeRooms = \App\Models\TimetableRoom::where('active', true)->orderBy('site')->orderBy('name')->get()->groupBy('site'))
+            @if($activeRooms->isNotEmpty())
+                <label>Centre &amp; teaching room (optional) <select name="room_id">
+                    <option value="">No room / site assigned yet</option>
+                    @foreach($activeRooms as $siteName => $siteRooms)
+                        <optgroup label="{{ $siteName }}">
+                            @foreach($siteRooms as $room)
+                                <option value="{{ $room->id }}" @selected((int) old('room_id') === $room->id)>{{ $siteName }} · {{ $room->name }} (max {{ $room->capacity }})</option>
+                            @endforeach
+                        </optgroup>
+                    @endforeach
+                </select></label>
+            @endif
         </div>
         <div data-plan-picker hidden>
             <label>Subject from the scheme of work

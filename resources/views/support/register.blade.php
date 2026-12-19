@@ -307,8 +307,12 @@
                 @if($action)
                     <p><strong>{{ $action['title'] }}</strong></p>
                     <p class="muted">{{ $action['owner'] ?? 'Owner to assign' }} · <span @class(['register-overdue' => $action['due'] && $action['due'] < today()->toDateString()])>{{ $action['due'] ? ($action['due'] < today()->toDateString() ? 'Overdue ' : 'Due ').\Carbon\Carbon::parse($action['due'])->format('j M Y') : 'Due date to set' }}</span></p>
+                @elseif($row['rol_action'] ?? null)
+                    @php($openRol = $row['rol_action'])
+                    <p><strong>{{ $openRol->priority === 'urgent' ? 'Urgent employer loss review' : ($openRol->priority === 'high' ? 'Priority RoL review' : 'Open Risk of Leaving review') }}</strong></p>
+                    <p class="muted">No open Support/Retention plan action (risk review tracked separately)</p>
                 @else
-                    <p class="muted">No open action</p>
+                    <p class="muted">No open plan action</p>
                 @endif
             </div>
             <div>
